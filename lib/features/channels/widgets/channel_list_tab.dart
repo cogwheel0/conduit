@@ -281,7 +281,15 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
       _showChannelActionError(
         l10n.errorMessage,
         action: l10n.channelEdit,
-        onAction: () => unawaited(_editChannel(channel)),
+        // As it is by then: it may have been edited since.
+        onAction: () {
+          final rows = ref.read(channelsListProvider).value ?? const [];
+          unawaited(
+            _editChannel(
+              rows.where((row) => row.id == channel.id).firstOrNull ?? channel,
+            ),
+          );
+        },
       );
     }
   }

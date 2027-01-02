@@ -1089,7 +1089,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         e,
         s,
         (api, authSessionEpoch, channelId, operationGeneration),
-        editAgain: () => unawaited(_editChannel(channel)),
+        // As it is by then: it may have been edited since.
+        editAgain: () => unawaited(_editChannel(_knownChannel(channelId))),
       );
     }
   }
