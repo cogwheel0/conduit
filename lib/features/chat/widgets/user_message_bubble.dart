@@ -250,7 +250,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       if (_shown == null) {
         _shown = edit;
         // One opened since the edit was shown keeps what is typed in it.
-        if (!_isEditing) _openEditor(edit.words, focus: !edit.told);
+        // What was typed since it was sent is newer than what was refused.
+        if (!_isEditing) {
+          _openEditor(_typedBefore ?? edit.words, focus: !edit.told);
+        }
       }
       if (edit.told) return;
       edit.told = true;
@@ -1380,7 +1383,11 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     final held = ref.read(unsentEditProvider(_messageId));
     _shown = held == null || held.shown ? null : held.edit;
     _openEditor(
-      _shown?.words ?? _typedBefore ?? widget.message.content ?? '',
+      (held?.refusal == null ? _shown?.words : null) ??
+          _typedBefore ??
+          _shown?.words ??
+          widget.message.content ??
+          '',
     );
   }
 

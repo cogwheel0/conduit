@@ -848,6 +848,30 @@ void main() {
     }, variant: TargetPlatformVariant.only(platform));
   }
 
+  for (final early in [true, false]) {
+    testWidgets('what is typed on ${early ? 'before' : 'after'} an edit is '
+        'refused is what is there on coming back', (tester) async {
+      final edited = await _Edited.waiting(tester);
+      Future<void> typeOn() async {
+        await tester.enterText(
+          find.byType(AdaptiveTextField),
+          'Edited, and more',
+        );
+        await tester.pump();
+      }
+
+      if (early) await typeOn();
+      await edited.refuse();
+      if (!early) await typeOn();
+      check(edited.editor()).equals('Edited, and more');
+      await edited.open('fork');
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).equals('Edited, and more');
+      await edited.close();
+    });
+  }
+
   testWidgets('a half-typed edit that left the screen is there again, and is '
       'sent from there', (tester) async {
     final edited = await _Edited.waiting(tester);
