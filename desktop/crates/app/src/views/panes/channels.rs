@@ -13,7 +13,7 @@ use crate::stores::Stores;
 use crate::stores::navigation::AreaItem;
 use crate::stores::unsaved::{self, Typist};
 use crate::views::channels::ChannelPane;
-use crate::views::channels::words::{Now, kept_edits};
+use crate::views::channels::words::kept_edits;
 
 /// Opens the thread under message `thread` in channel `id`, the item just
 /// selected: its pane is made here if it isn't drawn yet, so nothing waits
@@ -165,20 +165,14 @@ pub fn follow_accounts(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
     let rooms = pane.stores.hermes_rooms.clone();
     let typist = Typist::now(pane.stores.accounts.read(cx), cx);
     rooms.update(cx, |h, _| h.follow_accounts(&typist, &scopes));
-    // A channel is of the Open WebUI account, whoever has the chats.
-    let here = Typist::in_open_web_ui(pane.stores.accounts.read(cx), cx);
-    let now = Now {
-        has_chats: typist.scope == here.scope,
-        typist: here,
-    };
     pane.channel_words
-        .follow_accounts(active.as_deref(), &listed, &now, cx);
+        .follow_accounts(active.as_deref(), &listed, &typist, cx);
     // The one shown, too: signing in to the same account as somebody else
     // leaves the selection where it is.
     if let Some(shown) = pane.channel.clone()
         && !shown.read(cx).words.clone().update(cx, |w, cx| {
             w.follow(active.as_deref());
-            w.stays(&listed, &now, cx)
+            w.stays(&listed, &typist, cx)
         })
     {
         shown.update(cx, |p, cx| p.close(cx));

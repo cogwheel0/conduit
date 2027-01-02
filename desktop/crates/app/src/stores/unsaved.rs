@@ -46,10 +46,11 @@ type Moves = Rc<dyn Fn(&Typist, Option<&Typist>, &mut App)>;
 
 impl Global for Unsaved {}
 
-/// Keeps `words` of `place` for `typist`.
+/// Keeps `words` of `place` for `typist`. Without an account they would be the next one's who
+/// opens it: none are kept then, and Quit asks while they are there.
 pub fn keep(typist: Typist, place: &str, words: Vec<String>, cx: &mut App) {
     let unsaved = cx.default_global::<Unsaved>();
-    if !unsaved.gone.contains(&typist) {
+    if typist.scope.is_some() && !unsaved.gone.contains(&typist) {
         (unsaved.words).insert((typist, place.to_string()), words);
     }
 }
@@ -184,16 +185,16 @@ pub fn all(cx: &App) -> HashSet<Vec<String>> {
 }
 
 /// The account a scope is of, as the accounts' list and [`super::accounts::AccountChange`]
-/// name it.
+/// name it: a LibreChat one's own id can begin as its scope does.
 pub fn account_id(scope: &str) -> &str {
     scope.strip_prefix("librechat:").unwrap_or(scope)
 }
 
-/// Whether words of `theirs` are `scope`'s, or with none anybody's who is still among the
+/// Whether words of `theirs` are `account`'s, or with none anybody's who is still among the
 /// accounts: nobody gets back those of one that was signed out of.
-pub fn is_of(theirs: Option<&str>, scope: Option<&str>, cx: &App) -> bool {
-    if scope.is_some() {
-        return theirs.map(account_id) == scope.map(account_id);
+pub fn is_of(theirs: Option<&str>, account: Option<&str>, cx: &App) -> bool {
+    if account.is_some() {
+        return theirs.map(account_id) == account;
     }
     let Some((theirs, state)) = theirs.zip(cx.try_global::<crate::AppState>()) else {
         return true;
@@ -208,7 +209,7 @@ pub fn is_of(theirs: Option<&str>, scope: Option<&str>, cx: &App) -> bool {
 
 /// Whether words of `theirs` go with `account`, which is signed out of (None: every one).
 pub fn goes_with(theirs: Option<&str>, account: Option<&str>) -> bool {
-    theirs.is_some_and(|theirs| account.is_none_or(|a| account_id(theirs) == account_id(a)))
+    theirs.is_some_and(|theirs| account.is_none_or(|account| account_id(theirs) == account))
 }
 
 /// `account` was signed out of, or every one, and what was typed there discarded. That it is

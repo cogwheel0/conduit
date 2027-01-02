@@ -215,26 +215,17 @@ fn what_was_typed_after_discard_is_asked_about(cx: &mut TestAppContext) {
     }
 }
 
-/// Settings' pages are the Open WebUI account's, also while a LibreChat account has the
-/// chats: a prompt typed there waits for that account.
+/// A prompt typed in Settings waits for its account while a LibreChat one has the chats, or
+/// another Open WebUI one is used.
 #[gpui_kit::test]
-fn a_prompt_waits_for_its_account_beside_librechat(cx: &mut TestAppContext) {
+fn a_prompt_waits_while_another_account_is_used(cx: &mut TestAppContext) {
     let (daemon, stores, vcx) = avery(cx);
-    let beside = |used: &str, vcx: &mut VisualTestContext| {
-        let all = list(vec![
-            account("a", "Avery", used == "a", true),
-            account("b", "Blake", used == "b", true),
-        ]);
-        let mut now = crate::views::sheet::bench::libre_chat("robin");
-        (now.accounts, now.active_account_id) = (all.accounts, all.active_account_id);
-        now.in_charge = "robins".into();
-        now.libre_chat_accounts = vec![on_libre_chat("robin", true)];
+    let uses = |now: conduit_protocol::AccountList, vcx: &mut VisualTestContext| {
         // Settings reads the list again as it opens.
         daemon.returns::<methods::AccountsList>(now.clone());
         stores.accounts.update(vcx, |a, cx| a.adopt(now, cx));
         vcx.run_until_parked();
     };
-    beside("a", vcx);
     let own = crate::temp_dir_kept_for_test().join("s.json");
     let own = vcx.new(|_| SettingsStore::load(own, false, vec![]));
     let s = stores.clone();
@@ -245,17 +236,29 @@ fn a_prompt_waits_for_its_account_beside_librechat(cx: &mut TestAppContext) {
     let page = page_of(&view, vcx);
     types_prompt(&page, "Answer in metres", vcx);
     drop(page);
-    beside("b", vcx);
-    view.read_with(vcx, |v, _| {
-        assert!(v.personalization.is_none(), "an open one")
-    });
-    let page = page_of(&view, vcx);
-    vcx.run_until_parked();
-    assert_eq!(prompt(&page, vcx), "", "Blake's");
-    drop(page);
-    let loses = |id: &str, cx: &gpui_kit::App| unsaved::any(Some(id), cx);
-    vcx.update(|_, cx| assert!(loses("a", cx) && !loses("b", cx), "Sign Out"));
-    beside("a", vcx);
+    let blakes = conduit_protocol::AccountList {
+        in_charge: "blakes".into(),
+        ..list(vec![
+            account("a", "Avery", false, true),
+            account("b", "Blake", true, true),
+        ])
+    };
+    for now in [
+        beside_open_web_ui("librechat:robin", false),
+        beside_open_web_ui("librechat:robin", true),
+        blakes,
+    ] {
+        uses(now, vcx);
+        let page = page_of(&view, vcx);
+        vcx.run_until_parked();
+        assert_eq!(prompt(&page, vcx), "");
+        vcx.update(|_, cx| {
+            assert!(unsaved::any(Some("a"), cx), "Sign Out of its account asks");
+            assert!(!unsaved::any(Some("librechat:robin"), cx));
+        });
+    }
+    comes(&daemon, &stores, "Avery", "two", vcx);
+    reads(&daemon, "Avery", "two", "averys", vcx);
     let page = page_of(&view, vcx);
     vcx.run_until_parked();
     assert_eq!(prompt(&page, vcx), "Answer in metres");

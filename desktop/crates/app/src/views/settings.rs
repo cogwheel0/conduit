@@ -649,7 +649,7 @@ pub struct SettingsView {
     pub about_info: Option<conduit_protocol::AboutInfo>,
     /// The account the panes above were made for: another one starts them
     /// over, so nothing of the last account's is shown or saved to it.
-    typists: [Typist; 2],
+    typist: Typist,
     /// About's last fetch failed: asked again when About shows next.
     about_failed: bool,
     /// Bumped per account: an About answer for the last one is dropped.
@@ -689,11 +689,11 @@ impl SettingsView {
             // The account in charge of the chats: an Open WebUI account, or
             // a LibreChat one while the Open WebUI account stays parked.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                let now = Typist::both(accounts.read(cx), cx);
-                if (this.typists.iter().zip(&now)).any(|(was, now)| was.is_another(now)) {
+                let now = Typist::now(accounts.read(cx), cx);
+                if this.typist.is_another(&now) {
                     this.forget_account(cx);
                 }
-                this.typists = now;
+                this.typist = now;
                 cx.notify()
             }),
             cx.subscribe(
@@ -735,7 +735,7 @@ impl SettingsView {
                 .update(cx, |a, cx| a.refresh_connections(cx));
         }
         in_view::told(&stores, tab, cx);
-        let typists = Typist::both(stores.accounts.read(cx), cx);
+        let typist = Typist::now(stores.accounts.read(cx), cx);
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
         let focus = cx.focus_handle();
@@ -767,7 +767,7 @@ impl SettingsView {
             personal_connections: None,
             tailscale: None,
             about_info: None,
-            typists,
+            typist,
             about_failed: false,
             about_round: 0,
             tab,

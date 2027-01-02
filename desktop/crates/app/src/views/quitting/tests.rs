@@ -848,58 +848,86 @@ fn on_libre_chat(id: &str, is_used: bool) -> conduit_protocol::LibreChatAccountS
     .unwrap()
 }
 
-/// A LibreChat account has the chats, beside Open WebUI's: a channel's edit is still of who
-/// typed it. Somebody the list had no name for gets it back under theirs. Where it wasn't
-/// known who signed in, another name tells of somebody else, and the same one of nobody.
+/// LibreChat's account `id` has the chats, as conduitd lists that: its ids begin with
+/// `librechat:`, and no Open WebUI account is in use, nor active, but one that is being added.
+fn beside_open_web_ui(id: &str, adds: bool) -> conduit_protocol::AccountList {
+    let mut all = vec![
+        account("a", "Avery", false, true),
+        account("b", "Blake", false, true),
+    ];
+    if adds {
+        all.push(account("n", "", true, false));
+        all[2].user = None;
+    }
+    let ids = ["librechat:robin", "librechat:kit"];
+    conduit_protocol::AccountList {
+        primary: conduit_protocol::PrimaryAccount::LibreChat,
+        active_libre_chat_account_id: Some(id.into()),
+        libre_chat_accounts: ids.map(|one| on_libre_chat(one, one == id)).into(),
+        libre_chat_session: conduit_protocol::LibreChatSessionPhase::SignedIn,
+        in_charge: format!("{id}, signed in"),
+        adding_account: adds,
+        ..list(all)
+    }
+}
+
+/// A LibreChat account has the chats for a while: a channel's edit waits for its person, who
+/// is known again only with their account in use.
 #[gpui_kit::test]
-fn a_channels_edit_waits_for_its_person_beside_librechat(cx: &mut TestAppContext) {
-    let beside = |name: Option<&str>, stores: &Stores, vcx: &mut VisualTestContext| {
-        let mut list = crate::views::sheet::bench::libre_chat("robin");
-        let used = named(name.unwrap_or("Avery"), "robins");
-        (list.accounts, list.active_account_id) = (used.accounts, used.active_account_id);
-        list.in_charge = "robins".into();
-        list.libre_chat_accounts = vec![on_libre_chat("robin", true)];
-        if name.is_none() {
-            list.accounts[0].user = None;
+fn a_channels_edit_waits_while_librechat_has_the_chats(cx: &mut TestAppContext) {
+    for (name, kept) in [("Avery", "averys"), ("Cleo", "cleos")] {
+        let (daemon, stores, vcx) = start(cx);
+        reads(&daemon, "Avery", "", "averys", vcx);
+        comes(&daemon, &stores, "Avery", "one", vcx);
+        reads(&daemon, "Avery", "one", "averys", vcx);
+        let window = area(&stores, vcx);
+        let pane = channel(&stores, &window, vcx);
+        edits(&pane, "Kelp, all of it", vcx);
+        drop(pane);
+        for adds in [false, true] {
+            let now = beside_open_web_ui("librechat:robin", adds);
+            stores.accounts.update(vcx, |a, cx| a.adopt(now, cx));
+            vcx.run_until_parked();
+            vcx.update(|_, cx| {
+                assert!(unsaved::any(Some("a"), cx), "Sign Out of it asks");
+                assert!(!unsaved::any(Some("librechat:robin"), cx));
+            });
         }
-        stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
+        drop(window);
+        released(vcx);
+        comes(&daemon, &stores, name, "two", vcx);
+        reads(&daemon, name, "two", kept, vcx);
+        let window = area(&stores, vcx);
+        let pane = channel(&stores, &window, vcx);
+        assert_eq!(edited(&pane, vcx).is_some(), name == "Avery", "{name}");
+        drop((pane, window));
+        released(vcx);
+    }
+}
+
+/// Without an Open WebUI account in use, what is typed in its sheets is nobody's in
+/// particular: it isn't kept for the next one, and Quit asks while it is there.
+#[gpui_kit::test]
+fn words_without_an_account_arent_kept(cx: &mut TestAppContext) {
+    let (_, stores, vcx) = start(cx);
+    let uses = |id: &str, vcx: &mut VisualTestContext| {
+        let now = beside_open_web_ui(id, false);
+        stores.accounts.update(vcx, |a, cx| a.adopt(now, cx));
         vcx.run_until_parked();
     };
-    let (daemon, stores, vcx) = start(cx);
-    beside(None, &stores, vcx);
-    let window = area(&stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    edits(&pane, "Kelp, all of it", vcx);
-    beside(Some("Avery"), &stores, vcx);
-    drop((pane, window));
+    uses("librechat:robin", vcx);
+    let sheet = calendar(&stores, vcx);
+    sheet.update_in(vcx, |s, window, cx| s.set_name("Tides", window, cx));
+    drop(sheet);
+    assert_eq!(quits(false, vcx), (1, false));
+    uses("librechat:kit", vcx);
+    assert!(!is_open(vcx));
+    let sheet = calendar(&stores, vcx);
+    assert!(!sheet.read_with(vcx, |s, cx| s.unsaved(cx)), "Kit's");
+    esc(&sheet, vcx);
+    drop(sheet);
     released(vcx);
-    let window = area(&stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    assert_eq!(edited(&pane, vcx).unwrap(), "Kelp, all of it", "by name");
-    drop(pane);
-    beside(Some("Cleo"), &stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    assert_eq!(edited(&pane, vcx), None, "Cleo's");
-    drop((pane, window));
-    released(vcx);
-
-    comes(&daemon, &stores, "Avery", "", vcx);
-    reads(&daemon, "Avery", "", "averys", vcx);
-    comes(&daemon, &stores, "Avery", "one", vcx);
-    reads(&daemon, "Avery", "one", "averys", vcx);
-    comes(&daemon, &stores, "Avery", "two", vcx);
-    let window = area(&stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    edits(&pane, "Moss, all of it", vcx);
-    drop(pane);
-    beside(Some("Avery"), &stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    assert_eq!(edited(&pane, vcx).unwrap(), "Moss, all of it", "it waits");
-    drop(pane);
-    beside(Some("Cleo"), &stores, vcx);
-    let pane = channel(&stores, &window, vcx);
-    assert_eq!(edited(&pane, vcx), None, "another person");
-    drop((pane, window));
+    assert_eq!(quits(true, vcx), (0, true), "nothing that can't be seen");
 }
 
 /// An edit typed back to what the message says is nothing unsaved, also in a channel that
@@ -927,11 +955,7 @@ fn a_rooms_words_are_of_the_librechat_account(cx: &mut TestAppContext) {
     vcx.update(|_, cx| crate::stores::hermes_rooms::wire(&stores, cx));
     let window = area(&stores, vcx);
     let uses = |id: &str, vcx: &mut VisualTestContext| {
-        let mut list = crate::views::sheet::bench::libre_chat(id);
-        list.in_charge = id.into();
-        list.libre_chat_accounts = ["robin", "kit"]
-            .map(|one| on_libre_chat(one, one == id))
-            .into();
+        let list = beside_open_web_ui(id, false);
         stores.accounts.update(vcx, |a, cx| a.adopt(list, cx));
         vcx.run_until_parked();
         room(&stores, vcx)
@@ -939,17 +963,25 @@ fn a_rooms_words_are_of_the_librechat_account(cx: &mut TestAppContext) {
     let text = |pane: &Entity<HermesRoomPane>, vcx: &mut VisualTestContext| {
         pane.read_with(vcx, |p, cx| p.text(cx))
     };
-    let robins = uses("robin", vcx);
+    let robins = uses("librechat:robin", vcx);
     robins.update_in(vcx, |p, window, cx| {
         p.type_text("Who waters today?", window, cx)
     });
     drop(robins);
-    let kits = uses("kit", vcx);
+    let kits = uses("librechat:kit", vcx);
     assert_eq!(text(&kits, vcx), "");
     drop(kits);
-    let robins = uses("robin", vcx);
+    let robins = uses("librechat:robin", vcx);
     assert_eq!(text(&robins, vcx), "Who waters today?");
-    drop((robins, window));
+    drop(robins);
+    vcx.update(|_, cx| {
+        assert!(!unsaved::any(Some("librechat:kit"), cx));
+        unsaved::forget(Some("librechat:kit"), cx);
+        assert!(unsaved::any(Some("librechat:robin"), cx), "Sign Out asks");
+        unsaved::forget(Some("librechat:robin"), cx);
+        assert!(!unsaved::any(None, cx), "and takes them along");
+    });
+    drop(window);
 }
 
 /// A sheet opened by somebody not known yet, who is known as it goes: its words are theirs.

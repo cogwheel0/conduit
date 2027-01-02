@@ -60,25 +60,14 @@ impl Typist {
         look(accounts, cx).0
     }
 
-    /// Who types in the Open WebUI account in use, which can stand beside a LibreChat one that
-    /// has the chats.
+    /// Who types in the Open WebUI account in use. There is none while a LibreChat one has the
+    /// chats, but for one that is being added.
     pub fn in_open_web_ui(accounts: &AccountsStore, cx: &App) -> Self {
         let (active, now) = (accounts.active_in_session(), Self::now(accounts, cx));
         if now.scope == active {
             return now;
         }
-        // No sign-in to it is told of meanwhile, and a name can be the last person's: who wasn't
-        // known isn't now.
-        let mut unknown = accounts.who.unknown.iter();
-        if let Some(unknown) = unknown.find(|u| u.scope == active && u.sitting.is_some()) {
-            return unknown.clone();
-        }
         Self::of(active, accounts.active().and_then(person))
-    }
-
-    /// Who has the chats, and [`Self::in_open_web_ui`]: with LibreChat in charge they are two.
-    pub fn both(accounts: &AccountsStore, cx: &App) -> [Self; 2] {
-        [Self::now(accounts, cx), Self::in_open_web_ui(accounts, cx)]
     }
 
     /// Nothing of one is the other's. A person not known yet is nobody else, but for one
