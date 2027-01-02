@@ -129,11 +129,9 @@ extension _NoteAi on _NoteEditorPageState {
     _rebuild(() => _enhancement = null);
     _contentFocusNode.canRequestFocus = true;
     if (changed) return;
-    // What waited for the model shows now, unless words here are still to be saved.
-    if (!_persistence.dirty && !_isSaving) {
-      _rest?.cancel();
-      _rest = null;
-    }
+    // What waited for the model alone shows now, unless words here are still to be
+    // saved.
+    if (_restsForWork && !_persistence.dirty && !_isSaving) _endRest();
     unawaited(_followStored());
   }
 
