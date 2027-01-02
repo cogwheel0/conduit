@@ -4,6 +4,8 @@
 //! The body is one of [`ApprovalKind`]; the buttons are the kind's defaults
 //! (for the gallery) or the app's own [`ApprovalAction`]s.
 
+use std::collections::HashMap;
+
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -376,15 +378,18 @@ impl RenderOnce for ApprovalCard {
         let m = t.metrics;
         let id = self.id.to_string();
         let on_option = self.on_option.clone();
-        let step = self.step.unwrap_or(0);
+        // Under the card's id alone: what a frame doesn't ask for is dropped, and a
+        // question is there again after another one.
         let scrolls = window
             .use_keyed_state(
-                ElementId::Name(format!("approval-scrolls-{id}-{step}").into()),
+                ElementId::Name(format!("approval-scrolls-{id}").into()),
                 cx,
-                |_, _| Scrolls::default(),
+                |_, _| HashMap::<usize, Scrolls>::new(),
             )
-            .read(cx)
-            .clone();
+            .update(cx, |of_step, _| {
+                let scrolls = of_step.entry(self.step.unwrap_or(0)).or_default();
+                scrolls.clone()
+            });
         let by_key = on_option.clone().map(|choose| -> SelectHandler {
             let scrolls = scrolls.clone();
             std::rc::Rc::new(move |i, window, cx| {
