@@ -307,6 +307,54 @@ void main() {
     );
   }
 
+  for (final useServer in [true, false]) {
+    test(
+      'a tool boundary releases speech before completion (server: $useServer)',
+      () async {
+        const preamble = 'Checking.';
+        const tool = '<details type="tool_calls" done="false">private payload';
+        const result = 'The ferry leaves at noon.';
+        final server = _Server();
+        manager.setServerSpeech(useServer ? server : null);
+        final session = (await manager.startStreaming(useServer: useServer))!;
+        final started = <TtsChunkStarted>[];
+        final events = manager.events.listen((event) {
+          if (event is TtsChunkStarted) started.add(event);
+        });
+        addTearDown(events.cancel);
+
+        await manager.feedStreamingText(preamble);
+        check(session.chunks).isEmpty();
+        await manager.feedStreamingText('$preamble$tool');
+        await pumpEventQueue();
+        check(session.chunks).deepEquals([preamble]);
+        final spoken = useServer
+            ? server.said.map((entry) => entry.$1)
+            : engine.spoken;
+        check(spoken).deepEquals([preamble]);
+        if (useServer) {
+          check(player.playing).isTrue();
+          player._indices.add(0);
+        }
+        await pumpEventQueue();
+        check(started.map((event) => event.text)).deepEquals([preamble]);
+
+        await manager.feedStreamingText('$preamble$tool</details> $result');
+        check(session.chunks).deepEquals([preamble]);
+        await manager.finishStreaming(
+          finalText: '$preamble$tool</details> $result',
+        );
+        check(session.chunks).deepEquals([preamble, result]);
+
+        await manager.stopStreaming();
+        await manager.feedStreamingText(
+          '$preamble$tool</details> $result Extra.',
+        );
+        check(session.chunks).deepEquals([preamble, result]);
+      },
+    );
+  }
+
   test('a streaming reading whose first clip cannot be kept fails, and says '
       'so', () async {
     manager.setServerSpeech(_Server());
@@ -586,6 +634,7 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
 
   final Directory dir;
   final rendered = <String>[];
+  final spoken = <String>[];
   String? lastPath;
   Completer<void>? cancelGate;
   bool queueRenders = false;
@@ -632,7 +681,10 @@ final class _Engine extends Fake implements DeviceSpeechEngine {
     required double pitch,
     required double volume,
     bool voiceCall = false,
-  }) async => true;
+  }) async {
+    spoken.add(text);
+    return true;
+  }
 
   @override
   Future<NativeTtsAudio> synthesize({

@@ -5,6 +5,7 @@
 /// logic that lets a streaming answer be spoken while it is still arriving.
 library;
 
+import 'fences.dart' show fencedLines;
 import 'markdown_preprocessor.dart';
 import 'semantic_details.dart';
 
@@ -104,18 +105,77 @@ List<String> getMessageContentParts(
   String content, {
   String splitOn = speechSplitOnPunctuation,
 }) {
-  final sanitizedContent = stripDetailsForSpeech(content);
+  return _splitSpeech(stripDetailsForSpeech(content), splitOn);
+}
 
+List<String> _splitSpeech(String sanitizedContent, String splitOn) {
   switch (splitOn) {
     case speechSplitOnParagraphs:
       return extractParagraphsForAudio(sanitizedContent);
     case speechSplitOnNone:
-      final cleaned = ConduitMarkdownPreprocessor.cleanText(sanitizedContent);
+      final cleaned = ConduitMarkdownPreprocessor.cleanText(
+        sanitizedContent.replaceAll(_blankLinePadding, ''),
+      );
       return cleaned.isEmpty ? const [] : [cleaned];
     case speechSplitOnPunctuation:
     default:
       return extractSentencesForAudio(sanitizedContent);
   }
+}
+
+final _blankLinePadding = RegExp(r'^[ \t]+(?=\r?$)', multiLine: true);
+final _sentenceEnd = RegExp(
+  r'''[.!?](?:[*_~"'”’»\)\]\}]|&quot;|&#39;)*(?=\s|$)|\n''',
+);
+
+int? _lastSentenceEnd(String text) {
+  final links = ConduitMarkdownPreprocessor.speechLinks(text).iterator;
+  var hasLink = links.moveNext();
+  int? end;
+  for (final match in _sentenceEnd.allMatches(text)) {
+    while (hasLink && links.current.end <= match.start) {
+      hasLink = links.moveNext();
+    }
+    if (!hasLink || match.start < links.current.start) end = match.end;
+  }
+  return end;
+}
+
+String _maskFencedSpeech(String text) {
+  if (!text.contains('```') && !text.contains('~~~')) return text;
+  final lines = text.split('\n');
+  final fenced = fencedLines(lines);
+  // Keep source offsets so tool boundaries still index the same locations.
+  return [
+    for (var i = 0; i < lines.length; i++)
+      fenced[i] ? ' ' * lines[i].length : lines[i],
+  ].join('\n');
+}
+
+/// Splits a growing answer without merging speech across a tool boundary.
+/// The final chunk is still buffered unless it ended at such a boundary.
+({List<String> chunks, bool trailingComplete}) streamingSpeechParts(
+  String content, {
+  String splitOn = speechSplitOnPunctuation,
+}) {
+  final boundaries = <int>[];
+  final visible = _maskFencedSpeech(
+    stripDetailsForSpeech(content, onToolBoundary: boundaries.add),
+  );
+  final chunks = <String>[];
+  var from = 0;
+  for (final boundary in boundaries) {
+    final beforeTool = visible.substring(from, boundary);
+    final end = _lastSentenceEnd(beforeTool);
+    if (end == null) continue;
+    chunks.addAll(_splitSpeech(beforeTool.substring(0, end), splitOn));
+    from += end;
+  }
+  final trailing = _splitSpeech(visible.substring(from), splitOn);
+  return (
+    chunks: [...chunks, ...trailing],
+    trailingComplete: boundaries.isNotEmpty && trailing.isEmpty,
+  );
 }
 
 /// The chunks a streaming feed made speakable, plus the cursor to resume from.
@@ -135,6 +195,23 @@ class StreamingChunkAdvance {
   /// Everything handed to playback so far, concatenated. The cursor is
   /// re-derived from this after a re-split.
   final String spokenText;
+}
+
+/// Advances speech from a growing reply, releasing complete text at tool boundaries.
+StreamingChunkAdvance advanceStreamingSpeech({
+  required String text,
+  required String splitOn,
+  required int fedChunkCount,
+  required String spokenText,
+  required bool finalized,
+}) {
+  final parts = streamingSpeechParts(text, splitOn: splitOn);
+  return advanceStreamingChunks(
+    chunks: parts.chunks,
+    fedChunkCount: fedChunkCount,
+    spokenText: spokenText,
+    finalized: finalized || parts.trailingComplete,
+  );
 }
 
 /// Advances a streaming read-aloud by one feed of the whole answer so far.
@@ -178,6 +255,15 @@ StreamingChunkAdvance advanceStreamingChunks({
     }
     spoken.write(trimmed);
     if (heardCursor < alreadyHeard.length) {
+      // Tool tiles can disappear from a snapshot, changing more than one
+      // chunk boundary. Consume the matching history a chunk at a time.
+      final prefix = _matchSpokenPrefix(trimmed, alreadyHeard, heardCursor);
+      if (prefix != null) {
+        heardCursor = prefix.heardEnd;
+        final suffix = trimmed.substring(prefix.chunkEnd).trimLeft();
+        if (suffix.isNotEmpty) pending.add(suffix);
+        continue;
+      }
       // Scan forward only, so a sentence that repeats later in the answer is
       // still spoken once for each time the old version was heard.
       final at = alreadyHeard.indexOf(trimmed, heardCursor);
@@ -200,6 +286,35 @@ StreamingChunkAdvance advanceStreamingChunks({
     fedChunkCount: cursor,
     spokenText: spoken.toString(),
   );
+}
+
+final _whitespace = RegExp(r'\s');
+final _nonWhitespace = RegExp(r'\S');
+
+({int chunkEnd, int heardEnd})? _matchSpokenPrefix(
+  String chunk,
+  String heard,
+  int heardStart,
+) {
+  // The cursor stores old chunks without separators, so a newly merged
+  // chunk can have whitespace that the already-spoken text lacks.
+  final previous = _nonWhitespace.allMatches(heard, heardStart).iterator;
+  var chunkEnd = 0;
+  var heardEnd = heardStart;
+  for (final match in _nonWhitespace.allMatches(chunk)) {
+    if (!previous.moveNext()) {
+      return chunkEnd > 0 && _whitespace.matchAsPrefix(chunk, chunkEnd) != null
+          ? (chunkEnd: chunkEnd, heardEnd: heard.length)
+          : null;
+    }
+    final old = previous.current;
+    if (chunk.codeUnitAt(match.start) != heard.codeUnitAt(old.start)) {
+      return null;
+    }
+    chunkEnd = match.end;
+    heardEnd = old.end;
+  }
+  return (chunkEnd: chunkEnd, heardEnd: heardEnd);
 }
 
 /// Where the feed cursor sits in a freshly derived split, and the text behind

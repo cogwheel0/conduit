@@ -60,6 +60,144 @@ void main() {
     });
   });
 
+  group('streaming speech at tool boundaries', () {
+    const tool =
+        '<details type="tool_calls" done="false" '
+        'name="lookup" arguments="private arguments">Tool output';
+    const closedTool = '$tool</details>';
+
+    for (final mode in [
+      speechSplitOnPunctuation,
+      speechSplitOnParagraphs,
+      speechSplitOnNone,
+    ]) {
+      test('queues the preamble during a tool call in $mode mode', () {
+        var count = 0;
+        var spoken = '';
+        List<String> feed(String text, {bool done = false}) {
+          final next = advanceStreamingSpeech(
+            text: text,
+            splitOn: mode,
+            fedChunkCount: count,
+            spokenText: spoken,
+            finalized: done,
+          );
+          count = next.fedChunkCount;
+          spoken = next.spokenText;
+          return next.chunks;
+        }
+
+        expect(feed('Checking.'), isEmpty);
+        expect(feed('Checking.$tool'), ['Checking.']);
+        expect(feed('Checking.$closedTool'), isEmpty);
+        expect(feed('Checking.$closedTool The answer is'), isEmpty);
+        expect(feed('Checking.$closedTool The answer is ready.', done: true), [
+          'The answer is ready.',
+        ]);
+        expect(
+          feed('Checking.$closedTool The answer is ready.', done: true),
+          isEmpty,
+        );
+      });
+    }
+
+    test('holds unfinished text and strips nested tools and reasoning', () {
+      final parts = streamingSpeechParts(
+        '<details type="reasoning">$closedTool private thoughts</details>'
+        'Checking. The next$closedTool result is coming',
+      );
+      expect(parts.chunks, ['Checking.', 'The next result is coming']);
+      expect(parts.trailingComplete, isFalse);
+      expect(streamingSpeechParts('I will $tool').trailingComplete, isFalse);
+    });
+
+    test('keeps link titles out of speech at a tool boundary', () {
+      const link = 'Read [the guide](https://example.test "Version. two")';
+      for (final (text, expected) in [
+        ('$link$tool', <String>[]),
+        ('$link.$tool', ['Read the guide.']),
+      ]) {
+        expect(
+          advanceStreamingSpeech(
+            text: text,
+            splitOn: speechSplitOnNone,
+            fedChunkCount: 0,
+            spokenText: '',
+            finalized: false,
+          ).chunks,
+          expected,
+        );
+      }
+    });
+
+    test('omits masked fence padding from unsplit captions', () {
+      expect(
+        streamingSpeechParts(
+          'Before.\n```\ncode\n```\nAfter.',
+          splitOn: speechSplitOnNone,
+        ).chunks,
+        ['Before.\nAfter.'],
+      );
+    });
+
+    test('releases completed prose around formatting and code', () {
+      for (final (source, expected) in [
+        ('**Checking.**$tool', 'Checking.'),
+        ('"Checking."$tool', '"Checking."'),
+        ('Checking\n$tool', 'Checking'),
+        ('Checking.\n\n```example\ninternal.\n```\n$tool', 'Checking.'),
+        ('Checking.\n\n~~~example\ninternal.\n~~~\n$tool', 'Checking.'),
+        ('Checking.<details type="code_interpreter">output', 'Checking.'),
+      ]) {
+        final next = advanceStreamingSpeech(
+          text: source,
+          splitOn: speechSplitOnNone,
+          fedChunkCount: 0,
+          spokenText: '',
+          finalized: false,
+        );
+        expect(next.chunks, [expected], reason: source);
+      }
+    });
+
+    test(
+      'does not repeat a short preamble if a snapshot drops the tool tile',
+      () {
+        final parts = streamingSpeechParts('Checking. Waiting. It is ready.');
+        final next = advanceStreamingChunks(
+          chunks: parts.chunks,
+          fedChunkCount: 1,
+          spokenText: 'Checking.Waiting.',
+          finalized: true,
+        );
+        expect(next.chunks, ['It is ready.']);
+      },
+    );
+
+    test('consumes heard text across multiple re-merged chunks', () {
+      const long =
+          'This complete sentence is deliberately longer than fifty characters.';
+      final next = advanceStreamingSpeech(
+        text: 'Checking. $long Waiting. Ready.',
+        splitOn: speechSplitOnPunctuation,
+        fedChunkCount: 3,
+        spokenText: 'Checking.${long}Waiting.',
+        finalized: true,
+      );
+      expect(next.chunks, ['Ready.']);
+      expect(
+        advanceStreamingSpeech(
+          text: 'Checking. $long Waiting. Ready.',
+          splitOn: speechSplitOnPunctuation,
+          fedChunkCount: next.fedChunkCount,
+          spokenText: next.spokenText,
+          finalized: true,
+        ).chunks,
+        isEmpty,
+      );
+    });
+  });
+
   group('advanceStreamingChunks', () {
     test('says a link by its words, and nothing of the addresses after it, as '
         'the answer is written', () {

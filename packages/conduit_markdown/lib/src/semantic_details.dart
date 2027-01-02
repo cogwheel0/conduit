@@ -536,7 +536,10 @@ Map<int, int> matchWellFormedSemanticDetailsBlocks(
 /// matching [dropUnterminatedSemanticDetails]: an ordinary `<details>` still
 /// waiting for its close tag is left alone rather than silencing the rest of
 /// the answer.
-String stripDetailsForSpeech(String content) {
+String stripDetailsForSpeech(
+  String content, {
+  void Function(int)? onToolBoundary,
+}) {
   if (!_detailsTagHint.hasMatch(content)) {
     return content;
   }
@@ -552,6 +555,12 @@ String stripDetailsForSpeech(String content) {
     }
 
     kept.write(content.substring(cursor, open.start));
+    final type = open.attributes['type']?.toLowerCase();
+    if (type == 'tool_calls' ||
+        type == 'openai_builtin_tool' ||
+        type == 'code_interpreter') {
+      onToolBoundary?.call(kept.length);
+    }
     final blockEnd = _findDetailsBlockEnd(content, open.end, closes);
     if (blockEnd == null) {
       if (open.isSemantic) {
@@ -569,7 +578,7 @@ String stripDetailsForSpeech(String content) {
     cursor = blockEnd;
   }
 
-  return kept.toString().trim();
+  return onToolBoundary == null ? kept.toString().trim() : kept.toString();
 }
 
 /// The index just past the `</details>` that closes the block opened before

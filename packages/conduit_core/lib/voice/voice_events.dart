@@ -130,8 +130,9 @@ class TtsStarted extends TtsEvent {
 
 /// Emitted when a new chunk starts playing.
 class TtsChunkStarted extends TtsEvent {
-  const TtsChunkStarted(this.chunkIndex);
+  const TtsChunkStarted(this.chunkIndex, {this.text});
   final int chunkIndex;
+  final String? text;
 }
 
 /// Emitted for word-level progress (device TTS only).

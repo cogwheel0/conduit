@@ -189,12 +189,10 @@ extension _Echo on ChatVoiceModeController {
   /// the recognizer's own microphone), a reply on the loudspeaker is heard
   /// and transcribed.
   bool _isEchoOfSpeech(_FinalTranscript heard) {
-    final index = _activeAssistantSpeechChunkIndex;
-    final chunks = _assistantSpeechChunks;
-    if (index < 0 || index >= chunks.length) return false;
+    if (_activeAssistantSpeechChunkIndex < 0) return false;
     return isReplyEcho(
       heard.text,
-      chunks.sublist(0, index + 1),
+      _spokenChunks(playedOut: false),
       playing: true,
       stillCaption: heard.stillCaption,
     );

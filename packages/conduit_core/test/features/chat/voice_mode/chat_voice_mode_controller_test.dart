@@ -2095,25 +2095,20 @@ void main() {
       await controller.start(startNewConversation: false);
       await input.completeCurrent('first assistant turn', close: false);
       await _until(() => tts.finishedTexts.isNotEmpty);
-      tts.emitChunkStarted(0);
+      const queuedText = 'The ferry arrives just before noon.';
+      check(tts.finishedTexts.single!.contains(queuedText)).isFalse();
+      tts.emitChunkStarted(0, text: queuedText);
       await _until(
         () => container
             .read(chatVoiceModeControllerProvider)
-            .spokenResponse
-            .trim()
-            .isNotEmpty,
+            .spokenResponse == queuedText,
       );
 
       // On a loudspeaker without echo cancellation, the recognizer hears the
       // reply and returns it as a transcript: lower case, no punctuation, and
       // sometimes a word misheard (#900).
       final spoken = RegExp(r"[\w']+")
-          .allMatches(
-            container
-                .read(chatVoiceModeControllerProvider)
-                .spokenResponse
-                .toLowerCase(),
-          )
+          .allMatches(queuedText.toLowerCase())
           .map((match) => match[0]!)
           .toList();
       check(spoken.length).isGreaterOrEqual(4);
@@ -2258,6 +2253,14 @@ void main() {
     check(snapshot.spokenResponse).equals('The first sentence.');
     check(snapshot.spokenWordStart).equals(4);
     check(snapshot.spokenWordEnd).equals(9);
+
+    // Re-splitting a replacement can drop an index still in the playback queue.
+    tts.emitChunkStarted(2, text: 'The queued continuation.');
+    tts.emitWordProgress(0, 3);
+    await pumpEventQueue();
+    final continuation = container.read(chatVoiceModeControllerProvider);
+    check(continuation.spokenResponse).equals('The queued continuation.');
+    check(continuation.spokenWordEnd).equals(3);
 
     await controller.stop();
   });
@@ -4187,8 +4190,8 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
     _events.add(const TtsStarted());
   }
 
-  void emitChunkStarted(int index) {
-    _events.add(TtsChunkStarted(index));
+  void emitChunkStarted(int index, {String? text}) {
+    _events.add(TtsChunkStarted(index, text: text));
   }
 
   void emitWordProgress(int start, int end) {

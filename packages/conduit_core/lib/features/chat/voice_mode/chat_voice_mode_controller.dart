@@ -339,7 +339,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _stoppingFromCallKit = false;
   bool _sendingTranscript = false;
   bool _usesOpenWebUiTransport = false;
-  List<String> _assistantSpeechChunks = const <String>[];
+  final _playedSpeechChunks = <int, String>{};
   int _activeAssistantSpeechChunkIndex = -1;
 
   /// The last chunks of a reply the recognizer heard play out, and when they
@@ -1546,8 +1546,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       switch (event) {
         case TtsStarted():
           if (_awaitingAssistant) {
-            if (_activeAssistantSpeechChunkIndex < 0 &&
-                _assistantSpeechChunks.isNotEmpty) {
+            if (_activeAssistantSpeechChunkIndex < 0) {
               _handleTtsChunkStarted(0);
             }
             _inBackground(_speech!.begins(), 'speech');
@@ -1583,8 +1582,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         case TtsPaused():
         case TtsResumed():
           break;
-        case TtsChunkStarted(:final chunkIndex):
-          _handleTtsChunkStarted(chunkIndex);
+        case TtsChunkStarted(:final chunkIndex, :final text):
+          _handleTtsChunkStarted(chunkIndex, text: text);
         case TtsWordProgress(:final start, :final end):
           _handleTtsWordProgress(start, end);
       }
@@ -1988,7 +1987,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _speech!.open();
       _doing = ChatVoiceModePhase.sending;
       _activeAssistantMessageId = null;
-      _assistantSpeechChunks = const <String>[];
+      _playedSpeechChunks.clear();
       _activeAssistantSpeechChunkIndex = -1;
       _finishedReplyChunks = const <String>[];
       _finishedReplyAt = null;
@@ -2049,7 +2048,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _doing = ChatVoiceModePhase.starting;
     _assistantFinalized = true;
     _activeAssistantMessageId = null;
-    _assistantSpeechChunks = const <String>[];
+    _playedSpeechChunks.clear();
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
     state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
@@ -2068,7 +2067,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    _syncAssistantSpeechChunks(text);
     state = state.copyWith(assistantPreview: text);
     _inBackground(_speech!.say(text), 'feed-tts');
   }
@@ -2114,7 +2112,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
 
     final finalText = _visibleAssistantText() ?? '';
-    _syncAssistantSpeechChunks(finalText);
     state = state.copyWith(assistantPreview: finalText);
 
     _assistantFinalized = true;
@@ -2145,7 +2142,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         ? _spokenChunks(playedOut: playedOut)
         : const <String>[];
     _finishedReplyAt = heardReply ? clock.now() : null;
-    _assistantSpeechChunks = const <String>[];
+    _playedSpeechChunks.clear();
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
 
@@ -2545,7 +2542,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _pendingFinalTranscripts.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;
-    _assistantSpeechChunks = const <String>[];
+    _playedSpeechChunks.clear();
     _activeAssistantSpeechChunkIndex = -1;
     _finishedReplyChunks = const <String>[];
     _finishedReplyAt = null;
@@ -2570,22 +2567,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _replaceSocketBackgroundLease(ref.read(socketServiceProvider));
   }
 
-  void _syncAssistantSpeechChunks(String text) {
-    _assistantSpeechChunks = _textToSpeech!.splitReplyForSpeech(text);
-
-    final index = _activeAssistantSpeechChunkIndex;
-    if (index >= 0 && index < _assistantSpeechChunks.length) {
-      final chunk = _assistantSpeechChunks[index];
-      if (chunk != state.spokenResponse) {
-        state = state.copyWith(
-          spokenResponse: chunk,
-          clearSpokenProgress: true,
-        );
-      }
-    }
-  }
-
-  void _handleTtsChunkStarted(int chunkIndex) {
+  void _handleTtsChunkStarted(int chunkIndex, {String? text}) {
     if (!_awaitingAssistant || !(_speech?.isOpen ?? false)) {
       return;
     }
@@ -2596,19 +2578,21 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    if (chunkIndex >= _assistantSpeechChunks.length) {
-      _syncAssistantSpeechChunks(state.assistantPreview);
+    if (text != null) {
+      if (chunkIndex == 0) _playedSpeechChunks.clear();
+      _playedSpeechChunks[chunkIndex] = text;
     }
-
-    if (chunkIndex >= _assistantSpeechChunks.length) {
+    final chunk =
+        text ??
+        _textToSpeech!
+            .splitReplyForSpeech(state.assistantPreview)
+            .elementAtOrNull(chunkIndex);
+    if (chunk == null) {
       state = state.copyWith(clearSpokenResponse: true);
       return;
     }
 
-    state = state.copyWith(
-      spokenResponse: _assistantSpeechChunks[chunkIndex],
-      clearSpokenProgress: true,
-    );
+    state = state.copyWith(spokenResponse: chunk, clearSpokenProgress: true);
   }
 
   void _handleTtsWordProgress(int start, int end) {

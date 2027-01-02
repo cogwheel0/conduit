@@ -366,10 +366,10 @@ class TtsManager {
       // Said on resuming; the reading shows where it now is.
       _deviceResumeAt = (index: target, from: 0);
       _deviceWordStart = 0;
-      _emitEvent(TtsChunkStarted(target));
+      _emitEvent(TtsChunkStarted(target, text: session.chunks[target]));
       return target;
     }
-    _emitEvent(TtsChunkStarted(target));
+    _emitEvent(TtsChunkStarted(target, text: session.chunks[target]));
     try {
       await _speakDeviceChunk(session.chunks[target]);
     } catch (error) {
@@ -462,7 +462,7 @@ class TtsManager {
           return;
         }
         _serverCurrentIndex = index;
-        _emitEvent(TtsChunkStarted(index));
+        _emitEvent(TtsChunkStarted(index, text: session.chunks[index]));
       });
       await _player.setSpeed(_config.speed);
       _playerConfigured = true;
@@ -1347,9 +1347,9 @@ class TtsManager {
     required bool finalized,
   }) async {
     if (_activeSession?.id != session.id) return;
-
-    final advance = advanceStreamingChunks(
-      chunks: splitTextForSpeech(accumulatedText),
+    final advance = advanceStreamingSpeech(
+      text: accumulatedText,
+      splitOn: _config.splitOn,
       fedChunkCount: _streamingFedChunkCount,
       spokenText: _streamingSpokenText,
       finalized: finalized,
@@ -1381,7 +1381,7 @@ class TtsManager {
 
     if (_currentChunkIndex < 0) {
       _currentChunkIndex = 0;
-      _emitEvent(const TtsChunkStarted(0));
+      _emitEvent(TtsChunkStarted(0, text: chunk));
       try {
         await _speakDeviceChunk(chunk);
       } catch (error) {
@@ -1541,7 +1541,7 @@ class TtsManager {
     }
 
     // Speak first chunk
-    _emitEvent(const TtsChunkStarted(0));
+    _emitEvent(TtsChunkStarted(0, text: session.chunks.first));
     await _speakDeviceChunk(session.chunks.first);
   }
 
@@ -1575,7 +1575,7 @@ class TtsManager {
 
     // Play next chunk
     _currentChunkIndex = nextIndex;
-    _emitEvent(TtsChunkStarted(nextIndex));
+    _emitEvent(TtsChunkStarted(nextIndex, text: session.chunks[nextIndex]));
 
     // Paused as the sentence ended: the next one is said on resuming, as a
     // move made while paused is.
