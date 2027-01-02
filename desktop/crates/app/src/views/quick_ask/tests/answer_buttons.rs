@@ -200,6 +200,41 @@ fn another_question_has_nothing_ticked(cx: &mut TestAppContext) {
     assert_eq!(sent()[0]["text"], "High");
 }
 
+/// Tab reaches the rows and Send, and Space ticks and sends.
+#[gpui_kit::test]
+fn several_answers_are_chosen_by_keyboard(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        let mut chat = asks();
+        chat["chat"]["messages"][1]["answer"]["question"] =
+            json!({"options": ["High", "Low", "Neap"], "several": true});
+        Ok(chat)
+    });
+    view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
+    vcx.update(|window, cx| {
+        window.activate_window();
+        cx.set_global(conduit_components::views::focus::KeyboardAccess { all_controls: true });
+    });
+    draw(vcx);
+    for what in ["choose-a1-1", "choose-a1-2", "answer-a1-send-button"] {
+        let at = vcx.debug_bounds(what).expect(what).center();
+        let on_it = (0..60).any(|_| {
+            vcx.update(|window, cx| window.focus_next(cx));
+            draw(vcx);
+            (vcx.debug_bounds("focus-ring")).is_some_and(|ring| ring.contains(&at))
+        });
+        assert!(on_it, "Tab never reached {what}");
+        vcx.simulate_keystrokes("space");
+        vcx.simulate_event(gpui_kit::KeyUpEvent {
+            keystroke: gpui_kit::Keystroke::parse("space").unwrap(),
+        });
+        draw(vcx);
+    }
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["text"], "Low\nNeap");
+}
+
 /// The longest answer that is offered is whole in a narrow window: on more lines, none of
 /// them past its edge.
 #[gpui_kit::test]

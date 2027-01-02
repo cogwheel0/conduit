@@ -68,3 +68,56 @@ fn buttons_that_come_below_the_view_move_nothing(cx: &mut TestAppContext) {
     let now = transcript.read_with(cx, |t, _| t.scroll_offset());
     assert!((now - at).abs() < 0.5, "from {at} to {now}");
 }
+
+/// What is ticked stays while somebody reads far up in a long chat, whose rows are made
+/// again when they come back into view.
+#[gpui_kit::test]
+fn what_is_ticked_outlives_a_prune_of_the_row_cache(cx: &mut TestAppContext) {
+    let mut messages = vec![];
+    for i in 0..225 {
+        messages.push(message(&format!("u{i}"), "user", "Which glaze?"));
+        messages.push(answer(&format!("a{i}"), 1, &[]));
+    }
+    let asks = serde_json::json!({
+        "canRegenerate": false, "footerActions": [],
+        "question": {"options": ["High", "Low"], "several": true},
+    });
+    messages.last_mut().unwrap().answer = Some(serde_json::from_value(asks).unwrap());
+    let (store, transcript, cx, _daemon) = open_with(messages, cx);
+    store.update(cx, |s, cx| {
+        for _ in 0..4 {
+            s.load_older(cx);
+        }
+    });
+    let rows = store.read_with(cx, |s, _| s.rows().len());
+    assert!(rows > ROW_CACHE, "{rows} rows, not enough to prune");
+    let ticks = |cx: &mut VisualTestContext| {
+        transcript.read_with(cx, |t, cx| t.rows.get("a224").map(|row| row.has_ticks(cx)))
+    };
+    draw(&transcript, cx);
+    transcript.update(cx, |t, cx| {
+        let Some(RowView::Assistant(row)) = t.rows.get("a224") else {
+            panic!("the answer that asks is not drawn");
+        };
+        row.clone().update(cx, |row, _| row.tick("Low"));
+        t.let_go();
+        t.list.set_follow_mode(gpui_kit::FollowMode::Normal);
+        t.list.scroll_to(ListOffset {
+            item_ix: 0,
+            offset_in_item: px(0.),
+        });
+        cx.notify();
+    });
+    // The first prune keeps what was drawn before it.
+    for _ in 0..2 {
+        transcript.update(cx, |t, cx| {
+            for ix in 0..rows {
+                t.find_row_view(ix, cx);
+            }
+        });
+        draw(&transcript, cx);
+    }
+    let pruned = transcript.read_with(cx, |t, _| !t.rows.contains_key("a223"));
+    assert!(pruned, "the row above it is out of view and still there");
+    assert_eq!(ticks(cx), Some(true));
+}

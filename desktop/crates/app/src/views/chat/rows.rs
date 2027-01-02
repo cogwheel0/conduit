@@ -2487,9 +2487,9 @@ impl AssistantRow {
                     .child(match &offered {
                         Offered::Suggestions(items) => follow_up_list(&key, items, &host, &t, cx),
                         Offered::Answers(question) if question.several => {
-                            let (chosen, row) = (self.ticked(), cx.entity().downgrade());
+                            let (ticks, row) = (self.ticks(question), cx.entity().downgrade());
                             answers::several_answers(
-                                &key, question, &chosen, can_go, &host, &row, window, cx,
+                                &key, question, &ticks, can_go, &host, &row, window, cx,
                             )
                         }
                         Offered::Answers(question) => {

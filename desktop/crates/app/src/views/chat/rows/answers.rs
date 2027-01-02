@@ -30,11 +30,11 @@ impl Offered {
     }
 }
 
-/// What is ticked, and for which question ([`AssistantRow::asked`]): the same answer can
+/// What is ticked, and for which question, with the text it stood in: the same answer can
 /// ask another once it was regenerated.
 #[derive(Default)]
 pub(super) struct Ticked {
-    asked: String,
+    asked: Option<(AnswerQuestionDto, String)>,
     words: HashSet<String>,
 }
 
@@ -44,29 +44,38 @@ impl AssistantRow {
         self.item.question.is_some()
     }
 
-    /// The question as it stands: what it offers, and the text it is in.
-    fn asked(&self) -> String {
-        format!("{:?} {}", self.item.question, self.item.text.trim())
+    /// What is ticked for the question as it stands.
+    fn ticked(&self) -> Option<&HashSet<String>> {
+        let (question, text) = self.chosen.asked.as_ref()?;
+        let same = self.item.question.as_ref() == Some(question) && self.item.text.trim() == text;
+        same.then_some(&self.chosen.words)
     }
 
-    /// What is ticked for the question as it stands.
-    pub(super) fn ticked(&self) -> HashSet<String> {
-        if self.chosen.words.is_empty() || self.chosen.asked != self.asked() {
-            return HashSet::new();
-        }
-        self.chosen.words.clone()
+    /// Which of `question`'s answers are ticked.
+    pub(super) fn ticks(&self, question: &AnswerQuestionDto) -> Vec<bool> {
+        let ticked = self.ticked();
+        (question.options.iter())
+            .map(|words| ticked.is_some_and(|ticked| ticked.contains(words)))
+            .collect()
+    }
+
+    /// Something is ticked that was not sent: only this row knows of it.
+    pub(super) fn has_ticks(&self) -> bool {
+        self.ticked().is_some_and(|ticked| !ticked.is_empty())
     }
 
     /// Ticks `words`, or takes the tick back.
-    fn tick(&mut self, words: &str) {
-        let mut ticked = self.ticked();
-        if !ticked.remove(words) {
-            ticked.insert(words.to_string());
+    pub(in crate::views::chat) fn tick(&mut self, words: &str) {
+        if self.ticked().is_none() {
+            self.chosen = Ticked {
+                asked: (self.item.question.clone())
+                    .map(|question| (question, self.item.text.trim().to_string())),
+                words: HashSet::new(),
+            };
         }
-        self.chosen = Ticked {
-            asked: self.asked(),
-            words: ticked,
-        };
+        if !self.chosen.words.remove(words) {
+            self.chosen.words.insert(words.to_string());
+        }
     }
 }
 
@@ -137,12 +146,12 @@ pub(super) fn answer_buttons(
 }
 
 /// A row to tick for each answer to `question`, and a Send that rests until one of them is:
-/// the `chosen` ones go as one message, in the order they were asked in, a line each.
+/// those with `ticks` go as one message, in the order they were asked in, a line each.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn several_answers(
     key: &str,
     question: &AnswerQuestionDto,
-    chosen: &HashSet<String>,
+    ticks: &[bool],
     can_go: bool,
     host: &RowHost,
     row: &WeakEntity<AssistantRow>,
@@ -151,9 +160,9 @@ pub(super) fn several_answers(
 ) -> AnyElement {
     let t = cx.conduit().clone();
     let (r, m) = (t.roles, t.metrics);
-    let rows: Vec<AnyElement> = (question.options.iter().enumerate())
-        .map(|(i, words)| {
-            let on = chosen.contains(words);
+    let count = question.options.len();
+    let rows: Vec<AnyElement> = (question.options.iter().zip(ticks).enumerate())
+        .map(|(i, (words, &on))| {
             let (row, pressed) = (row.clone(), words.clone());
             div()
                 .id(ElementId::Name(format!("choose-{key}-{i}").into()))
@@ -161,6 +170,8 @@ pub(super) fn several_answers(
                 .role(Role::CheckBox)
                 .aria_label(SharedString::from(words.clone()))
                 .aria_toggled(if on { Toggled::True } else { Toggled::False })
+                .aria_position_in_set(i + 1)
+                .aria_size_of_set(count)
                 .max_w_full()
                 .min_h(px(m.row_height))
                 .px(px(8.))
@@ -192,8 +203,9 @@ pub(super) fn several_answers(
     let told = (question
         .options
         .iter()
-        .filter(|o| chosen.contains(*o))
-        .cloned())
+        .zip(ticks)
+        .filter(|(_, on)| **on)
+        .map(|(words, _)| words.clone()))
     .collect::<Vec<_>>()
     .join("\n");
     let send = Button::new(format!("answer-{key}-send"), cx.l10n().send())

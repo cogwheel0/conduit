@@ -1348,8 +1348,9 @@ impl Transcript {
                 .iter()
                 .flat_map(|f| f.searched_rows().cloned())
                 .collect();
-            self.rows
-                .retain(|k, _| drawn.contains(k) || found.contains(k) || editing.contains(k));
+            self.rows.retain(|k, row| {
+                drawn.contains(k) || found.contains(k) || editing.contains(k) || row.has_ticks(cx)
+            });
         }
     }
 
