@@ -894,7 +894,7 @@ impl QuickAskView {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).has_popup() {
+        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).takes_esc() {
             cx.emit(QuickAskEvent::Hide);
             cx.stop_propagation();
         }

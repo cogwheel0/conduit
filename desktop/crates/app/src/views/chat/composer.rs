@@ -264,6 +264,7 @@ mod picker;
 mod picker_menu;
 #[cfg(target_os = "macos")]
 mod plus_entries;
+mod popups;
 mod round_button;
 pub(crate) use given::Given;
 use round_button::RoundButton;
@@ -287,6 +288,8 @@ pub struct ChatComposer {
     leaving_picker: Option<Picker>,
     /// Whether it is drawn, also while it fades out.
     picker_drawn: std::cell::Cell<bool>,
+    /// The Esc being dispatched was for something here ([`Self::takes_esc`]).
+    esc_taken: Rc<std::cell::Cell<bool>>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
     /// A message went out from here, and Stop hasn't come for it yet.
@@ -649,6 +652,7 @@ impl ChatComposer {
                             return false;
                         }
                         c.cancel_dictation(window, cx);
+                        c.keep_key(key, cx);
                         true
                     });
                     if cancelled {
@@ -669,6 +673,7 @@ impl ChatComposer {
                         return false;
                     }
                     if c.menu_key(key, window, cx) {
+                        c.keep_key(key, cx);
                         return true;
                     }
                     // ↑ in the empty field edits the last message sent, as
@@ -717,6 +722,7 @@ impl ChatComposer {
             picker: None,
             leaving_picker: None,
             picker_drawn: Default::default(),
+            esc_taken: Rc::default(),
             streaming: false,
             just_sent: false,
             stop_drawn: false,
@@ -1089,21 +1095,6 @@ impl ChatComposer {
             }
         })
         .detach();
-    }
-
-    /// A `/`, `@`, `#` or `$` menu, a prompt's form, a panel or the model
-    /// picker is open, or the editor is expanded (Esc closes that first).
-    pub fn has_popup(&self) -> bool {
-        self.menu.is_some()
-            || self.form.is_some()
-            || self.picker.is_some()
-            || self.panel.is_some()
-            || self.expanded
-    }
-
-    /// Whether something open over the composer is drawn, a picker that fades out too.
-    pub fn popup_drawn(&self) -> bool {
-        self.has_popup() || self.picker_drawn.get()
     }
 
     /// Esc: closes what is open over the composer, the innermost first.

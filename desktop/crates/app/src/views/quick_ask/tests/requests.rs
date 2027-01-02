@@ -326,7 +326,11 @@ fn with_the_model_list<'a>(
     chosen: &'static str,
     draft: &str,
     cx: &'a mut TestAppContext,
-) -> (&'a mut VisualTestContext, tempfile::TempDir) {
+) -> (
+    &'a mut VisualTestContext,
+    Entity<QuickAskView>,
+    tempfile::TempDir,
+) {
     let (daemon, _stores, view, vcx, temp) = bench(cx);
     daemon.on::<methods::ModelsList>(move |_| {
         let models: Vec<_> = (0..12)
@@ -358,7 +362,7 @@ fn with_the_model_list<'a>(
     frames(vcx);
     composer.update_in(vcx, |c, window, cx| c.open_picker(window, cx));
     frames(vcx);
-    (vcx, temp)
+    (vcx, view, temp)
 }
 
 fn frames(vcx: &mut VisualTestContext) {
@@ -382,7 +386,7 @@ fn is_lit_in_view(lit: &'static str, vcx: &mut VisualTestContext) {
 /// and the models scroll between them, as far as the one that the arrow keys light.
 #[gpui_kit::test]
 fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
-    let (vcx, _temp) = with_the_model_list("m0", "", cx);
+    let (vcx, _view, _temp) = with_the_model_list("m0", "", cx);
     let menu = vcx.debug_bounds("model-menu").expect("the list");
     let models = vcx.debug_bounds("model-menu-list").expect("its models");
     let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
@@ -410,7 +414,7 @@ fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
 /// then, and both its models and its footer can be used.
 #[gpui_kit::test]
 fn the_model_list_over_a_tall_draft_has_its_footer(cx: &mut TestAppContext) {
-    let (vcx, _temp) = with_the_model_list("m0", &"Low tide\n".repeat(12), cx);
+    let (vcx, _view, _temp) = with_the_model_list("m0", &"Low tide\n".repeat(12), cx);
     let box_top = vcx.debug_bounds("composer-capsule").expect("the box").top();
     assert!(box_top < px(144.), "the premise: {box_top:?}");
     let menu = vcx.debug_bounds("model-menu").expect("the list");
@@ -428,6 +432,39 @@ fn the_model_list_over_a_tall_draft_has_its_footer(cx: &mut TestAppContext) {
 /// The model in use is in view as the list opens, however far down it is.
 #[gpui_kit::test]
 fn the_model_list_opens_at_the_model_in_use(cx: &mut TestAppContext) {
-    let (vcx, _temp) = with_the_model_list("m10", "", cx);
+    let (vcx, _view, _temp) = with_the_model_list("m10", "", cx);
     is_lit_in_view("model-menu-lit-m10", vcx);
+}
+
+/// Esc is for what is open over the message box: a list goes and the panel stays. The next one
+/// closes the panel.
+#[gpui_kit::test]
+fn esc_closes_a_list_before_the_panel(cx: &mut TestAppContext) {
+    for list in ["models", "@"] {
+        let (vcx, view, _temp) = with_the_model_list("m0", "", cx);
+        let composer = view.read_with(vcx, |v, _| v.composer.clone());
+        let hides = std::rc::Rc::new(std::cell::Cell::new(0));
+        vcx.update(|_, cx| {
+            let hides = hides.clone();
+            cx.subscribe(&view, move |_, e: &QuickAskEvent, _| {
+                hides.set(hides.get() + usize::from(matches!(e, QuickAskEvent::Hide)))
+            })
+            .detach();
+            crate::menus::bind_keys(&crate::keymap::Keymap::default(), cx);
+        });
+        if list == "@" {
+            composer.update_in(vcx, |c, window, cx| c.close_picker(window, cx));
+            frames(vcx);
+            vcx.simulate_input(list);
+            frames(vcx);
+        }
+        assert!(composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        vcx.simulate_keystrokes("escape");
+        frames(vcx);
+        assert!(!composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        assert_eq!(hides.get(), 0, "{list}: the panel went with it");
+        vcx.simulate_keystrokes("escape");
+        frames(vcx);
+        assert_eq!(hides.get(), 1, "{list}");
+    }
 }
