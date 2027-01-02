@@ -239,10 +239,12 @@ bool hermesApprovalHidesPart(String? text) =>
 
 final _hiddenPart = RegExp(
   r'\[redacted[^\]\n]*\]|«redacted[^»\n]*»|(?<!\*)\*{3}(?!\*)|'
-  // Not the dots a word ends with: no space, quote or escape follows them,
-  // unless it is a value, right after its flag or name.
-  r'''[\s\S]{6}\.\.\.[^\s"'\\][\s\S]{3}|'''
-  r'''(?<=(?:-[\w-]+[ =]|\w["']?[=:] ?)["']?)[\s\S]{6}\.\.\.\s[\s\S]{3}''',
+  // Six characters from the start of a value and its last four. With a space in
+  // them only right after the value's flag or name: words can have dots, too.
+  r'''(?:(?<!\w|\.)(?!["'=:])[^\s"'.]\S{5}|'''
+  r'''(?<=(?:-[\w-]+[ =]|\s-p|\w["']?[=:] ?)["']?)[\s\S]{6})\.\.\.'''
+  // Nor do the dots a word ends with count, as in `"Building..."`.
+  r'''(?!["']|\\n)[\s\S]{4}(?!(?<=\w)\.?\w)''',
   caseSensitive: false,
 );
 

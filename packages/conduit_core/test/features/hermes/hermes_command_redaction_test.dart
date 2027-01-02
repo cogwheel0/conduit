@@ -279,6 +279,12 @@ void main() {
       (r'x --password "ab $(l...wxyz"', true),
       (r'x --password "abc $(... xyz"', true),
       ('printf "Building..." && make', false),
+      // Six characters of a value and its last four, not any words with dots.
+      ('echo hello...world', false),
+      ('echo "hello...worl" (wait...then)', false),
+      ('git log v1.0.0...v1.1.0 --stat; git diff main...feature', false),
+      ('curl https://u:abcdef...wxyz@h', true),
+      ('docker login -pabcdef...wxyz', true),
       (r'printf "Building...\n" && make', false),
       ('echo Building... done; go test ./... -v', false),
       ('ls [a-z] **/*.txt', false),

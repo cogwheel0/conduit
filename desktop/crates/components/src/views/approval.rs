@@ -171,6 +171,15 @@ fn question_keys(
 pub const ALLOW_KEYS: &str = "\u{2325}\u{2318}\u{21a9}";
 pub const DENY_KEYS: &str = "\u{2325}\u{2318}\u{232b}";
 
+/// What a card says as it appears: what of `detail` is missing, before a long
+/// `detail`.
+fn heard(title: &str, left_out: Option<&str>, detail: &str) -> String {
+    match left_out {
+        Some(left_out) => format!("{title}: {left_out}\n{detail}"),
+        None => format!("{title}: {detail}"),
+    }
+}
+
 /// The docked card.
 #[derive(IntoElement)]
 pub struct ApprovalCard {
@@ -190,6 +199,8 @@ pub struct ApprovalCard {
     actions: Option<Vec<ApprovalAction>>,
     on_option: Option<SelectHandler>,
     tile: Option<IconName>,
+    /// What of the detail is not shown: heard before it, seen below.
+    left_out: Option<SharedString>,
     note: Option<SharedString>,
     /// The note is a problem to hear (an answer that did not go): an
     /// alert, named by its text and announced when it shows.
@@ -220,6 +231,7 @@ impl ApprovalCard {
             actions: None,
             on_option: None,
             tile: None,
+            left_out: None,
             note: None,
             note_alert: false,
             room: None,
@@ -266,6 +278,11 @@ impl ApprovalCard {
     /// The icon on the card's tile (default per kind).
     pub fn tile(mut self, icon: IconName) -> Self {
         self.tile = Some(icon);
+        self
+    }
+    /// What of the detail is hidden or left out.
+    pub fn left_out(mut self, words: impl Into<SharedString>) -> Self {
+        self.left_out = Some(words.into());
         self
     }
     /// A line under the body (an error, "Answered").
@@ -762,9 +779,10 @@ impl RenderOnce for ApprovalCard {
             Some((chat, _)) => format!("{}, {chat}", self.title),
             None => self.title.to_string(),
         };
+        let asked = heard(&title, self.left_out.as_deref(), &self.detail);
         let spoken = match (self.step, self.queue) {
-            (Some(_), Some(at)) => format!("{title}: {}, {}", self.detail, place(at)),
-            _ => format!("{title}: {}", self.detail),
+            (Some(_), Some(at)) => format!("{asked}, {}", place(at)),
+            _ => asked.clone(),
         };
         let said = div()
             .flex()
@@ -854,6 +872,15 @@ impl RenderOnce for ApprovalCard {
                     ),
             )
             .when(has_body, |d| d.child(div().pl(px(BODY_INSET)).child(body)))
+            .when_some(self.left_out, |d, words| {
+                d.child(
+                    div()
+                        .pl(px(BODY_INSET))
+                        .text_size(px(m.small))
+                        .text_color(r.text)
+                        .child(words),
+                )
+            })
             .when_some(self.note, |d, note| {
                 let alert = self.note_alert;
                 d.child(
@@ -879,7 +906,7 @@ impl RenderOnce for ApprovalCard {
         div()
             .id(ElementId::Name(format!("approval-{id}").into()))
             .role(Role::AlertDialog)
-            .aria_label(format!("{title}: {}", self.detail))
+            .aria_label(asked)
             // Said when it appears over the composer, as the phone's prompt
             // surface is: the focus stays where the user was typing. A
             // request's questions are each said with their place.
@@ -932,7 +959,16 @@ impl RenderOnce for ApprovalCard {
 
 #[cfg(test)]
 mod question_tests {
-    use super::question_step;
+    use super::{heard, question_step};
+
+    #[test]
+    fn what_is_missing_is_heard_before_the_command() {
+        assert_eq!(
+            heard("Approval", Some("Part is hidden."), "ls | sh"),
+            "Approval: Part is hidden.\nls | sh"
+        );
+        assert_eq!(heard("Approval", None, "ls"), "Approval: ls");
+    }
 
     #[test]
     fn with_nothing_chosen_the_keys_start_at_the_first_answer() {

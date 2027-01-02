@@ -672,6 +672,16 @@ void main() {
       }
     });
 
+    test("counts what a site's long label leaves out", () {
+      final shown = hermesSandboxApprovalText({
+        'kind': 'network',
+        'host': 'tides.example',
+        'label': 'L' * 300,
+      }, sensitiveValues: const [])!;
+      check(shown.text).equals('tides.example (${'L' * 119}…)');
+      check(shown.hidden).equals(181);
+    });
+
     // The card names what is approved: a name it folded or trimmed could
     // be another folder.
     test('is shown by its exact name, with what does not show made '

@@ -1144,13 +1144,18 @@ impl ApprovalsView {
                     ApprovalKind::Message,
                 )
                 .tile(IconName::Bot);
-                let rest = (hidden > 0).then(|| l10n.hermes_approval_rest_not_shown(hidden));
-                let part = part_hidden.then(|| l10n.hermes_approval_part_hidden());
-                let notes: Vec<String> = part.into_iter().chain(rest).chain(note).collect();
-                let card = if notes.is_empty() {
+                let card = note.into_iter().fold(card, ApprovalCard::note);
+                let left_out: Vec<String> = [
+                    part_hidden.then(|| l10n.hermes_approval_part_hidden()),
+                    (hidden > 0).then(|| l10n.hermes_approval_rest_not_shown(hidden)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                let card = if left_out.is_empty() {
                     card
                 } else {
-                    card.note(notes.join("\n"))
+                    card.left_out(left_out.join("\n"))
                 };
                 // A paid tool: what it costs, and what the chat has spent.
                 let card = match cost {

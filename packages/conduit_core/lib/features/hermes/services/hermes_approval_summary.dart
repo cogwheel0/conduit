@@ -151,16 +151,16 @@ HermesApprovalText? hermesSandboxApprovalText(
         when target.kind == 'network' &&
             label.trim().isNotEmpty &&
             label.trim() != host.trim() =>
-      hermesApprovalSubjectText(
+      hermesApprovalSubject(
         label,
         sensitiveValues: sensitiveValues,
         maxCharacters: kMaxHermesApprovalLabelCharacters,
         dropSuffix: ' ($host)',
       ),
-    _ => '',
+    _ => (text: '', hidden: 0),
   };
   final subject = hermesApprovalSubject(host, sensitiveValues: sensitiveValues);
-  final name = [subject.text, if (label.isNotEmpty) '($label)'].join(' ');
+  final name = [subject.text, if (label.text.isNotEmpty) '(${label.text})'].join(' ');
   HermesApprovalText? prose(Object? value, int limit) {
     if (value is! String || value.trim().isEmpty) return null;
     return _sanitizeHermesApprovalText(
@@ -180,7 +180,11 @@ HermesApprovalText? hermesSandboxApprovalText(
   );
   return (
     text: [name, ?command?.text, ?risk?.text].join('\n\n'),
-    hidden: subject.hidden + (command?.hidden ?? 0) + (risk?.hidden ?? 0),
+    hidden:
+        subject.hidden +
+        label.hidden +
+        (command?.hidden ?? 0) +
+        (risk?.hidden ?? 0),
   );
 }
 
