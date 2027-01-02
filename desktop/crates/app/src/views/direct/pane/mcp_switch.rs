@@ -102,6 +102,7 @@ mod tests {
     use super::*;
     use crate::stores::Stores;
     use crate::stores::rpc::fake::FakeDaemon;
+    use crate::stores::settings::SettingsStore;
 
     fn list(on: bool) -> McpServerList {
         serde_json::from_value(json!({"servers": [{
@@ -169,14 +170,32 @@ mod tests {
         assert_eq!(told(vcx).len(), 1);
     }
 
-    /// A server turned off, or changed in its sheet, goes from the message box at once.
+    /// A server turned off, or changed in its sheet, goes from the message box at once, and
+    /// from Quick Ask's.
     #[gpui_kit::test]
-    fn the_message_box_reads_its_servers_again(cx: &mut TestAppContext) {
+    fn the_message_boxes_read_their_servers_again(cx: &mut TestAppContext) {
         use crate::views::main_window::chat_menu_tests::bench_on_a_chat;
+        use crate::views::quick_ask::QuickAskView;
         const TIDES: &str = "local_mcp:tides";
         let daemon = FakeDaemon::new();
         let (stores, main, vcx) = bench_on_a_chat(&daemon, cx);
         let composer = main.read_with(vcx, |m, cx| m.chat_pane.read(cx).composer_store.clone());
+        let temp = crate::temp_dir_for_test();
+        let prefs = temp.path().join("prefs.json");
+        let settings = vcx.new(|_| SettingsStore::load(prefs, false, vec!["en".into()]));
+        let of = stores.clone();
+        let (quick, window) = vcx
+            .cx
+            .add_window_view(move |window, cx| QuickAskView::new(of, settings, window, cx));
+        let handle = window.update(|window, _| window.window_handle());
+        vcx.update(|_, cx| {
+            crate::desktop::install_without_services(cx);
+            cx.global_mut::<crate::desktop::Desktop>().quick_ask = Some((handle, quick.clone()));
+        });
+        let boxes = [
+            composer,
+            quick.read_with(vcx, |q, _| q.composer_store.clone()),
+        ];
         let offer = |ids: &[&str]| {
             let tools: Vec<_> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
             daemon.returns::<methods::ComposerOptions>(
@@ -188,12 +207,14 @@ mod tests {
         let pane = vcx.update(|window, cx| cx.new(|cx| DirectPane::new(stores, window, cx)));
         for sheet in [false, true] {
             offer(&[TIDES]);
-            composer.update(vcx, |c, cx| c.refresh_options(cx));
-            vcx.run_until_parked();
-            composer.update(vcx, |c, cx| {
-                c.toggle_tool(TIDES, cx);
-                assert!(c.tools_on().contains(TIDES));
-            });
+            for composer in &boxes {
+                composer.update(vcx, |c, cx| c.refresh_options(cx));
+                vcx.run_until_parked();
+                composer.update(vcx, |c, cx| {
+                    c.toggle_tool(TIDES, cx);
+                    assert!(c.tools_on().contains(TIDES));
+                });
+            }
             offer(&[]);
             pane.update_in(vcx, |p, window, cx| {
                 if sheet {
@@ -203,7 +224,10 @@ mod tests {
                 }
             });
             vcx.run_until_parked();
-            composer.read_with(vcx, |c, _| assert!(c.tool_ids.is_empty(), "sheet: {sheet}"));
+            for (at, composer) in boxes.iter().enumerate() {
+                let gone = composer.read_with(vcx, |c, _| c.tool_ids.is_empty());
+                assert!(gone, "sheet: {sheet}, box {at}");
+            }
         }
     }
 }

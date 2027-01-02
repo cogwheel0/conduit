@@ -45,20 +45,21 @@ pub struct PersonalConnectionsPane {
     pub error: Option<String>,
 }
 
-/// The main window's composer reads its tools again, so a tool
-/// server added, switched or deleted here is offered (or not) at once, as on
-/// the phone. Deferred: this runs inside a Settings update.
+/// The message boxes of the main window and of Quick Ask read their tools again, so a
+/// tool server added, switched or deleted here is offered (or not) at once, as on the
+/// phone. Deferred: this runs inside a Settings update.
 pub(in crate::views) fn refresh_composer_tools(cx: &mut App) {
     cx.defer(|cx| {
-        let Some(view) = cx
-            .try_global::<crate::AppState>()
-            .and_then(|s| s.main_view.clone())
-        else {
-            return;
-        };
-        let pane = view.read(cx).chat_pane.clone();
-        let store = pane.read(cx).composer_store.clone();
-        store.update(cx, |c, cx| c.refresh_options(cx));
+        let main = (cx.try_global::<crate::AppState>()).and_then(|s| s.main_view.clone());
+        let quick = (cx.try_global::<crate::desktop::Desktop>()).and_then(|d| d.quick_ask.clone());
+        let main = main.map(|view| {
+            let pane = view.read(cx).chat_pane.clone();
+            pane.read(cx).composer_store.clone()
+        });
+        let quick = quick.map(|(_, view)| view.read(cx).composer_store.clone());
+        for store in main.into_iter().chain(quick) {
+            store.update(cx, |c, cx| c.refresh_options(cx));
+        }
     });
 }
 
