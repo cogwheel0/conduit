@@ -1300,6 +1300,8 @@ mod kept_words_tests;
 mod read_only_tests;
 #[cfg(test)]
 mod refused_tests;
+#[cfg(test)]
+mod typed_lines_tests;
 
 #[cfg(test)]
 mod tests {
