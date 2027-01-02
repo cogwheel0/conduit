@@ -68,7 +68,7 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::status::EndRoom;
 
 pub use editor::{EditorEvent, ItemEditor};
-pub use kept::{discards, quit};
+pub use kept::{discards, has_edits, quit};
 
 /// The list column's width.
 pub const LIST_WIDTH: f32 = 300.;

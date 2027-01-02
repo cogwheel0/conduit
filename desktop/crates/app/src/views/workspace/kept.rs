@@ -169,7 +169,7 @@ impl WorkspacePane {
 
 /// Whether any edits are there that weren't saved: of `account`, or of anybody who is
 /// still among the accounts.
-fn has_edits(account: Option<&str>, cx: &App) -> bool {
+pub fn has_edits(account: Option<&str>, cx: &App) -> bool {
     let Some(kept) = cx.try_global::<Kept>() else {
         return false;
     };

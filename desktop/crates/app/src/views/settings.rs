@@ -2502,7 +2502,7 @@ impl SettingsView {
                     let l10n = cx.l10n().clone();
                     let spec = SheetSpec::new(
                         l10n.desktop_sign_out_all_title(),
-                        sign_out_message(&found, sign_out_all_message(&l10n), &l10n),
+                        sign_out_message(&found, None, sign_out_all_message(&l10n), cx),
                         l10n.accounts_sign_out_all(),
                         l10n.cancel(),
                     )
@@ -2510,7 +2510,7 @@ impl SettingsView {
                     present_sheet(window, spec, cx)
                 });
                 let Ok(ask) = ask else { return };
-                if !ask.await || !super::workspace::discards(cx.window_handle(), None, cx).await {
+                if !ask.await {
                     return;
                 }
                 let mut force = false;

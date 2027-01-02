@@ -13,7 +13,7 @@ use crate::shell::sheet::HeldAnswers;
 use crate::stores::accounts::tests::{account, list};
 use crate::stores::navigation::WorkspaceSection::*;
 use crate::stores::rpc::fake::FakeDaemon;
-use crate::views::accounts::change_account;
+use crate::views::accounts::{change_account, sign_out_active};
 use crate::views::sheet::bench::bench;
 
 const EDITORS: [(WorkspaceSection, WorkspaceKind, &str); 5] = [
@@ -244,5 +244,27 @@ fn leaving_the_account_asks_about_its_edits(cx: &mut TestAppContext) {
     assert_eq!((answers(true, vcx), sent()), (1, 2));
     signed_in(&stores, [true, false], vcx);
     assert_eq!(typed(&pane, Prompts, vcx), None, "discarded");
+    assert!(!vcx.update(|_, cx| has_edits(None, cx)));
+}
+
+/// Sign Out's own question says it, and no other one follows.
+#[gpui_kit::test]
+fn signing_out_asks_once(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = workspace(cx);
+    daemon.on::<methods::AccountsKeptOnlyHere>(|_| Ok(json!({"chats": false, "notes": false})));
+    daemon.returns::<methods::AccountsRemove>(AccountChangeResult {
+        outcome: AccountChangeOutcome::Done,
+        accounts: list(vec![account("b", "Blake", true, true)]),
+        leaving: None,
+    });
+    let pane = opens(&stores, vcx);
+    types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
+    for (yes, sent) in [(false, 0), (true, 1)] {
+        vcx.update(|window, cx| sign_out_active(&stores, window, cx));
+        assert_eq!(answers(yes, vcx), 1);
+        assert_eq!(answers(yes, vcx), 0, "a second question");
+        assert_eq!(daemon.calls::<methods::AccountsRemove>().len(), sent);
+        assert_eq!(typed(&pane, Prompts, vcx).is_some(), !yes);
+    }
     assert!(!vcx.update(|_, cx| has_edits(None, cx)));
 }
