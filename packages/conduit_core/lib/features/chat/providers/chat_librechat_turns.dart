@@ -713,6 +713,8 @@ Future<void> _runLibreChatTurn(
     ...savedSources,
     ...parseOpenWebUISourceList(citations.sources),
   ];
+  // Its files, too.
+  var savedFiles = const <Map<String, dynamic>>[];
   List<StructuredOutputBlock> blocksOf(
     List<Map<String, dynamic>> parts, [
     LibreChatCitations? citations,
@@ -771,6 +773,7 @@ Future<void> _runLibreChatTurn(
     // the placeholder goes.
     final live = run.assistant!;
     savedSources = existing.sources;
+    savedFiles = existing.files ?? const [];
     final answered = holdsAnswer(blocksOf(lastParts ?? const []));
     if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
@@ -816,6 +819,14 @@ Future<void> _runLibreChatTurn(
       [for (final source in run.assistant!.sources) source.id],
     )) {
       updateAssistant((message) => message.copyWith(sources: sources));
+    }
+    final files = LibreChatMessageMapper.filesMade(
+      savedFiles,
+      attachments: update.attachments,
+      parts: update.parts,
+    );
+    if (!const DeepCollectionEquality().equals(files, run.assistant!.files)) {
+      updateAssistant((message) => message.copyWith(files: files));
     }
     final projection = projector.project(blocks);
     switch (projection) {

@@ -4386,7 +4386,15 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             if (targetId != null) {
               applyAssistantServerPatch(
                 targetId: targetId,
-                buildPatch: (_) => _AssistantServerPatch(embeds: embeds),
+                buildPatch: (message) => _AssistantServerPatch(
+                  // Each tool's are told alone, and stored before the earlier
+                  // ones (`get_event_emitter` in Open WebUI's `socket/main.py`).
+                  embeds:
+                      type == 'embeds' &&
+                          !(payload is Map && payload['replace'] == true)
+                      ? _withEarlierEmbeds(embeds, message.embeds)
+                      : embeds,
+                ),
               );
             }
           }
@@ -4486,6 +4494,10 @@ ActiveChatStream attachUnifiedChunkedStreaming({
             final merged = _mergeNormalizedFiles(
               incoming: files,
               existing: msgs.last.files ?? <Map<String, dynamic>>[],
+              // As Open WebUI stores them, and the embeds.
+              newestFirst:
+                  activeConversationId != null &&
+                  !isTemporaryChat(activeConversationId),
             );
             if (merged != null) {
               updateLastMessageWith((m) => m.copyWith(files: merged));
@@ -5050,37 +5062,62 @@ ActiveChatStream attachUnifiedChunkedStreaming({
 ///
 /// Returns the merged list if anything was added, or `null` if no update is
 /// needed (all files were duplicates with nothing new, or empty).
+/// [embeds] before those the answer has: none twice, as an event can come again.
+List<Map<String, dynamic>> _withEarlierEmbeds(
+  List<Map<String, dynamic>> embeds,
+  List<Map<String, dynamic>>? earlier,
+) {
+  const same = DeepCollectionEquality();
+  return [
+    ...embeds,
+    for (final embed in earlier ?? const <Map<String, dynamic>>[])
+      if (!embeds.any((other) => same.equals(other, embed))) embed,
+  ];
+}
+
 List<Map<String, dynamic>>? _mergeNormalizedFiles({
   required List<Map<String, dynamic>> incoming,
   required List<Map<String, dynamic>> existing,
+  bool newestFirst = false,
 }) {
   if (incoming.isEmpty) return null;
 
   final merged = <Map<String, dynamic>>[...existing];
+  final told = <String>[];
+  var isNew = false;
   var changed = false;
   for (final f in incoming) {
     final url = f['url'] as String?;
     if (url == null || url.isEmpty) continue;
+    told.add(url);
     final entry = _fileEntryFromUrl(url, sourceEntry: f);
     final index = merged.indexWhere((file) => file['url'] == url);
     if (index < 0) {
       merged.add(entry);
-      changed = true;
+      isNew = changed = true;
       continue;
     }
     final kept = merged[index];
-    final added = <String, dynamic>{
+    final more = <String, dynamic>{
       for (final key in const ['id', 'name', 'filename'])
         if ((kept[key]?.toString() ?? '').isEmpty &&
             (entry[key]?.toString() ?? '').isNotEmpty)
           key: entry[key],
     };
-    if (added.isNotEmpty) {
-      merged[index] = {...kept, ...added};
+    if (more.isNotEmpty) {
+      merged[index] = {...kept, ...more};
       changed = true;
     }
   }
 
+  if (newestFirst && isNew) {
+    return [
+      for (final url in told.toSet())
+        merged.firstWhere((file) => file['url'] == url),
+      for (final file in merged)
+        if (!told.contains(file['url'])) file,
+    ];
+  }
   return changed ? merged : null;
 }
 

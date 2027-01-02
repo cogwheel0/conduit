@@ -125,7 +125,10 @@ abstract final class LibreChatMessageMapper {
           : null,
       'childrenIds': childrenIds,
       'role': isUser ? 'user' : 'assistant',
-      'content': plainText(message, citations: citations),
+      // A failed reply's text is its error, which has its own place.
+      'content': error != null && !isUser && parts.isEmpty
+          ? ''
+          : plainText(message, citations: citations),
       'timestamp': _epochSeconds(message.createdAt) ?? 0,
       if (!isUser) 'model': message.model ?? message.endpoint ?? 'librechat',
       if (!isUser && message.sender != null) 'modelName': message.sender,
@@ -399,8 +402,38 @@ abstract final class LibreChatMessageMapper {
   /// the session (LibreChat serves `/images/` by cookie). A file named only
   /// by its `file_id` (an Assistants thread's upload) keeps that id and no
   /// URL, so it is remembered until something can load it.
-  static List<Map<String, dynamic>> _files(LibreChatMessage message) {
-    final files = <Map<String, dynamic>>[];
+  static List<Map<String, dynamic>> _files(LibreChatMessage message) =>
+      _described(
+        files: message.files,
+        attachments: message.attachments,
+        parts: message.content,
+      );
+
+  /// The same of a reply that is being written: those it had [saved], and then what
+  /// its tools made since, [attachments], and the pictures in its [parts]. Null for
+  /// none.
+  static List<Map<String, dynamic>>? filesMade(
+    List<Map<String, dynamic>> saved, {
+    required List<Map<String, dynamic>> attachments,
+    required List<Map<String, dynamic>> parts,
+  }) {
+    String nameOf(Map<String, dynamic> file) =>
+        '${file['libreChatFileId'] ?? file['url']}';
+    final had = {for (final file in saved) nameOf(file)};
+    final files = [
+      ...saved,
+      for (final file in _described(attachments: attachments, parts: parts))
+        if (!had.contains(nameOf(file))) file,
+    ];
+    return files.isEmpty ? null : files;
+  }
+
+  static List<Map<String, dynamic>> _described({
+    List<Map<String, dynamic>> files = const <Map<String, dynamic>>[],
+    required List<Map<String, dynamic>> attachments,
+    required List<Map<String, dynamic>> parts,
+  }) {
+    final described = <Map<String, dynamic>>[];
     void add(Map<String, dynamic> file) {
       final path = file['filepath'] ?? file['url'];
       final hasPath = path is String && path.isNotEmpty;
@@ -411,7 +444,7 @@ abstract final class LibreChatMessageMapper {
           (type is String && type.startsWith('image/')) ||
           file['width'] is num ||
           file['height'] is num;
-      files.add({
+      described.add({
         'type': isImage ? 'image' : 'file',
         'url': ?(hasPath ? path : null),
         'name': ?file['filename'],
@@ -421,13 +454,13 @@ abstract final class LibreChatMessageMapper {
       });
     }
 
-    message.files.forEach(add);
-    for (final attachment in message.attachments) {
+    files.forEach(add);
+    for (final attachment in attachments) {
       final type = attachment['type'];
       if (type == 'web_search' || type == 'file_search') continue;
       add(attachment);
     }
-    for (final part in message.content) {
+    for (final part in parts) {
       if (part['type'] == 'image_file' && part['image_file'] is Map) {
         add(Map<String, dynamic>.from(part['image_file'] as Map));
       } else if (part['type'] == 'image_url') {
@@ -438,7 +471,7 @@ abstract final class LibreChatMessageMapper {
         }
       }
     }
-    return files;
+    return described;
   }
 
   static Object? _tryDecode(Object? value) {
