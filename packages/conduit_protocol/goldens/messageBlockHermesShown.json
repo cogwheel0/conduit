@@ -1,0 +1,14 @@
+{
+  "kind": "hermesShown",
+  "hermesShown": [
+    {
+      "target": "https://tides.example.com/today",
+      "label": "Tide table",
+      "place": "web"
+    },
+    {
+      "target": "/srv/demo/harbour.html",
+      "place": "hermesComputer"
+    }
+  ]
+}

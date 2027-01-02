@@ -388,6 +388,7 @@ pub fn answer_is_one_text(item: &RowItem) -> bool {
         | MessageBlockKind::Status
         | MessageBlockKind::Sources
         | MessageBlockKind::FollowUps
+        | MessageBlockKind::HermesShown
         | MessageBlockKind::Compaction => true,
         _ => false,
     })
@@ -3851,11 +3852,13 @@ mod activity_tests {
         let plain = answer(vec![text("Fire it at cone 6.")], "Fire it at cone 6.");
         let offered = AnswerActions::of(&plain, &flags, true, &l10n).available;
         assert!(offered.contains(&A::EditAnswer) && offered.contains(&A::SaveAsNote));
-        // Its sources and suggestions come after its words, not between.
+        // Its sources and suggestions, and what Hermes wanted to show, come after
+        // its words, not between.
         let cited = answer(
             vec![
                 text("Fire it at cone 6."),
                 empty_block(MessageBlockKind::Sources),
+                empty_block(MessageBlockKind::HermesShown),
                 empty_block(MessageBlockKind::FollowUps),
             ],
             "Fire it at cone 6.",
@@ -3864,7 +3867,7 @@ mod activity_tests {
             AnswerActions::of(&cited, &flags, true, &l10n)
                 .available
                 .contains(&A::EditAnswer),
-            "sources or suggestions hid Edit"
+            "what stands under the words hid Edit"
         );
         // Words around a tool call are edited block by block on the web.
         let split = answer(

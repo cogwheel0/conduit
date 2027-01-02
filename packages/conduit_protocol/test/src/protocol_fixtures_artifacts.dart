@@ -30,4 +30,23 @@ const Map<String, Object> artifactFixtures = <String, Object>{
   ),
   'artifactListRefused': ArtifactList(failure: 'offline'),
   'artifactRef': ArtifactRef(id: '0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10'),
+  'hermesShown': HermesShownDto(
+    target: 'https://tides.example.com/today',
+    label: 'Tide table',
+    place: HermesShownPlaceDto.web,
+  ),
+  'messageBlockHermesShown': MessageBlockDto(
+    kind: MessageBlockKind.hermesShown,
+    hermesShown: <HermesShownDto>[
+      HermesShownDto(
+        target: 'https://tides.example.com/today',
+        label: 'Tide table',
+        place: HermesShownPlaceDto.web,
+      ),
+      HermesShownDto(
+        target: '/srv/demo/harbour.html',
+        place: HermesShownPlaceDto.hermesComputer,
+      ),
+    ],
+  ),
 };

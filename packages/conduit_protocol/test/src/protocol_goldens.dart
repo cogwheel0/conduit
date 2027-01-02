@@ -1710,6 +1710,29 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "0b6f2c1e-6a53-4f0e-8f55-3c1f6f1f7f10"
 }''',
 
+  'hermesShown': r'''
+{
+  "target": "https://tides.example.com/today",
+  "label": "Tide table",
+  "place": "web"
+}''',
+
+  'messageBlockHermesShown': r'''
+{
+  "kind": "hermesShown",
+  "hermesShown": [
+    {
+      "target": "https://tides.example.com/today",
+      "label": "Tide table",
+      "place": "web"
+    },
+    {
+      "target": "/srv/demo/harbour.html",
+      "place": "hermesComputer"
+    }
+  ]
+}''',
+
   'chatFile': r'''
 {
   "id": "file-1",

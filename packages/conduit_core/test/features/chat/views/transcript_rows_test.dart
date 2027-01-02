@@ -56,6 +56,44 @@ void main() {
             .equals(testCase['unchanged'] as bool);
       });
     }
+    test('what stands under an answer takes the tools of all its messages, and '
+        'stands under the last', () {
+      ChatMessage row(String id, String role, [Map<String, dynamic>? marks]) =>
+          ChatMessage(
+            id: id,
+            role: role,
+            content: '',
+            timestamp: DateTime.utc(2026),
+            metadata: marks,
+            statusHistory: [
+              if (role == 'assistant') ChatStatusUpdate(action: 'tool $id'),
+            ],
+          );
+      final rows = [
+        row('q1', 'user'),
+        row('a1', 'assistant'),
+        row('a2', 'assistant'),
+        row('q2', 'user'),
+        // Written again: the earlier one isn't drawn.
+        row('old', 'assistant', {'archivedVariant': true}),
+        row('b1', 'assistant'),
+        row('b2', 'assistant'),
+        row('card', 'assistant', {'restoredDesktopDecision': true}),
+      ];
+      check({
+        for (final MapEntry(key: id, value: tools) in {
+          for (final id in ['a1', 'a2', 'b1', 'b2', 'gone'])
+            id: toolsOfAnswerEndingAt(rows, id),
+        }.entries)
+          id: tools?.map((tool) => tool.action).join(', '),
+      }).deepEquals({
+        'a1': '',
+        'a2': 'tool a1, tool a2',
+        'b1': '',
+        'b2': 'tool b1, tool b2',
+        'gone': null,
+      });
+    });
     for (final testCase in _list(file['collapse'])) {
       test('collapse: ${testCase['name']}', () {
         check(

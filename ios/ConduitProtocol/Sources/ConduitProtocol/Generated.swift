@@ -7136,7 +7136,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
+/// 5. [madeArtifacts], [madeItems], then [hermesShown] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -7224,6 +7224,10 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// ([MessageBlockDto.madeItems]): one chip each, under those of
   /// [madeArtifacts].
   case madeItems
+  /// What a Hermes agent asked its own desktop app to show beside the chat
+  /// ([MessageBlockDto.hermesShown]). The model was told that it is open: a
+  /// line for each says what it was.
+  case hermesShown
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -7246,6 +7250,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "compaction": self = .compaction
     case "madeArtifacts": self = .madeArtifacts
     case "madeItems": self = .madeItems
+    case "hermesShown": self = .hermesShown
     default: self = .unknown(rawValue)
     }
   }
@@ -7270,6 +7275,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .compaction: return "compaction"
     case .madeArtifacts: return "madeArtifacts"
     case .madeItems: return "madeItems"
+    case .hermesShown: return "hermesShown"
     case .unknown(let raw): return raw
     }
   }
@@ -7281,6 +7287,90 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// Where a [HermesShownDto] is.
+public enum HermesShownPlaceDto: Codable, Hashable, Sendable {
+  /// A web page: a press opens [HermesShownDto.target] as it would a link in
+  /// the answer, through the same check.
+  case web
+  /// On the computer Hermes runs on: offer to copy it, and open nothing. The
+  /// same name here is another file, or another server.
+  case hermesComputer
+  /// Nothing that may be opened: offer to copy it.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "web": self = .web
+    case "hermesComputer": self = .hermesComputer
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .web: return "web"
+    case .hermesComputer: return "hermesComputer"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// An address or a file a Hermes agent asked to have shown. Never opened by
+/// itself.
+public struct HermesShownDto: Codable, Equatable, Sendable {
+  /// The address or the path, always shown whole.
+  public var target: String
+  /// The model's words for it: plain text on one line, never markdown, and
+  /// shown and read out after [target]. Null when it gave none, or some that
+  /// could pass for an address.
+  public var label: String?
+  public var place: HermesShownPlaceDto
+
+  public init(
+    target: String,
+    label: String? = nil,
+    place: HermesShownPlaceDto
+  ) {
+    self.target = target
+    self.label = label
+    self.place = place
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case target
+    case label
+    case place
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.target = try container.decode(String.self, forKey: .target)
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.place = try container.decode(HermesShownPlaceDto.self, forKey: .place)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.target, forKey: .target)
+    try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.place, forKey: .place)
   }
 }
 
@@ -7711,6 +7801,9 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var madeArtifacts: [MadeArtifactDto]?
   /// `madeItems`: in the order the answer last changed them.
   public var madeItems: [MadeItemDto]?
+  /// `hermesShown`: each target once, in the order they were asked for, the
+  /// last five.
+  public var hermesShown: [HermesShownDto]?
   /// `changedFiles`: each changed file, in the order the tools changed
   /// them.
   public var changedFiles: [ChangedFileDto]?
@@ -7749,6 +7842,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     embeds: [EmbedDto]? = nil,
     madeArtifacts: [MadeArtifactDto]? = nil,
     madeItems: [MadeItemDto]? = nil,
+    hermesShown: [HermesShownDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
     hermesError: HermesErrorDto? = nil,
     group: SectionGroupDto? = nil
@@ -7780,6 +7874,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = embeds
     self.madeArtifacts = madeArtifacts
     self.madeItems = madeItems
+    self.hermesShown = hermesShown
     self.changedFiles = changedFiles
     self.hermesError = hermesError
     self.group = group
@@ -7813,6 +7908,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case embeds
     case madeArtifacts
     case madeItems
+    case hermesShown
     case changedFiles
     case hermesError
     case group
@@ -7847,6 +7943,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
     self.madeArtifacts = try container.decodeIfPresent([MadeArtifactDto].self, forKey: .madeArtifacts)
     self.madeItems = try container.decodeIfPresent([MadeItemDto].self, forKey: .madeItems)
+    self.hermesShown = try container.decodeIfPresent([HermesShownDto].self, forKey: .hermesShown)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
     self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
@@ -7881,6 +7978,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encodeIfPresent(self.madeArtifacts, forKey: .madeArtifacts)
     try container.encodeIfPresent(self.madeItems, forKey: .madeItems)
+    try container.encodeIfPresent(self.hermesShown, forKey: .hermesShown)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
     try container.encodeIfPresent(self.group, forKey: .group)
@@ -60984,6 +61082,7 @@ public enum Conformance {
     "HermesSettings",
     "HermesSettingsDto",
     "HermesSettingsEdit",
+    "HermesShownDto",
     "HermesSideTaskDto",
     "HermesSideTaskRef",
     "HermesSideTaskStart",
@@ -61895,6 +61994,7 @@ public enum Conformance {
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)
     case "HermesSettingsDto": return try json.roundTrip(HermesSettingsDto.self)
     case "HermesSettingsEdit": return try json.roundTrip(HermesSettingsEdit.self)
+    case "HermesShownDto": return try json.roundTrip(HermesShownDto.self)
     case "HermesSideTaskDto": return try json.roundTrip(HermesSideTaskDto.self)
     case "HermesSideTaskRef": return try json.roundTrip(HermesSideTaskRef.self)
     case "HermesSideTaskStart": return try json.roundTrip(HermesSideTaskStart.self)
@@ -62819,6 +62919,7 @@ let wireEntries: [UInt64] = [
   0x984ee9a8c877, // dto HermesSettings
   0x51accdfd3ca9, // dto HermesSettingsDto
   0x16df770505e8, // dto HermesSettingsEdit
+  0x511f92f34e7b, // dto HermesShownDto
   0x64354808cd8d, // dto HermesSideTaskDto
   0x4dcf2148e5a9, // dto HermesSideTaskRef
   0x4aec7b0b86ef, // dto HermesSideTaskStart
@@ -62918,7 +63019,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0x6630b521bcc4, // dto MessageBlockDto
+  0x0c68857e5347, // dto MessageBlockDto
   0xcdc1981f8dda, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -63329,6 +63430,7 @@ let wireEntries: [UInt64] = [
   0x8bb580ecacac, // enum HermesSearchTitlesOnly
   0x5dc8a3e75355, // enum HermesSettingOutcome
   0x6cc1d754a01e, // enum HermesSettingReason
+  0xc31957ce552f, // enum HermesShownPlaceDto
   0xf3aa7dbba99a, // enum HostNamespace
   0x5f53bccc004c, // enum LibreChatProbeOutcome
   0x08ac1cb66fcf, // enum LibreChatSessionPhase
@@ -63341,7 +63443,7 @@ let wireEntries: [UInt64] = [
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0x2894e1398b93, // enum MessageBlockKind
+  0x4a88437894a8, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel

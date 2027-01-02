@@ -8,6 +8,11 @@ import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
+import 'package:conduit_core/features/artifacts/made_item.dart';
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show toolsOfAnswerEndingAt;
+import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart' show onItsWay;
 import 'package:conduit_core/sync/sends_ahead.dart' show goingAhead;
 import 'package:conduit_core/database/chat_database_repository.dart'
