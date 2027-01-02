@@ -5,6 +5,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit_core/features/hermes/models/hermes_todo.dart';
+import 'package:conduit/shared/widgets/room_above_message_box.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -123,6 +124,31 @@ void main() {
       tester.getTopLeft(find.byKey(const ValueKey('hermes-todo-card'))).dy,
       lessThan(tester.getTopLeft(find.text('Approval card')).dy),
     );
+  });
+
+  testWidgets('a long plan scrolls in what the least room of a card leaves it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 300),
+            child: withHermesPlan(
+              const SizedBox(key: ValueKey('card'), height: 1000),
+              plan: _plan(List.filled(30, 'in_progress')),
+              chatKey: 'chat-long-plan',
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('card'))).height,
+      closeTo(kLeastCardHeight, .5),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('keeps a half-answered card as the plan comes and goes', (

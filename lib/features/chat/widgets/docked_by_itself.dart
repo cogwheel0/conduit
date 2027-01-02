@@ -12,7 +12,8 @@ class DockedHeights {
   final Map<Object, double> _of = {};
   bool _tells = false;
 
-  void _set(Object of, double? height) {
+  /// Less than nothing for a message box that gives way to a card.
+  void say(Object of, double? height) {
     if (_of[of] == height) return;
     height == null ? _of.remove(of) : _of[of] = height;
     if (_tells) return;
@@ -36,6 +37,10 @@ class DockedHeightsScope extends InheritedWidget {
 
   final DockedHeights heights;
 
+  static DockedHeights? maybeOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<DockedHeightsScope>()
+      ?.heights;
+
   @override
   bool updateShouldNotify(DockedHeightsScope oldWidget) =>
       !identical(heights, oldWidget.heights);
@@ -47,17 +52,13 @@ class DockedHeightsScope extends InheritedWidget {
 class DockedByItself extends SingleChildRenderObjectWidget {
   const DockedByItself({required super.child, super.key});
 
-  static DockedHeights? _heightsOf(BuildContext context) => context
-      .dependOnInheritedWidgetOfExactType<DockedHeightsScope>()
-      ?.heights;
-
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderDockedByItself(_heightsOf(context));
+      _RenderDockedByItself(DockedHeightsScope.maybeOf(context));
 
   @override
   void updateRenderObject(BuildContext context, RenderObject renderObject) =>
-      (renderObject as _RenderDockedByItself).heights = _heightsOf(context);
+      (renderObject as _RenderDockedByItself).heights = DockedHeightsScope.maybeOf(context);
 }
 
 class _RenderDockedByItself extends RenderProxyBox {
@@ -66,7 +67,7 @@ class _RenderDockedByItself extends RenderProxyBox {
   DockedHeights? _heights;
   set heights(DockedHeights? value) {
     if (identical(value, _heights)) return;
-    _heights?._set(this, null);
+    _heights?.say(this, null);
     _heights = value;
     markNeedsLayout();
   }
@@ -74,12 +75,12 @@ class _RenderDockedByItself extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
-    _heights?._set(this, size.height);
+    _heights?.say(this, size.height);
   }
 
   @override
   void detach() {
-    _heights?._set(this, null);
+    _heights?.say(this, null);
     super.detach();
   }
 

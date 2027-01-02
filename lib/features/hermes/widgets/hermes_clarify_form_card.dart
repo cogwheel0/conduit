@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
 
@@ -173,10 +174,7 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
       return ComposerPromptAnswered(
         title: l10n.hermesClarificationTitle,
         answer: [
-          for (final answer in hermesClarifyAnswers(
-            questions,
-            _drafts,
-          ).values)
+          for (final answer in hermesClarifyAnswers(questions, _drafts).values)
             answer ?? l10n.hermesClarifySkip,
         ].join('\n'),
         unsure: _unsure && !_submitting,
@@ -189,10 +187,9 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
       hermesHeightAboveKeyboard(context) * _kMaxFormHeightFraction,
     );
     return ComposerPromptSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      child: ComposerPromptColumn(
+        mostBody: maxHeight,
+        header: [
           Row(
             children: [
               Icon(
@@ -214,6 +211,8 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
             ],
           ),
           const SizedBox(height: Spacing.sm),
+        ],
+        body: [
           if (_sent)
             Text(
               l10n.hermesResponseSent,
@@ -221,31 +220,24 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
                 color: theme.success,
               ),
             )
-          else ...[
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: maxHeight),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final (index, question) in questions.indexed) ...[
-                      if (index > 0) const SizedBox(height: Spacing.md),
-                      _QuestionBlock(
-                        key: ValueKey('hermes-clarify-${question.id}'),
-                        question: question,
-                        number: questions.length > 1 ? index + 1 : null,
-                        draft: _draft(question),
-                        controller: _controller(question),
-                        enabled: !_submitting,
-                        onChoice: (choice) => _toggleChoice(question, choice),
-                        onTyped: (value) => _typed(question, value),
-                        onSkip: () => _toggleSkip(question),
-                      ),
-                    ],
-                  ],
-                ),
+          else
+            for (final (index, question) in questions.indexed) ...[
+              if (index > 0) const SizedBox(height: Spacing.md),
+              _QuestionBlock(
+                key: ValueKey('hermes-clarify-${question.id}'),
+                question: question,
+                number: questions.length > 1 ? index + 1 : null,
+                draft: _draft(question),
+                controller: _controller(question),
+                enabled: !_submitting,
+                onChoice: (choice) => _toggleChoice(question, choice),
+                onTyped: (value) => _typed(question, value),
+                onSkip: () => _toggleSkip(question),
               ),
-            ),
+            ],
+        ],
+        footer: [
+          if (!_sent) ...[
             const SizedBox(height: Spacing.sm),
             if (_failed) ...[
               Semantics(

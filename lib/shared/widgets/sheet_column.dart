@@ -20,6 +20,7 @@ class SheetColumn extends StatefulWidget {
     required this.body,
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.bar,
   }) : controller = null;
 
   /// For a sheet that is dragged to another height by [controller], which it
@@ -31,7 +32,7 @@ class SheetColumn extends StatefulWidget {
     required this.body,
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
-  });
+  }) : bar = null;
 
   /// The scroll view that moves all three.
   static const scrollKey = Key('sheet-column-scroll');
@@ -47,6 +48,9 @@ class SheetColumn extends StatefulWidget {
 
   /// What a drag does to the keyboard while all three scroll together.
   final ScrollViewKeyboardDismissBehavior keyboardDismissBehavior;
+
+  /// Puts a scroll bar around what moves all three.
+  final Widget Function(ScrollController controller, Widget child)? bar;
 
   @override
   State<SheetColumn> createState() => _SheetColumnState();
@@ -210,7 +214,7 @@ class _SheetColumnState extends State<SheetColumn> {
       );
       return NotificationListener<ScrollEndNotification>(
         onNotification: _onScrollEnd,
-        child: column,
+        child: widget.bar?.call(_outer, column) ?? column,
       );
     },
   );

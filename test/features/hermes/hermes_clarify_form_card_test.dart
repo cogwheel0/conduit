@@ -398,11 +398,12 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
     final scroll = find.descendant(
       of: find.byType(HermesClarifyFormCard),
       matching: find.byType(SingleChildScrollView),
     );
     // Its share of the 400 points above the keyboard, not of the screen.
-    expect(tester.getSize(scroll.first).height, lessThanOrEqualTo(180));
+    expect(tester.getSize(scroll.last).height, lessThanOrEqualTo(180));
   });
 }
