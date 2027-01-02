@@ -24,6 +24,7 @@ use conduit_components::assets::{IconName, icon};
 use conduit_components::motion::{self, Reveal, specs};
 use conduit_components::theme::legible_text;
 use conduit_components::views::kit::{Button, IconButton};
+use conduit_components::views::overlays::card_marker;
 use conduit_protocol::NoticeLevel;
 use gpui_kit::prelude::*;
 use gpui_kit::{App, Div, ElementId, Entity, Role, Window, div, px, relative};
@@ -260,6 +261,8 @@ fn toast_column(
                         .border(px(conduit_components::theme::HAIRLINE))
                         .border_color(glass.border)
                         .shadow(glass.shadow.clone())
+                        // Whole over the sidebar's faded list, too.
+                        .child(card_marker(px(12.)))
                         .child(icon(glyph, 15., tone))
                         .child(
                             // Sized by its text (not a 0 basis), so the toast
