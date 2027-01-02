@@ -4,6 +4,7 @@ import 'package:conduit_core/features/terminal/models/terminal_models.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/models/machine_id.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -56,6 +57,9 @@ class _AgentsApi extends ApiService {
         workerManager: WorkerManager(),
       );
 
+  /// Runs while the agents are asked for.
+  void Function()? asked;
+
   @override
   Future<List<Model>> getModels({
     bool includeHidden = false,
@@ -71,9 +75,12 @@ class _AgentsApi extends ApiService {
     bool forAutomation = false,
     String? automationId,
     ApiAuthSnapshot? authSnapshot,
-  }) async => [
-    if (terminalId == 'north') const Model(id: _agent, name: 'Codex'),
-  ];
+  }) async {
+    asked?.call();
+    return [
+      if (terminalId == 'north') const Model(id: _agent, name: 'Codex'),
+    ];
+  }
 }
 
 /// What the server offers; its first is the account's usual one.
@@ -99,6 +106,9 @@ void main() {
   late List<TerminalServerInfo> terminals;
   ApiService? api;
   late bool ownTerminals;
+
+  /// The terminal that the server keeps with each chat.
+  String? stored;
   late ServerUserSettings ofTheAccount;
   late ModelsService models;
   late ProviderContainer container;
@@ -111,6 +121,7 @@ void main() {
     terminals = [_north];
     api = null;
     ownTerminals = false;
+    stored = null;
     ofTheAccount = const ServerUserSettings();
     container = ProviderContainer(
       overrides: [
@@ -131,6 +142,7 @@ void main() {
             title: 'Tides',
             createdAt: DateTime.utc(2026),
             updatedAt: DateTime.utc(2026),
+            metadata: {kChatMachineMetadataKey: ?stored},
           ),
         ),
       ],
@@ -190,6 +202,25 @@ void main() {
         );
     check(await agents('tides')).isEmpty();
     check(await agents('kelp')).deepEquals([_agent]);
+  });
+
+  test('a chat that is put on another terminal elsewhere while its models are listed '
+      'has none of the agents of the one it was on', () async {
+    final server = _AgentsApi();
+    api = server;
+    stored = 'north';
+    container.invalidate(apiServiceProvider);
+    Future<List<String>> agents() async => [
+      for (final agent
+          in (await models.list(const ModelListQuery(chatId: 'tides'))).agents)
+        agent.id,
+    ];
+    check(await agents()).deepEquals([_agent]);
+    server.asked = () {
+      stored = 'quay';
+      container.invalidate(loadConversationProvider);
+    };
+    check(await agents()).isEmpty();
   });
 
   for (final eachItsOwn in [true, false]) {

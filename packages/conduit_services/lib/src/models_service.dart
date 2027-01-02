@@ -672,7 +672,8 @@ final class ModelsService {
     final pick = record?.model;
     final selected = resolved.shown;
     final selectedId = selected?.id;
-    final found2 = _terminalOf(conversation) == terminal
+    final found2 =
+        _terminalOf(resolved.conversation ?? conversation) == terminal
         ? found.agents
         : const <core.Model>[];
     // The chat's agent stays on offer beside what its terminal lists now.

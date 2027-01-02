@@ -106,8 +106,11 @@ void main() {
       check(now()).deepEquals({'tides': 'quay'});
       for (final (number, taken) in steps) {
         sent[number - 1](taken: taken);
-        if (steps.first == (number, taken) && number == 1) {
-          check(because: 'the newer one', now()).deepEquals({'tides': 'quay'});
+        if (steps.first == (number, taken)) {
+          // The newest that was taken, or still can be.
+          check(now()).deepEquals({
+            'tides': number == 2 && !taken ? 'loom' : 'quay',
+          });
         }
       }
       check(now()).deepEquals({'tides': ?after});

@@ -505,8 +505,8 @@ final chatTerminalPicksProvider =
 class ChatTerminalPicks extends Notifier<Map<String, String?>> {
   int _presses = 0;
 
-  /// The newest pick on its way in each chat.
-  final _last = <String, int>{};
+  /// The picks on their way in each chat, oldest first.
+  final _out = <String, Map<int, String?>>{};
 
   /// The newest one that was taken in each.
   var _taken = <String, ({int press, String? id})>{};
@@ -514,15 +514,17 @@ class ChatTerminalPicks extends Notifier<Map<String, String?>> {
   @override
   Map<String, String?> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
-    _last.clear();
+    _out.clear();
     _taken = {};
     return const {};
   }
 
   /// At once: a message sent right after goes with it. What this returns is told
-  /// whether it was taken: a refused one gives way to the last that was.
+  /// whether it was taken: a refused one gives way to the last that was, or still
+  /// can be.
   void Function({required bool taken}) pick(String chatId, String? terminalId) {
-    final press = _last[chatId] = ++_presses;
+    final press = ++_presses;
+    (_out[chatId] ??= {})[press] = terminalId;
     final session = _taken;
     state = {...state, chatId: terminalId};
     return ({required taken}) {
@@ -530,13 +532,17 @@ class ChatTerminalPicks extends Notifier<Map<String, String?>> {
       if (taken && press > (_taken[chatId]?.press ?? 0)) {
         _taken[chatId] = (press: press, id: terminalId);
       }
-      if (_last[chatId] == press) _last.remove(chatId);
-      if (_last.containsKey(chatId)) return;
+      final out = _out[chatId]?..remove(press);
+      if (out != null && out.isEmpty) _out.remove(chatId);
       final now = _taken[chatId];
+      final next = out?.entries.lastOrNull;
       state = {
         for (final MapEntry(:key, :value) in state.entries)
           if (key != chatId) key: value,
-        if (now != null) chatId: now.id,
+        if (next != null && next.key > (now?.press ?? 0))
+          chatId: next.value
+        else if (now != null)
+          chatId: now.id,
       };
     };
   }
