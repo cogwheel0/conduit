@@ -16,7 +16,6 @@
 //!   toggle with a click and name who reacted in their tooltip; an own
 //!   message is edited in place (Return saves, Esc cancels).
 
-mod texts;
 mod unread;
 
 use std::collections::{HashMap, HashSet};
@@ -403,6 +402,41 @@ impl ChannelTimeline {
             .update(cx, |s, cx| s.start_editing(None, false, cx));
     }
 
+    /// The TextView state for `key`'s markdown, kept while it is drawn.
+    fn text_state(
+        &mut self,
+        key: &str,
+        markdown: &str,
+        cx: &mut Context<Self>,
+    ) -> Entity<TextViewState> {
+        self.drawn.insert(key.to_string());
+        match self.texts.get_mut(key) {
+            Some((last, state)) => {
+                if last != markdown {
+                    *last = markdown.to_string();
+                    state.update(cx, |s, cx| s.set_text(markdown, cx));
+                }
+                state.clone()
+            }
+            None => {
+                let state = cx.new(|cx| TextViewState::markdown(markdown, cx).selectable(true));
+                self.texts
+                    .insert(key.to_string(), (markdown.to_string(), state.clone()));
+                state
+            }
+        }
+    }
+
+    /// Forgets the TextView states of rows long out of view.
+    fn prune(&mut self) {
+        if self.texts.len() <= KEEP_TEXTS + self.drawn.len() {
+            self.drawn.clear();
+            return;
+        }
+        let drawn = std::mem::take(&mut self.drawn);
+        self.texts.retain(|k, _| drawn.contains(k));
+    }
+
     fn set_hovered(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         if on {
             if self.hovered.as_deref() != Some(id) {
@@ -688,7 +722,7 @@ impl ChannelTimeline {
                     ),
             );
         } else if !message.display.trim().is_empty() {
-            let state = self.words_state(&key, &message, cx);
+            let state = self.text_state(&key, &message.display, cx);
             column = column.child(div().text_size(px(m.body)).text_color(r.text).child(
                 crate::views::chat::markdown::server_text(&state, key.clone().into(), cx.l10n()),
             ));

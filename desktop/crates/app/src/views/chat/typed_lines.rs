@@ -1,6 +1,7 @@
 //! The lines of a message that somebody typed. Markdown joins lines with no empty one
 //! between them; a person who pressed Shift-Return, or pasted a list of things, meant
-//! each to stand alone, and the phones and Open WebUI's page show it so.
+//! each to stand alone, and the phones and Open WebUI's page show it so. An answer and a
+//! channel's message come from the daemon with their breaks made already.
 
 use std::borrow::Cow;
 
