@@ -319,3 +319,41 @@ fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
 }
+
+/// The menu bar offers what works here, and nothing of the chat behind. Stop Generating is Esc's
+/// key, which closes the panel; from the menu it leaves it open.
+#[gpui_kit::test]
+fn the_menu_bar_offers_only_what_works_in_quick_ask(cx: &mut TestAppContext) {
+    let (_daemon, _stores, view, vcx, _temp) = bench(cx);
+    view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
+    let window = vcx.update(|window, _| window.window_handle());
+    let offered = crate::menus::tests::offered_in(window, &mut vcx.cx);
+    let expected = [
+        "Zoom In",
+        "Zoom Out",
+        "Go to Message Field",
+        "Ask Conduit",
+        "Stop Generating",
+    ];
+    assert_eq!(offered, expected);
+
+    let hides = std::rc::Rc::new(std::cell::Cell::new(0));
+    vcx.update(|_, cx| {
+        let hides = hides.clone();
+        cx.subscribe(&view, move |_, e: &QuickAskEvent, _| {
+            hides.set(hides.get() + usize::from(matches!(e, QuickAskEvent::Hide)))
+        })
+        .detach();
+        cx.bind_keys([gpui_kit::KeyBinding::new(
+            "escape",
+            crate::actions::StopGenerating,
+            None,
+        )]);
+    });
+    vcx.dispatch_action(crate::actions::StopGenerating);
+    vcx.run_until_parked();
+    assert_eq!(hides.get(), 0);
+    vcx.simulate_keystrokes("escape");
+    vcx.run_until_parked();
+    assert_eq!(hides.get(), 1);
+}

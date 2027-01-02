@@ -221,6 +221,17 @@ copied, and says `publish = false`, so the licence notices list the crate once
     one frame. Covered by the app's
     `what_one_reads_stays_as_the_page_gets_narrower`.
 
+18. `src/window.rs`, `Window::set_undrawn_focus_home`: while the focused
+    element isn't drawn, or nothing has focus, keys and actions start at the
+    element with this handle. Off unless a window sets one.
+
+    Upstream, they start at the window's first element alone, which lies
+    outside the view's own root, so none of its handlers is asked. In the
+    desktop chat, a question open for editing keeps the keyboard when it is
+    scrolled off the page; Esc then didn't stop the answer, and the Chat menu
+    was greyed. Covered by the app's
+    `a_field_scrolled_off_the_page_leaves_the_commands`.
+
 To update: copy the new release's `src/`, `build.rs`, `resources/`,
 README and licence over this one, re-apply the changes above, and keep the
 manifest edits. Drop a patch once upstream carries it.

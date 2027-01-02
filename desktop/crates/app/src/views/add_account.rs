@@ -358,16 +358,10 @@ impl Render for AddAccountSheet {
             .aria_label(SharedString::from(cx.l10n().desktop_add_account()))
             .key_context("ConduitSheet")
             .track_focus(&self.focus)
-            // Esc: a field's Escape, and the app's (Stop Generating), would
-            // take the key first; the capture phase reaches the sheet first.
+            // Esc: a field's Escape would take the key first; the capture
+            // phase reaches the sheet before it.
             .capture_action(
                 cx.listener(|this, _: &gpui_kit::component::input::Escape, _, cx| {
-                    this.cancel(cx);
-                    cx.stop_propagation();
-                }),
-            )
-            .capture_action(
-                cx.listener(|this, _: &crate::actions::StopGenerating, _, cx| {
                     this.cancel(cx);
                     cx.stop_propagation();
                 }),
