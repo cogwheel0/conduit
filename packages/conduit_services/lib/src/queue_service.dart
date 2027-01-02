@@ -54,6 +54,8 @@ extension TurnsQueue on TurnsService {
         chatId: chatId,
         answering: facts.answering,
         stop: facts.stop,
+        // The copy can have the answer already that the windows were told of.
+        offer: facts.stop && _toldElsewhere.contains(chatId),
       ),
     );
   }

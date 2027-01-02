@@ -465,6 +465,33 @@ void main() {
     await clock.during(syncAtRest(runtime));
   });
 
+  for (final (who, by) in [('this account', 'user-ada'), ('another person', 'user-bo')]) {
+    test('the queue is offered with Stop where the stored copy has the answer '
+        'already that the windows were told of: $who asked', () async {
+      final own = by == 'user-ada';
+      owui.chats.seed(chatId, userId: 'user-ada');
+      final ends = owui.chats.runElsewhere(chatId);
+      await clock.during(
+        runtime.container.read(syncEngineProvider.notifier).pullChatNow(chatId),
+      );
+      show();
+      final read = Completer<void>();
+      owui.chats
+        ..chatReadAsked = Completer<void>()
+        ..holdChatReads = read;
+      owui.chats.chatActive(chatId, active: true, by: by);
+      await answering();
+      await clock.during(owui.chats.chatReadAsked.future);
+      expect(turns.hasScope(chatId), isFalse);
+      final asked = await clock.during(turns.queueRead(chatId));
+      expect((asked.answering, asked.stop, asked.offer), (true, true, own));
+      owui.chats.holdChatReads = null;
+      read.complete();
+      await end(ends);
+      await clock.during(syncAtRest(runtime));
+    });
+  }
+
   for (final runs in [true, false]) {
     test('a message written while the chat is read waits for that, and then '
         '${runs ? 'for the answer' : 'for nothing, as only a title is made'}', () async {
