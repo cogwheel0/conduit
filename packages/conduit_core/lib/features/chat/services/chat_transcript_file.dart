@@ -5,7 +5,8 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         answerParts,
         picturesByName,
         readableThinking,
-        semanticDetailsAt;
+        semanticDetailsAt,
+        withoutPluginDrawings;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
@@ -115,7 +116,11 @@ List<String> _answer(String content, {required bool thinking}) => [
     content,
     words: (text, place) => picturesByName(
       unescapeRenderedAnswerText(
-        picturesByName(text, hidesUnused: true, section: place),
+        picturesByName(
+          withoutPluginDrawings(text),
+          hidesUnused: true,
+          section: place,
+        ),
         preserveSemanticDetails: true,
       ),
       section: place,

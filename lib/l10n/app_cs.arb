@@ -8173,6 +8173,7 @@
   "nativeChatPageSelectText": "Vybrat text",
   "nativeChatPageFormula": "Vzorec",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Plugin zde vytvořil kresbu. Conduit ji nedokáže zobrazit.",
   "contextCompacted": "Kontext zhuštěn",
   "compactingContext": "Zhušťuji kontext…",
   "contextCompactionFailed": "Zhuštění kontextu se nezdařilo",

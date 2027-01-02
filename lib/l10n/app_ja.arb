@@ -7867,6 +7867,7 @@
   "nativeChatPageSelectText": "テキストを選択",
   "nativeChatPageFormula": "数式",
   "nativeChatPageDiagram": "図",
+  "pluginDrawingNotShown": "ここにプラグインが作成した図があります。Conduitでは表示できません。",
   "contextCompacted": "コンテキストを圧縮しました",
   "compactingContext": "コンテキストを圧縮しています…",
   "contextCompactionFailed": "コンテキストを圧縮できませんでした",

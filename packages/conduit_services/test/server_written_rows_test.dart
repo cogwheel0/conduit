@@ -399,7 +399,7 @@ void main() {
             'assistant',
             'Four<details type="reasoning" done="true">\n'
                 '<summary>Thought</summary>\nTwo and two.\n</details>\n'
-                'buoys.',
+                'buoys.\n@@@VIZ-START\n<svg></svg>\n@@@VIZ-END',
           ),
         ])
           m['id'] as String: m,
@@ -435,7 +435,8 @@ void main() {
       'bp': ServerWrittenKind.process,
       'bx': ServerWrittenKind.subagent,
     });
-    // Its lines are the words alone, without what the model thought.
+    // Its lines are the words alone, without what the model thought or the source
+    // of a drawing.
     check(tree.nodes.singleWhere((n) => n.id == 'b3').preview)
         .equals('Four buoys.');
     // One answer, its row on the last reply.

@@ -276,6 +276,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
         }
         MessageBlockKind::Details => details_summary(block, l10n),
         MessageBlockKind::Compaction => compaction_stage(block).words(l10n),
+        MessageBlockKind::PluginDrawing => l10n.plugin_drawing_not_shown(),
         MessageBlockKind::Status => status_line(block, l10n)?,
         // A Hermes failure leads its card with what kind it is.
         MessageBlockKind::Error => match &block.hermes_error {
@@ -1237,6 +1238,10 @@ impl AssistantRow {
                     cx,
                 )
                 .into_any_element()
+            }
+            MessageBlockKind::PluginDrawing => {
+                let chat = self.host.chat_id(cx).unwrap_or_default();
+                super::plugin_drawing::line(format!("{key}-drawing-{i}"), &chat, server, cx)
             }
             MessageBlockKind::Compaction => {
                 use super::compaction::{Stage, label, stage_line};

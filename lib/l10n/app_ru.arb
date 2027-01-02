@@ -6061,6 +6061,7 @@
   "nativeChatPageSelectText": "Выбрать текст",
   "nativeChatPageFormula": "Формула",
   "nativeChatPageDiagram": "Диаграмма",
+  "pluginDrawingNotShown": "Плагин создал здесь рисунок. Conduit не может его показать.",
   "contextCompacted": "Контекст сжат",
   "compactingContext": "Сжатие контекста…",
   "contextCompactionFailed": "Не удалось сжать контекст",

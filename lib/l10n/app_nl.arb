@@ -6023,6 +6023,7 @@
   "nativeChatPageSelectText": "Tekst selecteren",
   "nativeChatPageFormula": "Formule",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Een plug-in heeft hier een tekening gemaakt. Conduit kan deze niet tonen.",
   "contextCompacted": "Context gecomprimeerd",
   "compactingContext": "Context wordt gecomprimeerd…",
   "contextCompactionFailed": "Comprimeren van context mislukt",

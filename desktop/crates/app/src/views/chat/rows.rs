@@ -377,19 +377,25 @@ use shown::{follow_ups_of, nothing_to_show, offers_follow_ups};
 /// edits block by block.
 pub fn answer_is_one_text(item: &RowItem) -> bool {
     let mut texts = 0;
-    item.blocks.iter().all(|b| match b.kind {
-        MessageBlockKind::Text => {
-            texts += 1;
-            texts <= 1
+    let mut in_text = false;
+    item.blocks.iter().all(|b| {
+        let goes_on = std::mem::take(&mut in_text);
+        match b.kind {
+            // A plugin's drawing has its source in the text around it.
+            MessageBlockKind::Text | MessageBlockKind::PluginDrawing => {
+                in_text = true;
+                texts += usize::from(!goes_on);
+                texts <= 1
+            }
+            // Around the words, not between them.
+            MessageBlockKind::Reasoning
+            | MessageBlockKind::Files
+            | MessageBlockKind::Status
+            | MessageBlockKind::Sources
+            | MessageBlockKind::FollowUps
+            | MessageBlockKind::Compaction => true,
+            _ => false,
         }
-        // Around the words, not between them.
-        MessageBlockKind::Reasoning
-        | MessageBlockKind::Files
-        | MessageBlockKind::Status
-        | MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps
-        | MessageBlockKind::Compaction => true,
-        _ => false,
     })
 }
 

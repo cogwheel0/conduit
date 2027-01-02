@@ -1012,7 +1012,7 @@ const Map<String, int> wireEntries = <String, int>{
   'enum McpAppEventKind': 0xaf8a6808ed66,
   'enum McpAuth': 0x6c1b2794e586,
   'enum MentionKind': 0xe4baa7910119,
-  'enum MessageBlockKind': 0x2894e1398b93,
+  'enum MessageBlockKind': 0x0a11df4bbabf,
   'enum NoteRecordingState': 0x704df1b9c615,
   'enum NoteSection': 0x04285c3a1116,
   'enum NoticeLevel': 0x378f5a2140d8,

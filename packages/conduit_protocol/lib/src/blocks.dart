@@ -111,6 +111,12 @@ enum MessageBlockKind {
   /// without one). Hosts word each state themselves.
   compaction,
 
+  /// A drawing that Open WebUI's plugin "Inline Visualizer" has in the answer's
+  /// text, in its place among the content: only the web client can draw it. It
+  /// has no fields; hosts say so in words of their own, and link to the chat's
+  /// page where it has one.
+  pluginDrawing,
+
   /// The artifacts the answer made or changed with Open WebUI's
   /// `manage_artifact` tool, which its server keeps
   /// ([MessageBlockDto.madeArtifacts]): one chip each, which opens its page

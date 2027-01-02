@@ -42,6 +42,7 @@ pub mod page_holes;
 mod page_message;
 pub mod page_scroll;
 pub mod pdf_card;
+pub mod plugin_drawing;
 pub mod popovers;
 pub mod preview;
 pub mod prompt;

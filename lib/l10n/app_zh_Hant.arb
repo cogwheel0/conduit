@@ -6024,6 +6024,7 @@
   "nativeChatPageSelectText": "選取文字",
   "nativeChatPageFormula": "公式",
   "nativeChatPageDiagram": "圖表",
+  "pluginDrawingNotShown": "外掛在此處產生了圖形，Conduit 無法顯示。",
   "contextCompacted": "上下文已壓縮",
   "compactingContext": "正在壓縮上下文…",
   "contextCompactionFailed": "壓縮上下文失敗",

@@ -4,7 +4,7 @@
 library;
 
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show AnswerPartKind, ConduitMarkdownPreprocessor;
+    show AnswerPartKind, ConduitMarkdownPreprocessor, withoutPluginDrawings;
 
 import '../../../models/chat_comparison.dart';
 import '../../../models/chat_message.dart';
@@ -56,8 +56,9 @@ String joinGroupedResponseText(Iterable<String?> rowTexts) {
 /// What Copy and Share give for a message drawn as [rowTexts]: one row's
 /// text as it is, or a grouped response's rows joined as
 /// [joinGroupedResponseText] joins them, then cleaned for the clipboard (no
-/// reasoning or tool calls, entities decoded). A [question] is stored as
-/// typed, never escaped for display, so it is not cleaned.
+/// reasoning, tool calls or source of a plugin's drawing, entities decoded). A
+/// [question] is stored as typed, never escaped for display, so it is not
+/// cleaned.
 String messageCopyText(List<String?> rowTexts, {bool question = false}) {
   final text = _joinedRows(rowTexts);
   return question ? text : _copied(text);
@@ -66,7 +67,7 @@ String messageCopyText(List<String?> rowTexts, {bool question = false}) {
 /// Words lose the escapes they are stored with. Code is stored as it was
 /// written, so an escape in it is its own.
 String _copied(String text) => ConduitMarkdownPreprocessor.sanitizeForClipboard(
-  text,
+  withoutPluginDrawings(text),
   unescape: (text) =>
       unescapeRenderedAnswerText(text, preserveSemanticDetails: true),
 );

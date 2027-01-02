@@ -2030,7 +2030,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             _activeVersionIndex < widget.message.versions.length
         ? widget.message.versions[_activeVersionIndex].embeds
         : widget.message.embeds;
-    final embeds = normalizeEmbedList(rawEmbeds);
+    final embeds = [
+      for (final embed in normalizeEmbedList(rawEmbeds))
+        if (!isPluginDrawingPage(embed)) embed,
+    ];
     if (embeds.isEmpty) {
       return null;
     }

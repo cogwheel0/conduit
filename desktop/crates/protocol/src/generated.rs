@@ -3247,6 +3247,12 @@ pub enum MessageBlockKind {
     /// without one). Hosts word each state themselves.
     #[serde(rename = "compaction")]
     Compaction,
+    /// A drawing that Open WebUI's plugin "Inline Visualizer" has in the answer's
+    /// text, in its place among the content: only the web client can draw it. It
+    /// has no fields; hosts say so in words of their own, and link to the chat's
+    /// page where it has one.
+    #[serde(rename = "pluginDrawing")]
+    PluginDrawing,
     /// The artifacts the answer made or changed with Open WebUI's
     /// `manage_artifact` tool, which its server keeps
     /// (`MessageBlockDto.madeArtifacts`): one chip each, which opens its page
@@ -36581,7 +36587,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0x2894e1398b93, // enum MessageBlockKind
+    0x0a11df4bbabf, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel
