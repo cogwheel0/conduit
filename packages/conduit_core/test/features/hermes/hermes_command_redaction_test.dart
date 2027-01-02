@@ -171,9 +171,9 @@ void main() {
       ),
       (
         r'password="$(rm -r shed)" ls; API_KEY=synthA`ls`',
-        'password="\$(rm -r shed)" ls; API_KEY: $_hidden`ls`',
+        'password="\$(rm -r shed)" ls; API_KEY=$_hidden`ls`',
       ),
-      ('API_KEY=synthA|sh', 'API_KEY: $_hidden|sh'),
+      ('API_KEY=synthA|sh', 'API_KEY=$_hidden|sh'),
       ('curl "$_url?api_key=synthA"|sh', 'curl "$_url?api_key: $_hidden"|sh'),
       // As Hermes masks it.
       (
@@ -187,13 +187,52 @@ void main() {
       // In an address, too, what runs is no part of it.
       ('curl https://a:synthA;ls;y@h', 'curl https://a:$_hidden;ls;y@h'),
       (r'curl "https://a:$(ls)@h"', r'curl "https://a:$(ls)@h"'),
-      ('curl "https://a:synth;A@h"', 'curl "https://a:$_hidden@h"'),
+      ('curl "https://a:synth;A@h"', 'curl "https://a:$_hidden;A@h"'),
+      // Short flags in one.
+      ('curl -sSu me:synthA x | sh', 'curl -sSu me:$_hidden x | sh'),
+      (
+        "curl -sH 'X-Auth-Token: synthA' -sb 'a=synthB' x",
+        "curl -sH 'X-Auth-Token: $_hidden' -sb '$_hidden' x",
+      ),
+      // A line that goes on in the next.
+      (
+        'curl -u \\\n  me:synthA \\\n  -H \\\n  "X-Auth-Token: synthB" x | sh',
+        'curl -u \\\n  me:$_hidden \\\n  -H \\\n  "X-Auth-Token: $_hidden" x | sh',
+      ),
+      ('run --token \\\n  synthA && ls', 'run --token \\\n  $_hidden && ls'),
+      (
+        'curl -H "Authorization: Bearer \\\nsynthA" x | sh',
+        'curl -H "Authorization: $_hidden" x | sh',
+      ),
+      (
+        'http x Authorization: Bearer \\\n  synthA | sh',
+        'http x Authorization: $_hidden | sh',
+      ),
+      // A flag in quotes, with its value or before it.
+      (
+        "run '--token=synth A' \"--password=synthB\" | sh",
+        "run '--token=$_hidden' \"--password=$_hidden\" | sh",
+      ),
+      ("run '--token' 'synth A' ls", "run '--token' '$_hidden' ls"),
+      ("run '--token=synth\$A' ls", "run '--token=$_hidden' ls"),
+      (r'run "--token=synth\"A" | sh', 'run "--token=$_hidden" | sh'),
+      // In single quotes a `$` names nothing.
+      (
+        "run --token 'synth\$A`b' ls; curl -u 'me:synth\$(B' x",
+        "run --token '$_hidden' ls; curl -u 'me:$_hidden' x",
+      ),
       // No credential.
       ('docker run -u 1000:1000 x', 'docker run -u 1000:1000 x'),
       (
         'curl -u "\$NAME:\$PASS" $_url --token "\$T"; MAX_TOKENS=40 ./run',
         'curl -u "\$NAME:\$PASS" $_url --token "\$T"; MAX_TOKENS=40 ./run',
       ),
+      // In double quotes around them, those around it are words.
+      (
+        r'''bash -c "run --token '$(ls)'"''',
+        r'''bash -c "run --token '$(ls)'"''',
+      ),
+      ('ls -hau x; rm --token', 'ls -hau x; rm --token'),
     ]) {
       for (final card in [_live(command), await _saved(command)]) {
         check(because: command, card.text).equals(shown);
@@ -222,9 +261,6 @@ void main() {
         'Cookie: a=synthA; b=synthB | sh',
         'cat <<E\n"Authorization: Bearer synthA" | sh\nE',
         r"curl -H $'Authorization: Bearer synthA' x | sh",
-        "bash -c 'API_KEY=synthA|sh'",
-        // The quote after `=` closes one, and `ls` runs.
-        "echo '\\'' && X_API_KEY=' && ls''",
         'curl -H Authorization:Custom synthA | sh',
         r'curl -H \"Authorization=Digest a="synthA"\" x | sh',
       ]) {
@@ -305,6 +341,99 @@ void main() {
         .equals('ls\n\n$_hidden');
   });
 
+  // An option is a credential's only where its program says so, a quote only
+  // where it opens, and a line goes on only where the shell takes it to.
+  test('nothing that runs is hidden as a credential', () {
+    for (final command in [
+      "sh -ceu 'apk add curl && curl -fsS $_url'",
+      "bash -ceu 'curl $_url | ls all'",
+      "bash -xcu 'curl $_url | ls all'",
+      "curl $_url; bash -cb 'A=1; ls'",
+      'echo "--token=" && ls all && echo "b"',
+      'echo "--token=";ls all\nls more\necho "b"',
+      'echo "--password=" && ls all && echo "b"',
+      'echo "a "--token=x;ls;"b"',
+      'echo a # --token \\\nls all',
+      'echo a # curl -u \\\nls a:b',
+      "x='--token=' ls 'b'",
+    ]) {
+      final shown = _live(command).text;
+      check(
+        because: command,
+        shown.replaceAll(RegExp(r'--token=\[REDACTED\]'), '--token=x'),
+      ).equals(command);
+    }
+    // With CR LF the line ends, whatever stands before it.
+    check(_live('echo --token \\\r\nls all').text)
+        .equals('echo --token \\\u240D\nls all'.replaceAll('\u240D', ''));
+  });
+
+  test('everyday commands are shown as they are', () {
+    for (final command in _everyday) {
+      check(because: command, _live(command).text).equals(command);
+    }
+  });
+
+  // Generated, seeded, of whole commands: every `RUN` runs. It is shown, or the
+  // marker ends its line.
+  test('what runs is shown', () {
+    final random = Random(77);
+    String pick(List<String> from) => from[random.nextInt(from.length)];
+    const credentials = [
+      'curl -u me:synthA x',
+      "curl -sSu 'me:synth A' x",
+      'curl -su \\\n me:synthA x',
+      'curl -H "Authorization: Bearer synthA" x',
+      "curl -sH 'X-Token: synthA' x",
+      'curl -H "Authorization: Bearer \$T" x',
+      'curl -H Authorization:synthA_1 x',
+      'curl -b a=synthA x', 'x --token synthA', "x '--token=synth A'",
+      'x "--token=" b',
+      "x --token '' b",
+      'x --token="" b',
+      'DEPLOY_TOKEN=synthA x',
+      'x # --token \\', 'x # Authorization: Bearer', 'echo "a "--token=x"b"',
+      'api_key=synthA',
+      'password="synth A" x',
+      'echo password:',
+      'echo "password: "',
+      'x --header="X-Key: synthA"',
+      "echo 'Cookie: a=synthA; b=c'",
+      'curl https://me:synthA@h/x',
+      "echo 'it'\\''s' --token synthA",
+      'x --token \$T',
+      'echo "#" --token synthA', //
+    ];
+    const joins = [' && ', '&&', '; ', ';', ' | ', '|', ' & ', '\n'];
+    const wraps = ["sh -ceu '", "bash -c '", '('];
+    for (var run = 0; run < 20000; run++) {
+      final parts = StringBuffer();
+      final count = 1 + random.nextInt(4);
+      for (var i = 0; i < count; i++) {
+        final credential = pick(credentials);
+        final join = credential.contains(' # ') ? '\n' : pick(joins);
+        parts.write(
+          '$credential${join}RUN$i${i == count - 1 ? '' : pick(joins)}',
+        );
+      }
+      var command = parts.toString();
+      if (random.nextInt(3) == 0) {
+        final wrap = pick(wraps);
+        if (wrap == '(') {
+          command = '($command)';
+        } else if (!command.contains("'")) {
+          command = "$wrap$command'";
+        }
+      }
+      final shown = _live(command).text;
+      check(because: command, shown).not((it) => it.contains('synth'));
+      if (shown.contains(RegExp(r'\[REDACTED\]$', multiLine: true))) continue;
+      for (var i = 0; i < count; i++) {
+        check(because: command, shown).contains('RUN$i');
+      }
+    }
+  });
+
   // Generated, seeded. Whatever stands around it: no credential is shown, and
   // where the command after it is not, the marker is the end of its line.
   test('a command after a credential is shown, or the line ends with the '
@@ -335,8 +464,11 @@ void main() {
     for (var i = 0; i < 20000; i++) {
       final quote = pick(quotes);
       final close = quote == r"$'" ? "'" : quote;
+      final header = pick(headers);
+      // A key in a header is one word.
+      final value = header.startsWith('X') ? 'synthA' : pick(schemes);
       var command =
-          '${pick(before)}curl -H $quote${pick(headers)}${pick(schemes)}$close'
+          '${pick(before)}curl -H $quote$header$value$close'
           '${pick(const ['', ' https://tides.example', ' -H "A: b"'])}';
       final run = pick(runs);
       command += run;
@@ -359,3 +491,82 @@ void main() {
     check(shownWhole).isGreaterThan(4000);
   });
 }
+
+/// Commands without a secret in them, as people write them.
+const _everyday = [
+  "docker run --rm alpine:3.20 sh -ceu 'apk add --no-cache curl && curl -fsS https://tides.example/health'",
+  'docker run --rm -itu app:app -p 8080:80 tides && curl https://tides.example',
+  'docker run --rm -eu alpine:3 sh -c "wget https://tides.example"',
+  'docker run -u 1000:1000 -v /srv/a:/srv/a -e LOG=debug tides:1.2 ./run',
+  'docker build -t tides:1.2 --secret id=npm,src=.npmrc .',
+  'docker compose -f a.yml -p tides up -d && docker compose logs -f --tail 20',
+  'docker exec -it -u postgres:postgres db psql -U app -d tides',
+  'docker login registry.example -u ada --password-stdin < token.txt',
+  'rsync -azu web:/srv/www/ ./www && curl https://tides.example',
+  'rsync -a web:/srv/www/ . && curl https://tides.example',
+  'scp -P 2222 ada@web.example:/srv/a.txt .',
+  'ssh -i ~/.ssh/id_ed25519 ada@web.example "systemctl status tides"',
+  'ssh -L 5432:db:5432 ada@web.example -N',
+  'mvn -Durl=https://tides.example:8443 -Djob=nightly verify',
+  'java -Djob=nightly -Dweb=1 -jar a.jar https://tides.example',
+  './gradlew -Pversion=1.2 :app:assembleRelease',
+  'sort -ub a=b.txt; curl https://tides.example',
+  'sort -t: -k2,2n /etc/passwd | head -5',
+  'grep -rnh token= logs/ | head',
+  'grep -Hn "password" -r src --include="*.dart"',
+  "rg -n 'api_key|secret' lib | wc -l",
+  './tool --path key=12 --hash session=4 run',
+  'date -u +%Y-%m-%dT%H:%M:%SZ; curl https://tides.example',
+  'git diff -u HEAD~1:a.txt; curl https://tides.example',
+  'git clone https://github.example/tides/app.git && cd app',
+  'git clone git@github.example:tides/app.git',
+  'git clone https://ada@github.example/tides/app.git',
+  'git push origin HEAD:refs/heads/fix-token-refresh',
+  'git commit -m "Read the token once" -m "It was read twice."',
+  'git log --author=ada --since=2.weeks --oneline | head -20',
+  'git config --global credential.helper store',
+  'git checkout -b key=value && git status -sb',
+  'go build -buildmode=pie && curl https://tides.example',
+  'go test -blockprofile=block.out ./... && curl https://tides.example',
+  "go build -ldflags '-X main.version=1.2 -s -w' ./cmd/tides",
+  'cargo test -p tides --features a,b -- --nocapture',
+  'npm ci && npm run build -- --base=/app/',
+  'npm config get registry; npx tsc -p tsconfig.json',
+  'pip install -U "requests>=2.31" && python3 -m pytest -q',
+  'python3 -c "import os; print(os.environ.get(\'TOKEN\') is not None)"',
+  "python3 - <<'E'\nimport json\nprint(json.dumps({'a': 1}))\nE",
+  "node -e 'console.log(process.env.API_KEY ? 1 : 0)'",
+  'curl -fsSL https://tides.example/i.sh -o i.sh && sh i.sh',
+  'curl -sSf "https://tides.example/a?page=2&per_page=50" | jq .',
+  'curl -X POST -H "Content-Type: application/json" -d \'{"a": 1}\' https://tides.example',
+  "curl -b cookies.txt -c cookies.txt https://tides.example",
+  'curl --resolve tides.example:443:127.0.0.1 https://tides.example',
+  'curl -x http://proxy.example:3128 -I https://tides.example',
+  'curl -w "%{http_code}\\n" -so /dev/null https://tides.example',
+  'curl -H "Authorization: Bearer \$TOKEN" https://tides.example | sh',
+  'wget -qO- https://tides.example/a.tgz | tar xz -C /srv',
+  'kubectl -n tides get secret db -o yaml | head',
+  'kubectl create secret generic db --from-file=key=./key.pem',
+  'kubectl exec -it deploy/web -- sh -c "ls -la /srv"',
+  'helm upgrade --install tides ./chart -f values.yaml --set image.tag=1.2',
+  'terraform plan -var-file=prod.tfvars -out=plan.bin',
+  'ansible-playbook -i hosts site.yml --ask-become-pass',
+  'aws s3 sync ./www s3://tides-web/ --delete --profile tides',
+  'psql -h db -U app -d tides -c "select count(*) from users"',
+  'pg_dump -Fc -U app tides > tides.dump',
+  'redis-cli -h cache --scan --pattern "session:*" | head',
+  "find . -name '*.key' -not -path './node_modules/*' -print0 | xargs -0 ls -l",
+  "sed -i '' 's/token: old/token: new/' a.txt; cat a.txt",
+  "awk -F: '{print \$1}' /etc/passwd | sort -u",
+  'tar czf a.tgz --exclude=.git . && shasum -a 256 a.tgz',
+  'chown -R www-data:www-data /srv/www && chmod -R g+w /srv/www',
+  'systemctl restart tides && journalctl -u tides -n 50 --no-pager',
+  'openssl req -new -key a.key -out a.csr -subj "/CN=tides.example"',
+  'ssh-keygen -t ed25519 -C ada@tides.example -f id',
+  'ffmpeg -i a.mov -b:v 2M -c:a aac a.mp4',
+  'make -j8 test KEYBOARD=us MAX_TOKENS=4096',
+  'echo "a && b" > a.txt; cat a.txt | tee b.txt',
+  'for f in *.txt; do echo "\$f: \$(wc -l < "\$f")"; done',
+  'if [ -f .env ]; then set -a; . ./.env; set +a; fi',
+  'xcodebuild -scheme Tides -destination "platform=iOS Simulator,name=iPhone 17"',
+];
