@@ -936,7 +936,7 @@ impl NotePane {
             return;
         }
         if self.dictation.read(cx).is_active() {
-            self.dictation.update(cx, |d, cx| d.stop(cx));
+            self.dictation.update(cx, |d, cx| d.finish(cx));
         }
         // A dictation's last words go on the page they were said on: the
         // page changes once they are in (3 s at most), and saved.
