@@ -743,6 +743,28 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     assert_eq!(shells.read_with(vcx, |s, _| s.shown()), back);
     assert_eq!(told(vcx), 1);
 
+    // Refused with the list closed, and another one open by then, which left it out.
+    let refused = conduit_daemon::protocol::error("server.error", "no");
+    daemon.once::<methods::TerminalEndShell>(Err(refused));
+    let held = daemon.hold::<methods::TerminalEndShell>();
+    vcx.update(|_, cx| cx.set_global(HeldAnswers::default()));
+    shells.update_in(vcx, |s, window, cx| s.end("s-2".into(), window, cx));
+    vcx.run_until_parked();
+    let asked = vcx.update(|_, cx| cx.default_global::<HeldAnswers>().0.remove(0));
+    asked.send(true).unwrap();
+    vcx.run_until_parked();
+    vcx.update(|_, cx| sheet::dismiss(cx));
+    vcx.run_until_parked();
+    drop(shells);
+    daemon.returns::<methods::TerminalShells>(listed(vec![]));
+    let shells = open(vcx);
+    assert_eq!(shells.read_with(vcx, |s, _| s.shown()), Some(vec![]));
+    daemon.returns::<methods::TerminalShells>(listed(vec![shell("s-2", true)]));
+    held.release();
+    vcx.run_until_parked();
+    let back = Some(vec![shell("s-2", true)]);
+    assert_eq!(shells.read_with(vcx, |s, _| s.shown()), back);
+
     // Open shows the terminal and asks for that shell alone. One that can't be
     // shown brings the list back, which says so, and no other shell.
     pane.update_in(vcx, |p, window, cx| p.set_mode(Mode::Files, window, cx));
@@ -793,7 +815,7 @@ fn the_shells_of_a_page_are_listed_opened_and_ended(cx: &mut TestAppContext) {
     let asked = vcx.update(|_, cx| cx.default_global::<HeldAnswers>().0.remove(0));
     let _ = asked.send(true);
     vcx.run_until_parked();
-    assert_eq!(daemon.calls::<methods::TerminalEndShell>().len(), 2);
+    assert_eq!(daemon.calls::<methods::TerminalEndShell>().len(), 3);
     assert!(vcx.update(|_, cx| sheet::current::<ShellsSheet>(cx).is_none()));
 
     // Disconnect: of the shell that was left, and not over another connection.

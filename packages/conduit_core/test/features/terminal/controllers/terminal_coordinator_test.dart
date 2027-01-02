@@ -78,6 +78,9 @@ void main() {
 
   /// The terminal open with the settings of [before].
   late TerminalCoordinator<FakeTerminalScreen> terminal;
+  late bool Function(TerminalService service) inUse;
+  Future<void> endShell(TerminalShellsPage page, String id) =>
+      terminal.endShell(page, id, isCurrent: () => inUse(page.service));
   late List<TerminalBrowserFailure> told;
   TerminalCoordinator<FakeTerminalScreen> openPage(
     ProviderContainer container,
@@ -127,6 +130,8 @@ void main() {
       retry: (_, _) => null,
     );
     addTearDown(container.dispose);
+    inUse = (service) =>
+        identical(container.read(terminalServiceProvider), service);
     terminal = openPage(container);
     return container;
   }
@@ -222,11 +227,11 @@ void main() {
     await pumpEventQueue();
     final page = terminal.shellsPage!;
 
-    await terminal.endShell(page, "somebody else's");
+    await endShell(page, "somebody else's");
     verifyNever(() => end(any()));
-    await terminal.endShell(page, 's-1');
+    await endShell(page, 's-1');
     verify(() => end('s-1')).called(1);
-    await terminal.endShell(page, "another chat's");
+    await endShell(page, "another chat's");
     verify(() => end("another chat's", elsewhere: true)).called(1);
 
     // The one chosen is shown, or none; Disconnect says that this very one
@@ -266,7 +271,7 @@ void main() {
     container.read(_current.notifier).set(after);
     await pumpEventQueue();
     check(terminal.shellsPage).not((it) => it.equals(page));
-    await terminal.endShell(page, 's-1');
+    await endShell(page, 's-1');
     await terminal.openShell(page, 's-1');
     verifyNever(() => end(any()));
     verifyNever(() => before.buildWebSocketUri(box, any()));
@@ -313,14 +318,14 @@ void main() {
       for (final shell in await terminal.listShells(page)) shell.shell.id,
     ];
 
-    final refused = terminal.endShell(page, 's-1');
+    final refused = endShell(page, 's-1');
     check(await listed()).deepEquals(['s-2']);
     answer.completeError(StateError('refused'));
     await check(refused).throws<StateError>();
     check(await listed()).deepEquals(['s-1', 's-2']);
 
     answer = Completer<void>();
-    final byItself = terminal.endShell(page, 's-1');
+    final byItself = endShell(page, 's-1');
     await pumpEventQueue();
     live = ['s-2'];
     answer.completeError(StateError('not found'));
@@ -330,7 +335,7 @@ void main() {
     answer = Completer<void>();
     final late = held = Completer<void>();
     final list = listed();
-    final ending = terminal.endShell(page, 's-2');
+    final ending = endShell(page, 's-2');
     // Left for another chat of the account: it ends all the same.
     container
         .read(activeConversationProvider.notifier)
@@ -355,6 +360,42 @@ void main() {
       ),
     ).called(1);
   });
+
+  for (final switched in [false, true]) {
+    test('a shell whose tab is closed meanwhile is '
+        '${switched ? 'not ended for the next account' : 'ended'}', () async {
+      final container = openTerminal();
+      final asked = Completer<void>();
+      when(
+        () => before.scopeOfShell(
+          box,
+          any(),
+          sessionScopeId: any(named: 'sessionScopeId'),
+        ),
+      ).thenAnswer((call) async {
+        await asked.future;
+        return call.namedArguments[#sessionScopeId] as String;
+      });
+      final sent = <String>[];
+      when(
+        () => before.endShell(
+          box,
+          any(),
+          sessionScopeId: any(named: 'sessionScopeId'),
+          elsewhere: any(named: 'elsewhere'),
+        ),
+      ).thenAnswer((call) async {
+        sent.add(call.positionalArguments[1] as String);
+      });
+      await pumpEventQueue();
+      final ending = endShell(terminal.shellsPage!, 's-1');
+      terminal.dispose();
+      if (switched) container.read(_current.notifier).set(after);
+      asked.complete();
+      await ending;
+      check(sent).deepEquals([if (!switched) 's-1']);
+    });
+  }
 
   test(
     'live updates go on with the server\'s settings as they are now',

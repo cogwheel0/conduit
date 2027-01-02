@@ -240,6 +240,15 @@ impl ShellsSheet {
                     }
                 });
             }
+            // A list opened since, which left the shell out, has it again too.
+            cx.update(|cx| {
+                if !gone
+                    && let Some(open) = sheet::current::<Self>(cx)
+                    && open.entity_id() != this.entity_id()
+                {
+                    open.update(cx, |s, cx| s.load(cx));
+                }
+            });
             let _ = this.update(cx, |s, cx| {
                 s.ending.remove(&asked.shell_id);
                 if gone && let Listed::Shells(shells) = &mut s.listed {

@@ -60,6 +60,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
   String? _opening;
   bool _notOpened = false;
   bool _left = false;
+  late final StreamSubscription<void> _refused;
 
   /// The shells being ended, which aren't shown: several can be at once.
   final _ending = <String>{};
@@ -73,12 +74,17 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
   void initState() {
     super.initState();
     widget.coordinator.addListener(_pageMayHaveChanged);
+    // Also of one that was ended from a list closed since.
+    _refused = refusedShellEndings(
+      widget.page.service,
+    ).listen((_) => unawaited(_load()));
     unawaited(_load());
   }
 
   @override
   void dispose() {
     widget.coordinator.removeListener(_pageMayHaveChanged);
+    unawaited(_refused.cancel());
     super.dispose();
   }
 
@@ -150,9 +156,14 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
     if (!_current) return _close();
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() => _ending.add(id));
+    bool isCurrent() => identical(
+      container.read(terminalServiceProvider),
+      widget.page.service,
+    );
     try {
-      await widget.coordinator.endShell(widget.page, id);
+      await widget.coordinator.endShell(widget.page, id, isCurrent: isCurrent);
       _shells = [...?_shells?.where((listed) => listed.shell.id != id)];
+      if (mounted) unawaited(_load());
     } on Object catch (error) {
       DebugLogger.warning(
         'a shell could not be ended',
@@ -162,12 +173,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
       // The row went at the press: that it is back is said wherever the person is
       // by now, but not to another account.
       final shown = mounted ? context : NavigationService.context;
-      if (shown != null &&
-          shown.mounted &&
-          identical(
-            container.read(terminalServiceProvider),
-            widget.page.service,
-          )) {
+      if (shown != null && shown.mounted && isCurrent()) {
         AdaptiveSnackBar.show(
           shown,
           message: l10n.terminalEndShellFailed,
@@ -176,9 +182,7 @@ class _TerminalShellsSheetState extends State<TerminalShellsSheet>
       }
     }
     _ending.remove(id);
-    if (!mounted) return;
-    setState(() {});
-    await _load();
+    if (mounted) setState(() {});
   }
 
   @override

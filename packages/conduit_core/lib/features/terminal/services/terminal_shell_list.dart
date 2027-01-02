@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
     show kHermesSessionConversationIdPrefix;
@@ -41,6 +43,7 @@ final class TerminalListedShell {
 final class _Endings {
   int _steps = 0;
   final _ended = <(String, String), int?>{};
+  final _refused = StreamController<void>.broadcast();
 
   /// A list asked for now: what it leaves out is what was ended since, or is
   /// being ended.
@@ -54,6 +57,11 @@ final class _Endings {
 }
 
 final _endings = Expando<_Endings>();
+
+/// Tells of each shell of the account that the server refused to end. A list read
+/// meanwhile left it out, and has to be read again.
+Stream<void> refusedShellEndings(TerminalService service) =>
+    (_endings[service] ??= _Endings())._refused.stream;
 
 /// Ends the shell [id] of the account, with whatever runs in it, if the server
 /// still lists it: of the page [sessionScopeId] or another. [listTerminalShells]
@@ -95,6 +103,7 @@ Future<void> endTerminalShell(
     endings._ended[key] = ++endings._steps;
   } catch (_) {
     endings._ended.remove(key);
+    endings._refused.add(null);
     rethrow;
   }
 }

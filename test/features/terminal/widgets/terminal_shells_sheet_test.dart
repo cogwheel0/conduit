@@ -272,13 +272,17 @@ void main() {
     await tester.tap(find.bySemanticsLabel(l10n.terminalShells).first);
     await tester.pumpAndSettle();
     expect(find.text(l10n.terminalShellsNone), findsOneWidget);
-    Navigator.of(tester.element(find.byType(TerminalShellsSheet))).pop();
-    await tester.pumpAndSettle();
 
     service.ending['s-1']!.complete();
     service.ending['s-2']!.completeError(StateError('not ended'));
     await tester.pumpAndSettle();
     expect(find.text(l10n.terminalEndShellFailed), findsOneWidget);
+    // The list that is open by then has the refused one again.
+    expect(back, findsNothing);
+    expect(
+      find.byKey(const ValueKey('terminal-shell-s-2')),
+      findsOneWidget,
+    );
     expect(service.ended, ['s-1', 's-1', 's-2']);
   });
 
