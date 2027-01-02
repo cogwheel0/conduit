@@ -340,6 +340,9 @@ void main() {
     expect(bar(tester).expandedHeight, TouchTarget.minimum);
     // The field multiplies it with the system's 3.1.
     expect(bar(tester).labelFontSize! * 3.1, moreOrLessEquals(17 * 1.3));
+    for (final symbol in [bar(tester).searchIcon, bar(tester).clearIcon]) {
+      expect(symbol!.size * 3.1, moreOrLessEquals(16 * 1.3));
+    }
   }, variant: ios);
 }
 

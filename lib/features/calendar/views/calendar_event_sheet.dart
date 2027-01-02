@@ -431,7 +431,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
                 ],
               ],
             ),
-      child: ListView(
+      body: (controller) => ListView(
+        controller: controller,
         shrinkWrap: true,
         children: [
           Text(

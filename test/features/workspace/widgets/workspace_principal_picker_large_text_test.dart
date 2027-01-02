@@ -66,8 +66,11 @@ void main() {
       await tester.scrollUntilVisible(person, 60, scrollable: scroll);
       await tester.tap(person);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(add);
-      await tester.pumpAndSettle();
+      // By drags that begin on what was found.
+      for (var i = 0; i < 10 && tester.getRect(add).bottom > 874 - 336; i++) {
+        await tester.drag(person, const Offset(0, -80));
+        await tester.pumpAndSettle();
+      }
       expect(add.hitTestable(), findsOneWidget);
       expect(tester.getRect(add).bottom, lessThanOrEqualTo(874 - 336));
       expect(tester.takeException(), isNull);

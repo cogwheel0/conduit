@@ -16,22 +16,22 @@ import '../../../shared/widgets/themed_sheets.dart';
 /// presenter gives its content no Material ancestor, which the controls inside
 /// need.
 ///
-/// [child] scrolls between the title and [footer] as [SheetColumn] says, and
-/// must shrink-wrap its height.
+/// [body] scrolls between the title and [footer], as in a [SheetColumn].
 class CalendarSheetFrame extends StatefulWidget {
   const CalendarSheetFrame({
     super.key,
     required this.title,
-    required this.child,
+    required this.body,
     this.footer,
     this.onClose,
     this.holdDismiss = false,
   });
 
   final String title;
-  final Widget child;
+  /// See [SheetColumn.body].
+  final Widget Function(ScrollController controller) body;
 
-  /// Pinned under [child], outside its scroll view.
+  /// Pinned under [body], outside its scroll view.
   final Widget? footer;
 
   /// Overrides what the close button does; by default it pops the sheet.
@@ -160,7 +160,7 @@ class _CalendarSheetFrameState extends State<CalendarSheetFrame>
                 ),
                 const SizedBox(height: Spacing.sm),
               ],
-              body: widget.child,
+              body: widget.body,
               footer: [
                 if (footer != null) ...[
                   const SizedBox(height: Spacing.md),

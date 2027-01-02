@@ -561,6 +561,9 @@ class _FolderProjectSettingsSheetState
     // the back gesture, a tap outside, and dragging the sheet down. The
     // picker's own back chevron returns to the form.
     final guarded = dirty || _saving;
+    // Above the keyboard it stays high enough for its title, its buttons and a
+    // little of the form.
+    final leastSize = MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.6 : 0.4;
 
     return PopScope<Object?>(
       canPop: !guarded,
@@ -598,19 +601,25 @@ class _FolderProjectSettingsSheetState
               },
               child: SheetDismissGuard(
                 guarded: guarded,
-                child: DraggableScrollableSheet(
-                  expand: false,
-                  initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
-                  minChildSize: 0.4,
-                  maxChildSize: 0.95,
-                  shouldCloseOnMinExtent: !guarded,
-                  builder: (context, scrollController) => _surface(
-                    context,
-                    l10n,
-                    theme,
-                    scrollController,
-                    editsPrompt: editsPrompt,
-                    dirty: dirty,
+                child: LayoutBuilder(
+                  builder: (context, room) => DraggableScrollableSheet(
+                    expand: false,
+                    initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
+                    minChildSize: leastSize,
+                    maxChildSize: 0.95,
+                    shouldCloseOnMinExtent: !guarded,
+                    builder: (context, scrollController) => _surface(
+                      context,
+                      l10n,
+                      theme,
+                      scrollController,
+                      leastHeight:
+                          room.maxHeight * leastSize -
+                          2 * (Spacing.modalPadding + BorderWidth.regular) -
+                          MediaQuery.paddingOf(context).bottom,
+                      editsPrompt: editsPrompt,
+                      dirty: dirty,
+                    ),
                   ),
                 ),
               ),
@@ -626,6 +635,7 @@ class _FolderProjectSettingsSheetState
     AppLocalizations l10n,
     ConduitThemeExtension theme,
     ScrollController scrollController, {
+    required double leastHeight,
     required bool editsPrompt,
     required bool dirty,
   }) {
@@ -654,6 +664,7 @@ class _FolderProjectSettingsSheetState
           ),
           child: SheetColumn.draggable(
             controller: scrollController,
+            leastHeight: leastHeight,
             header: [
               const SheetHandle(),
               if (picker == null) ...[
@@ -680,7 +691,7 @@ class _FolderProjectSettingsSheetState
                 const SizedBox(height: Spacing.sm),
               ],
             ],
-            bodyBuilder: (controller) => picker == null
+            body: (controller) => picker == null
                 ? _buildForm(l10n, theme, controller, editsPrompt)
                 : _buildPicker(l10n, theme, controller, picker),
             footer: [
@@ -769,7 +780,7 @@ class _FolderProjectSettingsSheetState
   Widget _buildForm(
     AppLocalizations l10n,
     ConduitThemeExtension theme,
-    ScrollController? controller,
+    ScrollController controller,
     bool editsPrompt,
   ) {
     final offered = ref.watch(modelsProvider).asData?.value;
@@ -931,7 +942,7 @@ class _FolderProjectSettingsSheetState
   Widget _buildPicker(
     AppLocalizations l10n,
     ConduitThemeExtension theme,
-    ScrollController? controller,
+    ScrollController controller,
     _Picker picker,
   ) {
     final query = picker.query.trim();

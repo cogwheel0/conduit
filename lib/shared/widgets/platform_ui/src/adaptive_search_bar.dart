@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNSearchBar, CNSearchBarController;
+    show CNSearchBar, CNSearchBarController, CNSymbol;
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/gestures.dart' show kTouchSlop;
 
@@ -257,20 +257,21 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
     scheduleMicrotask(() => _focusedByTap = false);
   }
 
-  /// The size that draws the field's words as large as [MediaQuery] says, null
-  /// where that is the system's own. The field multiplies it with the system's
-  /// text size, which Flutter's own clamps don't reach.
-  double? _fontSize(BuildContext context) {
+  /// How much smaller than the system says [MediaQuery] wants the text, null
+  /// where it doesn't. The field multiplies the sizes it is given with the
+  /// system's text size, which Flutter's own clamps don't reach.
+  double? _clampOf(BuildContext context) {
     const body = 17.0;
     final system = MediaQueryData.fromView(View.of(context)).textScaler;
     final wanted = MediaQuery.textScalerOf(context).scale(body);
     final drawn = system.scale(body);
-    return wanted < drawn ? body * wanted / drawn : null;
+    return wanted < drawn ? wanted / drawn : null;
   }
 
   @override
   Widget build(BuildContext context) {
     final generation = _generation;
+    final clamp = _clampOf(context);
     return Focus(
       focusNode: _focusNode,
       onFocusChange: _onFocusChange,
@@ -290,7 +291,14 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
             },
             expandable: false,
             expandedHeight: widget.height,
-            labelFontSize: _fontSize(context),
+            // The package's own sizes, and its symbols.
+            labelFontSize: clamp == null ? null : 17 * clamp,
+            searchIcon: clamp == null
+                ? null
+                : CNSymbol('magnifyingglass', size: 16 * clamp),
+            clearIcon: clamp == null
+                ? null
+                : CNSymbol('xmark.circle.fill', size: 16 * clamp),
             // The package's Cancel button collapses a bar that cannot expand
             // again, and the Flutter field it replaces has none.
             showCancelButton: false,

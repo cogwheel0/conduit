@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit/shared/widgets/sheet_column.dart';
 import 'package:conduit/shared/widgets/conduit_loading.dart';
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
@@ -2795,6 +2796,17 @@ void main() {
         await tester.tap(key(name));
         await tester.pumpAndSettle();
       }
+
+      // Up to its full height and to its end, and all the way down again.
+      final sheet = find.byType(SheetColumn);
+      final title = find.text('Folder Settings');
+      for (final dy in [-200.0, -200.0, -200.0, 150.0, 150.0, 150.0]) {
+        await tester.fling(sheet, Offset(0, dy), 900);
+        await tester.pumpAndSettle();
+        if (dy < 0) continue;
+        if (title.hitTestable().evaluate().isNotEmpty) break;
+      }
+      expect(title.hitTestable(), findsOneWidget);
 
       // The keyboard goes and comes back: the list that scrolls changes too.
       for (final keyboard in [336.0, 0.0, 336.0]) {

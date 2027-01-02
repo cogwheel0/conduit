@@ -236,7 +236,8 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
             ),
           const SizedBox(height: Spacing.sm),
         ],
-        body: _body(context, l10n, state, management),
+        body: (controller) =>
+            _body(context, l10n, state, management, controller),
       ),
     );
   }
@@ -246,6 +247,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
     AppLocalizations l10n,
     ChannelMembersState state,
     ChannelMemberManagement management,
+    ScrollController controller,
   ) {
     final theme = context.conduitTheme;
     switch (state.phase) {
@@ -300,6 +302,7 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
     final currentUserId = ref.watch(currentUserProvider2.select((u) => u?.id));
     return ListView.builder(
       key: const Key('channel-members-list'),
+      controller: controller,
       shrinkWrap: true,
       // The search keyboard covers the lower rows and Load more; scrolling
       // the list is how the person gets them back.

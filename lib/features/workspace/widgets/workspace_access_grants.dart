@@ -1584,7 +1584,7 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
             const SizedBox(height: Spacing.sm),
           ],
         ],
-        body: _body(context, l10n),
+        body: (controller) => _body(context, l10n, controller),
         footer: [
           if (widget.multiple && canSearch) ...[
             const SizedBox(height: Spacing.sm),
@@ -1604,7 +1604,11 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
     );
   }
 
-  Widget _body(BuildContext context, AppLocalizations l10n) {
+  Widget _body(
+    BuildContext context,
+    AppLocalizations l10n,
+    ScrollController controller,
+  ) {
     if (!widget.allowUsers && !widget.allowGroups) {
       return _emptyMessage(
         context,
@@ -1662,6 +1666,7 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
     }
     return ListView.builder(
       key: const Key('workspace-principal-results'),
+      controller: controller,
       shrinkWrap: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: results.length,
