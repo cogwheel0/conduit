@@ -404,10 +404,60 @@ void main() {
       ("bash -c 'TOKEN=synthA;ls'", "bash -c 'TOKEN=$_hidden;ls'"),
       ('eval "TOKEN=synthA;ls"', 'eval "TOKEN=$_hidden;ls"'),
       ("bash -c 'API_KEY=synthA&&ls'", "bash -c 'API_KEY=$_hidden&&ls'"),
-      ("bash -c TOKEN=synthA' && ls'", "bash -c TOKEN=$_hidden && ls'"),
+      ("bash -c TOKEN=synthA' && ls'", "bash -c TOKEN=$_hidden' && ls'"),
       (r'bash -c TOKEN=synthA\;ls', r'bash -c TOKEN=[REDACTED];ls'),
       ("ssh web password='synthA;ls'", "ssh web password: $_hidden;ls'"),
       ("ssh web x --token='synthA;ls'", "ssh web x --token='$_hidden;ls'"),
+      ("bash x password='synthA'`ls`", 'bash x password: $_hidden`ls`'),
+      // Cut in a word of several quotes, the others keep their places.
+      (
+        "bash -c TOKEN='synthA;ls password='x|ls password='x = '",
+        "bash -c TOKEN='$_hidden;ls password='x|ls password: $_hidden",
+      ),
+      // What is said can go into a shell.
+      ("echo TOKEN='synthA;ls' | sh", "echo TOKEN='$_hidden;ls' | sh"),
+      // A space begins one after a name's value, and none in an option's.
+      (
+        "ssh web DEPLOY_TOKEN='synthA ls'",
+        "ssh web DEPLOY_TOKEN='$_hidden ls'",
+      ),
+      ("ssh web password='synthA ls'", "ssh web password: $_hidden ls'"),
+      ("ssh web x --token 'synth A;ls'", "ssh web x --token '$_hidden;ls'"),
+      // Only a program runs its words, not an argument that is named as one.
+      (
+        "curl -u 'me:synth A' https://tides.example/sh",
+        "curl -u 'me:$_hidden' https://tides.example/sh",
+      ),
+      ("curl -o sh -u 'me:synth;A' x", "curl -o sh -u 'me:$_hidden' x"),
+      // The name of one that runs nothing says so only as the program.
+      (
+        r"find . -exec curl x \; -exec bash -c TOKEN='synthA;ls' \;",
+        r"find . -exec curl x \; -exec bash -c TOKEN='[REDACTED];ls' \;",
+      ),
+      (
+        "kubectl exec deploy/gh -- bash -c TOKEN='synthA;ls'",
+        "kubectl exec deploy/gh -- bash -c TOKEN='$_hidden;ls'",
+      ),
+      (
+        "docker run curlimages/curl sh -c TOKEN='synthA;ls'",
+        "docker run curlimages/curl sh -c TOKEN='$_hidden;ls'",
+      ),
+      (
+        "sudo env A=1 curl -o sh -u 'me:synth;A' x",
+        "sudo env A=1 curl -o sh -u 'me:$_hidden' x",
+      ),
+      (
+        "x --token 'synth A' web:/srv/bash",
+        "x --token '$_hidden' web:/srv/bash",
+      ),
+      (
+        "docker exec web sh -c TOKEN=synthA';ls'",
+        "docker exec web sh -c TOKEN=$_hidden';ls'",
+      ),
+      (
+        "find . -exec /bin/sh -c TOKEN=synthA'&&ls' +",
+        "find . -exec /bin/sh -c TOKEN=$_hidden'&&ls' +",
+      ),
       // Any other program takes it as it is.
       (
         "TOKEN='synth;A' x; x --token 'synth;A'",

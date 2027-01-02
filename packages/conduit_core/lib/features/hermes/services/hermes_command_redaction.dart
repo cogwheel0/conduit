@@ -114,8 +114,8 @@ List<CredentialSpan> _options(String text) {
   final spans = <CredentialSpan>[];
   for (final words in CommandText(text).commands()) {
     final runs = runsItsWords(words);
-    _hideOptions(words, (word, from) {
-      final value = word.valueFrom(from, runs: runs);
+    _hideOptions(words, (word, from, {bool assigned = false}) {
+      final value = word.valueFrom(from, runs: runs, assigned: assigned);
       if (value == null || _isMarked(text, value.start)) return;
       spans.add((start: value.start, end: value.end, written: _marker));
     });
@@ -133,7 +133,7 @@ List<CredentialSpan> _options(String text) {
 /// from where on.
 void _hideOptions(
   List<CommandWord> words,
-  void Function(CommandWord word, int from) hide,
+  void Function(CommandWord word, int from, {bool assigned}) hide,
 ) {
   CommandWord? at(int index) => index < words.length ? words[index] : null;
   void hideFrom(
@@ -151,6 +151,8 @@ void _hideOptions(
   }
 
   final program = _programOf(words);
+  // The word that the program's last option took.
+  var taken = -1;
   for (var i = 0; i < words.length; i++) {
     final said = words[i].said;
     final equals = said.indexOf('=');
@@ -159,7 +161,7 @@ void _hideOptions(
         _secretVariable.hasMatch(said.substring(0, equals))) {
       final held = said.substring(equals + 1);
       if (!words[i].canBeCommand && !_number.hasMatch(held)) {
-        hide(words[i], equals + 1);
+        hide(words[i], equals + 1, assigned: true);
       }
       continue;
     }
@@ -179,7 +181,7 @@ void _hideOptions(
           : hideFrom(at(i + 1), _headerValue);
       continue;
     }
-    if (program == null || i <= program.at) continue;
+    if (program == null || i <= program.at || i == taken) continue;
     switch (program.name) {
       case 'curl' when said.startsWith('--'):
         final from = _curlValues[equals < 0 ? said : said.substring(0, equals)];
@@ -202,15 +204,15 @@ void _hideOptions(
               ? hideFrom(words[i], from, letter + 1)
               : hideFrom(at(i + 1), from);
         }
-        if (!own) i++;
+        if (!own) taken = i + 1;
       case 'http' || 'https' || 'xh' when said == '-a' || said == '--auth':
-        hideFrom(at(++i), _afterColon);
+        hideFrom(at(taken = i + 1), _afterColon);
       case 'http' || 'https' || 'xh' when said.startsWith('--auth='):
         hideFrom(words[i], _afterColon, '--auth='.length);
       case 'gh' || 'wget' when said == '-H':
-        hideFrom(at(++i), _headerValue);
+        hideFrom(at(taken = i + 1), _headerValue);
       case 'sshpass' when said == '-p' && i == program.at + 1:
-        hideFrom(at(++i), (_) => 0);
+        hideFrom(at(taken = i + 1), (_) => 0);
       case 'sshpass' when said.startsWith('-p') && i == program.at + 1:
         hide(words[i], 2);
     }
