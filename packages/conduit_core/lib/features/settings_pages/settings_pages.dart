@@ -29,6 +29,7 @@ import 'tool_sign_ins_settings_page.dart';
 export 'chat_data_settings_page.dart' show settingsChatDataPageId;
 export 'chat_model_settings_pages.dart'
     show
+        AskedModelPrompt,
         isSettingsModelPromptPageId,
         leftModelPromptPage,
         refusedModelPrompt,
@@ -131,6 +132,17 @@ final class SettingsPages {
     return visit;
   }
 
+  /// The model's prompt that the row [rowId] of [pageId] asks to be saved, if any. It is
+  /// the last one asked for from now on, whatever its turn waits for: [act] gets it then,
+  /// or [dropped].
+  AskedModelPrompt? takes(String pageId, String rowId, SettingsValue? value) =>
+      askedModelPrompt(_ref, pageId, rowId, value);
+
+  /// [taken] never reached [act], or was saved: where it wasn't, its words are there again.
+  void dropped(AskedModelPrompt taken) => _ref
+      .read(unsavedModelPromptsProvider.notifier)
+      .answered(taken, kept: false);
+
   /// Does what the row [rowId] of [pageId] does, with the [value] the
   /// client holds for it. Completes when it is done.
   ///
@@ -143,7 +155,8 @@ final class SettingsPages {
   /// [visit] is the visit of the page the change was made on ([opened]);
   /// none is the visit now. What a page holds for one visit is not changed
   /// by a change made on another. A host can supply [stillCurrent] to
-  /// reject a queued edit after a switch away and back to the same user.
+  /// reject a queued edit after a switch away and back to the same user, and
+  /// gives what it [takes] before its own queue.
   Future<void> act(
     String pageId,
     String rowId, [
@@ -151,10 +164,11 @@ final class SettingsPages {
     int? visit,
     SettingsWindowVisit? window,
     bool Function()? stillCurrent,
+    AskedModelPrompt? taken,
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
-    final asked = askedModelPrompt(_ref, pageId, rowId, value);
+    final asked = taken ?? askedModelPrompt(_ref, pageId, rowId, value);
     Future<void> apply() async {
       if (!_ref.mounted ||
           owner != _owner() ||

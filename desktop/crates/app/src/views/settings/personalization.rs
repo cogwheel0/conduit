@@ -51,6 +51,8 @@ pub struct PersonalizationPane {
     pub account: Option<AccountSettingsDto>,
     account_unread: Option<Unread>,
     pub system_prompt: Entity<TextareaState>,
+    /// The server's prompt as the field was filled with it, until Save.
+    prompt_read: Option<String>,
     pub image_model: Entity<InputState>,
     /// The image model field holds the loaded settings' value.
     image_filled: bool,
@@ -151,11 +153,16 @@ impl PersonalizationPane {
             },
         )
         .detach();
+        cx.observe_in(&stores.prompts, window, |this: &mut Self, _, window, cx| {
+            this.show_unsaved(window, cx)
+        })
+        .detach();
         cx.subscribe_in(
             &stores.prompts,
             window,
             |this: &mut Self, _, _: &AnotherPerson, window, cx| {
                 this.account = None;
+                this.prompt_read = None;
                 this.prompt_note = None;
                 this.system_prompt
                     .update(cx, |s, cx| s.set_value("", window, cx));
@@ -182,6 +189,7 @@ impl PersonalizationPane {
             account: None,
             account_unread: None,
             system_prompt,
+            prompt_read: None,
             image_model,
             memory_input,
             memory_path,
@@ -255,6 +263,7 @@ impl PersonalizationPane {
                                 Some(unsaved) => unsaved.text.clone(),
                                 None => a.system_prompt.clone().unwrap_or_default(),
                             };
+                            s.prompt_read = unsaved.is_none().then(|| prompt.clone());
                             s.system_prompt
                                 .update(cx, |i, cx| i.set_value(prompt, window, cx));
                             s.account = Some(a);
@@ -317,10 +326,28 @@ impl PersonalizationPane {
     pub fn save_system_prompt(&mut self, cx: &mut Context<Self>) {
         let prompt = self.system_prompt.read(cx).value().to_string();
         self.prompt_note = None;
+        self.prompt_read = None;
         let title = cx.l10n().your_system_prompt();
         self.stores
             .prompts
             .update(cx, |p, cx| p.save(PromptOf::Own, title, prompt, cx));
+        cx.notify();
+    }
+
+    /// The page was opened before it was known whose the words are that wait: they are in
+    /// the field after all, unless something else was typed there.
+    fn show_unsaved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(unsaved) = self.stores.prompts.read(cx).unsaved(&PromptOf::Own, cx) else {
+            return;
+        };
+        if self.prompt_read.as_deref() != Some(self.system_prompt.read(cx).value().as_ref()) {
+            return;
+        }
+        let (text, refused) = (unsaved.text.clone(), unsaved.refused);
+        self.prompt_read = None;
+        self.prompt_note = refused.then_some(false);
+        self.system_prompt
+            .update(cx, |s, cx| s.set_value(text, window, cx));
         cx.notify();
     }
 
@@ -1168,6 +1195,16 @@ mod tests {
                 (text, p.prompt_note)
             })
         };
+        let sign_in = |word: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            use crate::stores::accounts::tests::{account, list};
+            let list = conduit_protocol::AccountList {
+                in_charge: word.into(),
+                ..list(vec![account("a", "Avery", true, true)])
+            };
+            (stores.accounts).update(vcx, |a, cx| a.adopt(list, cx));
+            vcx.run_until_parked();
+        };
+        sign_in("one", vcx);
         let first = page(vcx);
         assert_eq!(shown(&first, vcx), ("Old".into(), None));
         let held = daemon.hold::<methods::SettingsSetAccount>();
@@ -1185,18 +1222,31 @@ mod tests {
         let again = page(vcx);
         assert_eq!(shown(&again, vcx), ("Be curt.".into(), Some(false)));
 
+        // Opened while it isn't known whose they are, the page has them once it is: where
+        // nothing else was typed meanwhile.
+        drop(again);
+        let mut open = None;
+        for typed in [None, Some("Mine")] {
+            stores.accounts.update(vcx, |a, cx| {
+                a.on_daemon(None);
+                a.reset(cx);
+            });
+            let page = page(vcx);
+            assert_eq!(shown(&page, vcx), ("Old".into(), None));
+            if let Some(typed) = typed {
+                page.update_in(vcx, |p, window, cx| {
+                    p.system_prompt
+                        .update(cx, |i, cx| i.set_value(typed, window, cx))
+                });
+            }
+            sign_in("one", vcx);
+            let there = typed.map_or(("Be curt.".into(), Some(false)), |t| (t.into(), None));
+            assert_eq!(shown(&page, vcx), there);
+            open = Some(page);
+        }
+        let again = open.unwrap();
+
         // The page is still open as another person signs in to the account.
-        let sign_in = |word: &str, vcx: &mut gpui_kit::VisualTestContext| {
-            use crate::stores::accounts::tests::{account, list};
-            let list = conduit_protocol::AccountList {
-                in_charge: word.into(),
-                ..list(vec![account("a", "Avery", true, true)])
-            };
-            (stores.accounts).update(vcx, |a, cx| a.adopt(list, cx));
-            vcx.run_until_parked();
-        };
-        sign_in("one", vcx);
-        assert_eq!(shown(&again, vcx), ("Be curt.".into(), Some(false)));
         sign_in("two", vcx);
         assert_eq!(shown(&again, vcx), ("Old".into(), None));
     }

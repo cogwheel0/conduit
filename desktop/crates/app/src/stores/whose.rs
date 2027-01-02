@@ -2,6 +2,8 @@
 //! `conduitd` and a sign-in that ran out, for the person who typed them: not shown while
 //! it isn't known who has the account now, and gone once another person or account does.
 
+use std::collections::HashSet;
+
 use gpui_kit::{App, Entity};
 
 use super::accounts::{AccountsStore, InSession};
@@ -17,11 +19,11 @@ pub struct Sitting {
 }
 
 impl Sitting {
+    /// One without a word is over as soon as there is one: nothing says that it is the same.
     pub fn lasts(&self, cx: &App) -> bool {
         let accounts = self.accounts.read(cx);
         let word = accounts.list.as_ref().map(|list| &list.in_charge);
-        let another = word.zip(self.word.as_ref()).is_some_and(|(a, b)| a != b);
-        self.session.lasts(cx) && !another
+        self.session.lasts(cx) && word.is_none_or(|word| self.word.as_ref() == Some(word))
     }
 }
 
@@ -54,6 +56,10 @@ pub struct Whose {
     person: Option<Person>,
     /// The daemon's word for the sign-in the same person had before.
     before: Option<String>,
+    /// The words for those since, whose person isn't known.
+    between: HashSet<String>,
+    /// There was none between that and the one there is now.
+    unbroken: bool,
 }
 
 impl Whose {
@@ -62,6 +68,8 @@ impl Whose {
             accounts,
             person: None,
             before: None,
+            between: HashSet::new(),
+            unbroken: false,
         }
     }
 
@@ -75,9 +83,14 @@ impl Whose {
     }
 
     /// After [`Turn::Same`], whether what was typed in `sitting` is that person's: one that
-    /// was over before anybody knew whose it was can have been another's.
+    /// was over before anybody knew whose it was can have been another's. So can one that
+    /// had no word, unless the same person was there before it and after.
     pub fn typed(&self, sitting: &Sitting, cx: &App) -> bool {
-        sitting.lasts(cx) || sitting.word == self.before
+        sitting.lasts(cx)
+            || match &sitting.word {
+                Some(_) => sitting.word == self.before,
+                None => self.unbroken,
+            }
     }
 
     /// Looks who has the account, as [`AccountsStore`] or [`DraftsRead`] changed.
@@ -102,6 +115,7 @@ impl Whose {
             self.person = Some(now);
             return Turn::Same;
         };
+        let word = now.sitting.word.clone();
         // The daemon told of another one, whose list is still to come.
         if now.sitting.session.account(cx) != now.accounts.1 {
             return Turn::Unsure;
@@ -110,6 +124,7 @@ impl Whose {
         let signed_in = !before.sitting.lasts(cx);
         if before.accounts != now.accounts || before.drafts != now.drafts || (signed_in && differ) {
             self.person = Some(now);
+            self.between.clear();
             return Turn::Another;
         }
         // A new sign-in can be another person's. Only the account's stored drafts tell,
@@ -119,12 +134,16 @@ impl Whose {
             Turn::Same
         } else {
             match (&before.kept_in, &now.kept_in) {
-                (Some(_), None) => return Turn::Unsure,
+                (Some(_), None) => {
+                    self.between.extend(word);
+                    return Turn::Unsure;
+                }
                 (Some(before), Some(now)) if before == now => Turn::Same,
                 _ => Turn::Another,
             }
         };
         self.before = before.sitting.word.clone();
+        self.unbroken = (self.between.drain()).all(|between| Some(between) == word);
         self.person = Some(now);
         turn
     }

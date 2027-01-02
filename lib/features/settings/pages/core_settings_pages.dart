@@ -429,6 +429,27 @@ class CoreSettingsPages extends SettingsPageModule {
     _server = null;
   }
 
+  /// The models' prompts sent by the changes that are not over, by the change's number.
+  final Map<int, core.AskedModelPrompt> _taken = {};
+
+  /// Change [number] of the row [id] joined the Settings controller's queue.
+  void changeQueued(int number, String id, Object? value) {
+    final act = _acts[id];
+    if (act == null || act.kind == null) return;
+    final sent = settingsValueFrom(act.kind!, value);
+    final pages = _ref.read(core.settingsPagesProvider);
+    if (pages.takes(act.pageId, id, sent) case final taken?) {
+      _taken[number] = taken;
+    }
+  }
+
+  /// Change [number] is over, or was dropped.
+  void changeOver(int number) {
+    if (_taken.remove(number) case final taken?) {
+      _ref.read(core.settingsPagesProvider).dropped(taken);
+    }
+  }
+
   @override
   Future<bool> handleChange(
     String id,
@@ -454,7 +475,7 @@ class CoreSettingsPages extends SettingsPageModule {
     // taking over while the page is sent back gets nothing of this.
     final acting = _ref
         .read(core.settingsPagesProvider)
-        .act(act.pageId, id, sent, sentOn)
+        .act(act.pageId, id, sent, sentOn, null, null, _taken[handled])
         .then((_) => _sayRefused(act.pageId, l10n));
     // Made on an earlier visit: not drawn on this one. Where the core does
     // not keep it either, nothing would take it off the page again.

@@ -433,6 +433,16 @@ impl ChatsPane {
         if let Some(editor) = &mut self.editor {
             let of = PromptOf::Model(editor.model_id.clone());
             let prompts = self.stores.prompts.read(cx);
+            let read = editor.prompt.as_ref().map(|p| p.prompt.as_str());
+            // Opened before it was known whose the words are that wait, and nothing typed.
+            if !prompts.on_page.contains(&of)
+                && prompts.unsaved(&of, cx).is_some()
+                && read == Some(self.prompt_input.read(cx).value().as_ref())
+            {
+                let (id, name) = (editor.model_id.clone(), editor.model_name.clone());
+                self.edit_prompt(id, name, window, cx);
+                return;
+            }
             if prompts.on_page.contains(&of)
                 && prompts.unsaved(&of, cx).is_some_and(|u| u.refused)
                 && !editor.error
@@ -1319,6 +1329,13 @@ mod tests {
             stores.toasts.read_with(vcx, |t, _| t.toasts.len())
         };
         let of = |id: &str, text: &str, error| Some((id.to_string(), text.to_string(), error));
+        let sign_in = |vcx: &mut gpui_kit::VisualTestContext| {
+            use crate::stores::accounts::tests::{account, list};
+            let list = list(vec![account("a", "Avery", true, true)]);
+            (stores.accounts).update(vcx, |a, cx| a.adopt(list, cx));
+            vcx.run_until_parked();
+        };
+        sign_in(vcx);
         open("alpha", vcx);
         assert_eq!(shown(vcx), of("alpha", "Old", false));
         let held = daemon.hold::<methods::SettingsSetModelPrompt>();
@@ -1356,6 +1373,16 @@ mod tests {
             "“alpha System Prompt” wasn't saved. Your words are still there."
         );
         open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
+
+        // Opened while it isn't known whose they are, the editor has them once it is.
+        stores.accounts.update(vcx, |a, cx| {
+            a.on_daemon(None);
+            a.reset(cx);
+        });
+        open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Old", false));
+        sign_in(vcx);
         assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
     }
 

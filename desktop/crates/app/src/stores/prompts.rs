@@ -54,6 +54,9 @@ pub struct PromptsStore {
     unsaved: HashMap<PromptOf, Unsaved>,
     /// Those a page would say the refusal of itself.
     pub on_page: HashSet<PromptOf>,
+    /// Whether Settings is on another page than that of one's own prompt, and than the
+    /// models'. They are kept, with nobody to see what they say.
+    pub away: [bool; 2],
     last: u64,
     whose: Whose,
 }
@@ -73,6 +76,7 @@ impl PromptsStore {
             rpc,
             unsaved: HashMap::new(),
             on_page: HashSet::new(),
+            away: [false; 2],
             last: 0,
             whose,
         }
@@ -81,6 +85,13 @@ impl PromptsStore {
     /// The words asked for last, until the server has them.
     pub fn unsaved(&self, of: &PromptOf, cx: &App) -> Option<&Unsaved> {
         self.unsaved.get(of).filter(|u| u.typed_in.lasts(cx))
+    }
+
+    /// Whether a page that can be seen says what becomes of it.
+    fn says(&self, of: &PromptOf) -> bool {
+        let [own, models] = self.away;
+        let away = if *of == PromptOf::Own { own } else { models };
+        self.on_page.contains(of) && !away
     }
 
     /// A model whose words were refused, for its page to show again.
@@ -198,7 +209,7 @@ impl PromptsStore {
 pub fn wire(stores: &Stores, cx: &mut App) {
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.prompts, move |s, answered: &PromptAnswered, cx| {
-        if answered.kept || !answered.theirs || s.read(cx).on_page.contains(&answered.of) {
+        if answered.kept || !answered.theirs || s.read(cx).says(&answered.of) {
             return;
         }
         let text = cx.l10n().words_not_saved(&answered.title);
@@ -367,5 +378,68 @@ mod tests {
         let own = |theirs| ("own".to_string(), theirs);
         let all = [own(false), ("model".to_string(), true), own(true)];
         assert_eq!(*told.borrow(), all);
+    }
+
+    /// What was typed while no list said who is signed in waits for the same person alone.
+    #[gpui_kit::test]
+    fn words_of_an_unknown_sign_in_wait_for_the_same_person(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+
+        for (next, kept) in [
+            (&["one"][..], true),
+            (&["two"][..], false),
+            (&["two", "averys"][..], true),
+            (&["two", "blakes"][..], false),
+            (&["two", "three", "averys"][..], false),
+        ] {
+            let daemon = FakeDaemon::new();
+            let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+            let word = std::cell::RefCell::new("");
+            // A list with the sign-in, or the stored drafts of whoever that is.
+            let step = |now: &'static str, cx: &mut TestAppContext| {
+                let drafts = ["averys", "blakes"].contains(&now);
+                if !drafts {
+                    word.replace(now);
+                }
+                let word = *word.borrow();
+                let list = conduit_protocol::AccountList {
+                    in_charge: word.into(),
+                    ..list(vec![account("a", "Avery", true, true)])
+                };
+                if drafts {
+                    daemon.returns::<methods::AccountsList>(list);
+                    let rpc = daemon.rpc();
+                    cx.spawn(async move |mut cx| {
+                        DraftsRead::say("a", word, now, &rpc, &mut cx).await
+                    })
+                    .detach();
+                } else {
+                    cx.update(|cx| DraftsRead::signed_in("a", word, cx));
+                    accounts.update(cx, |a, cx| a.adopt(list, cx));
+                }
+                cx.run_until_parked();
+            };
+            cx.update(|cx| cx.set_global(DraftsRead::default()));
+            step("one", cx);
+            let store = cx.new(|cx| PromptsStore::new(daemon.rpc(), accounts.clone(), cx));
+            step("averys", cx);
+            accounts.update(cx, |a, cx| {
+                a.on_daemon(None);
+                a.reset(cx);
+            });
+            daemon.once::<methods::SettingsSetAccount>(Err(refusal()));
+            store.update(cx, |s, cx| {
+                s.save(PromptOf::Own, "own".into(), "Be curt.".into(), cx)
+            });
+            cx.run_until_parked();
+            let there = |cx: &mut TestAppContext| {
+                store.read_with(cx, |s, cx| s.unsaved(&PromptOf::Own, cx).is_some())
+            };
+            assert!(there(cx), "nobody else is known yet");
+            for now in next {
+                step(now, cx);
+            }
+            assert_eq!(there(cx), kept, "{next:?}");
+        }
     }
 }

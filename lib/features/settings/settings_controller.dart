@@ -50,6 +50,7 @@ import '../push/widgets/push_target_actions.dart'
 import 'account_choices.dart';
 import 'memory_pages.dart';
 import 'settings_page_module.dart';
+import 'pages/core_settings_pages.dart' show CoreSettingsPages;
 import 'pages/hermes_settings_pages.dart' show HermesSettingsPages;
 import 'pages/push_page_ids.dart' show pushTargetSignInActionId;
 import 'pages/server_address_settings_pages.dart'
@@ -236,6 +237,11 @@ class SettingsController {
         final memoryVisit = _memoryPages.visit;
         final sequence = ++_controlsQueued;
         _accountChoices.asked(sequence, event.id, event.value);
+        final corePages = ref
+            .read(settingsPageModulesProvider)
+            .whereType<CoreSettingsPages>()
+            .firstOrNull;
+        corePages?.changeQueued(sequence, event.id, event.value);
         // Marked as it is pressed, not once its turn comes.
         final hermesPressed = ref.read(
           hermesConnectionPressedProvider.notifier,
@@ -268,6 +274,7 @@ class SettingsController {
             );
           } finally {
             if (hermesPress != null) hermesPressed.over(hermesPress);
+            corePages?.changeOver(sequence);
             _controlHandled = null;
             _controlsSettled++;
           }

@@ -31,7 +31,7 @@ import 'package:conduit_core/services/settings_service.dart'
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Locale;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -158,6 +158,27 @@ final class _Surface extends flutter.SettingsSurface {
     bool foreignWords = false,
     bool Function()? whileMeant,
   }) async => said.add(message);
+}
+
+/// Attaches the Settings controller, as the app does.
+final class _Attached extends ConsumerStatefulWidget {
+  const _Attached(this.controller);
+
+  final SettingsController controller;
+
+  @override
+  ConsumerState<_Attached> createState() => _AttachedState();
+}
+
+final class _AttachedState extends ConsumerState<_Attached> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.attach(ref);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// The Settings controller's queue as a test sets it: how many changes have
@@ -754,6 +775,59 @@ void main() {
         });
       },
     );
+  }
+
+  for (final kept in [true, false]) {
+    testWidgets("a model's prompt sent while one before it waits is the last word from the "
+        'press on${kept ? '' : ', refused too'}', (tester) async {
+      final rig = _rig();
+      when(() => rig.api.getModelRecord('m1')).thenAnswer(
+        (_) async => {
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      );
+      final answers = <String, Completer<Map<String, dynamic>?>>{};
+      when(() => rig.api.updateModelSystemPrompt('m1', any())).thenAnswer(
+        (call) => (answers[call.positionalArguments[1] as String] = Completer())
+            .future,
+      );
+      final controller = rig.container.read(settingsControllerProvider);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: _Attached(controller),
+        ),
+      );
+      final page = settingsModelPromptPageId('m1');
+      Object? shown() =>
+          _rows(rig.patches.lastWhere((patch) => patch.detailId == page))
+              .last
+              .value;
+      void send(String text) => controller.handle(
+        NativeSheetControlChanged(id: 'model-system-prompt:m1', value: text),
+      );
+      unawaited(rig.pages.hydrate(page, _l10n));
+      await tester.pumpAndSettle();
+      send('First.');
+      await tester.pumpAndSettle();
+      send('Second.');
+      await tester.pumpAndSettle();
+      check(shown()).equals('Second.');
+      rig.pages.pageLeft(page);
+      answers['First.']!.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+      check(rig.said).isEmpty();
+      kept
+          ? answers['Second.']!.complete({'id': 'm1'})
+          : answers['Second.']!.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+      check(rig.said).length.equals(kept ? 0 : 1);
+      if (kept) return;
+      unawaited(rig.pages.hydrate(page, _l10n));
+      await tester.pumpAndSettle();
+      check(shown()).equals('Second.');
+    });
   }
 
   test(
