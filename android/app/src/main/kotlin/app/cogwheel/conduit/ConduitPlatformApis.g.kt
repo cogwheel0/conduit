@@ -473,8 +473,6 @@ enum class PlatformNativeChatTemporaryAction(val raw: Int) {
 }
 
 /**
- * What the native chat page shows of the app's open chat: what Flutter's
- * top bar works out, and how the page looks.
  * What Flutter's composer knows of the draft it names
  * ([PlatformNativeChatPageState.draftChatId]).
  */
@@ -4561,7 +4559,11 @@ data class PlatformNativeChatTrayItem (
   }
 }
 
-/** Generated class from Pigeon that represents data sent in messages. */
+/**
+ * What the native chat page shows of the app's open chat, and how it looks.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
 data class PlatformNativeChatPageState (
   /**
    * The app's open chat, as the protocol's `chats.list` names it; null on
@@ -8237,6 +8239,23 @@ class NativeSheetFlutterApi(private val binaryMessenger: BinaryMessenger, privat
     val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onControlChanged$separatedMessageChannelSuffix"
     val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
     channel.send(listOf(eventArg)) {
+      if (it is List<*>) {
+        if (it.size > 1) {
+          callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))
+        } else {
+          callback(Result.success(Unit))
+        }
+      } else {
+        callback(Result.failure(ConduitPlatformApisPigeonUtils.createConnectionError(channelName)))
+      }
+    }
+  }
+  fun onQuestionShown(idArg: String, callback: (Result<Unit>) -> Unit)
+{
+    val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
+    val channelName = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onQuestionShown$separatedMessageChannelSuffix"
+    val channel = BasicMessageChannel<Any?>(binaryMessenger, channelName, codec)
+    channel.send(listOf(idArg)) {
       if (it is List<*>) {
         if (it.size > 1) {
           callback(Result.failure(FlutterError(it[0] as String, it[1] as? String, it[2])))

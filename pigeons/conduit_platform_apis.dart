@@ -1576,8 +1576,6 @@ enum PlatformNativeChatTemporaryAction {
   save,
 }
 
-/// What the native chat page shows of the app's open chat: what Flutter's
-/// top bar works out, and how the page looks.
 /// What Flutter's composer knows of the draft it names
 /// ([PlatformNativeChatPageState.draftChatId]).
 enum PlatformNativeChatDraftRead {
@@ -1669,6 +1667,7 @@ class PlatformNativeChatTrayItem {
   String? thumbnailPath;
 }
 
+/// What the native chat page shows of the app's open chat, and how it looks.
 class PlatformNativeChatPageState {
   PlatformNativeChatPageState({
     this.chatId,
@@ -2133,6 +2132,7 @@ abstract class NativeSheetFlutterApi {
   void onDismissed();
   void onLogoutRequested();
   void onControlChanged(PlatformNativeSheetControlChangedEvent event);
+  void onQuestionShown(String id);
   void onDetailAppeared(PlatformNativeSheetDetailAppearedEvent event);
 
   /// Page [event]'s detail is gone: popped, or its sheet closed.

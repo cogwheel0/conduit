@@ -624,6 +624,14 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
         );
   }
 
+  /// Row [id] asks before it acts.
+  void _asks(String id) => ref
+      .read(settingsControllerProvider)
+      .handle(
+        NativeSheetQuestionShown(id),
+        source: SettingsEventSource.flutter,
+      );
+
   void _changed(NativeSheetItemConfig item, Object? value) {
     // Text typed on the page goes first: the change can describe the page
     // again, which would drop it.
@@ -719,6 +727,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     }
 
     if (item.id == 'sign-out') {
+      _asks(item.id);
       final keepServerDetails = await showSignOutOptionsDialog(
         context,
         asksOfReply: false,
@@ -728,8 +737,12 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       return;
     }
 
+    final actionId = item.actionId?.isNotEmpty == true
+        ? item.actionId!
+        : item.id;
     final question = item.confirmMessage;
     if (question != null && question.isNotEmpty) {
+      _asks(actionId);
       final confirmed = await ThemedDialogs.confirm(
         context,
         title: item.title,
@@ -740,9 +753,6 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
       if (!confirmed || !mounted) return;
     }
 
-    final actionId = item.actionId?.isNotEmpty == true
-        ? item.actionId!
-        : item.id;
     final actionValue = item.actionValue ?? item.value ?? true;
     if (item.dismissOnSelect) {
       _send(actionId, actionValue);
@@ -757,6 +767,7 @@ class _SettingsPageViewState extends ConsumerState<SettingsPageView>
     if (item.destructive &&
         (item.id == 'memory-clear-all' ||
             item.id.startsWith('memory-delete:'))) {
+      _asks(item.id);
       final confirmed = await ThemedDialogs.confirm(
         context,
         title: item.title,
