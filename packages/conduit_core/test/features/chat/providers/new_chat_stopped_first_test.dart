@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart' show ChatCompletionStopped;
 import 'package:conduit_core/testing.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -18,6 +20,9 @@ import '../../../support/chat_app.dart';
 class _Web implements HttpClientAdapter {
   /// Runs as the account's settings are read, before a message goes out.
   void Function()? onSettings;
+
+  /// Runs as a file that goes with a message is looked up, before its answer.
+  Future<void> Function()? onFile;
   final questions = <Object?>[];
 
   @override
@@ -27,6 +32,7 @@ class _Web implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     if (options.path == '/api/v1/users/user/settings') onSettings?.call();
+    if (options.path == '/api/v1/files/map') await onFile?.call();
     if (options.path == '/api/chat/completions') {
       questions.add(((options.data as Map)['user_message'] as Map)['content']);
     }
@@ -105,6 +111,64 @@ void main() {
     final chat = app.container.read(activeConversationProvider);
     check(chat?.messages.length).equals(4);
   });
+
+  for (final (then, openNext) in <(String, Future<void> Function())>[
+    (
+      'the next one made the chat',
+      () => durableSend(app.container, 'second', null),
+    ),
+    (
+      'another chat was opened',
+      () async => app.container
+          .read(activeConversationProvider.notifier)
+          .set(
+            Conversation(
+              id: 'local:6f1c4b1e-1d7a-4c49-9a8d-6a1f3e2b9c10',
+              title: 'Herons',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+            ),
+          ),
+    ),
+  ]) {
+    test('a message that was stopped is no failed one where $then while it still '
+        'waited', () async {
+      final asked = Completer<void>();
+      final told = Completer<void>();
+      web.onFile = () {
+        asked.complete();
+        return told.future;
+      };
+      late ChatSendPlaceholderHandle first;
+      final sending = durableSend(
+        app.container,
+        'hello',
+        ['map'],
+        onAssistantPlaceholderCreated: (handle) => first = handle,
+      );
+      var over = false;
+      sending.whenComplete(() => over = true).ignore();
+      await asked.future;
+      app.container.read(stopGenerationProvider)();
+      await openNext();
+      await pumpEventQueue();
+      final chat = app.container.read(activeConversationProvider);
+      check(chat).isNotNull();
+      final before = [for (final message in shown()) message.content];
+
+      check(over).isFalse();
+      told.complete();
+      await sending;
+      await pumpEventQueue();
+      check(first.failure).isA<ChatCompletionStopped>();
+      // The message box gives its words back otherwise.
+      check((first.isInChat, first.backInBox)).equals((true, false));
+      check([for (final message in shown()) message.content]).deepEquals(before);
+      check(shown().where((message) => message.error != null)).isEmpty();
+      check(web.questions).not((it) => it.contains('hello'));
+      check(app.container.read(activeConversationProvider)?.id).equals(chat!.id);
+    });
+  }
 
   test('a message that can\'t go on ends its answer and says so, also in the chat that '
       'another made of the same new one', () async {
