@@ -68,20 +68,3 @@ fn buttons_that_come_below_the_view_move_nothing(cx: &mut TestAppContext) {
     let now = transcript.read_with(cx, |t, _| t.scroll_offset());
     assert!((now - at).abs() < 0.5, "from {at} to {now}");
 }
-
-/// A button for each of several answers would send one alone: there are none.
-#[gpui_kit::test]
-fn a_question_that_takes_several_answers_has_no_buttons(cx: &mut TestAppContext) {
-    for several in [false, true] {
-        let mut asks = asking(1);
-        let said = asks.answer.as_mut().and_then(|a| a.question.as_mut());
-        said.unwrap().several = several;
-        let question = message("u1", "user", "Which tides?");
-        let (store, _transcript, cx, _daemon) = open_with(vec![question, asks], cx);
-        let offers = store.read_with(cx, |s, _| {
-            let row = s.row_for_key("a1").expect("the answer");
-            s.item(row).is_some_and(|item| item.question.is_some())
-        });
-        assert_eq!(offers, !several);
-    }
-}

@@ -108,3 +108,115 @@ fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0]["text"], "Low");
 }
+
+/// Several answers are ticked and go together: in the order they were asked in, a line
+/// each, once. Send rests until one is, and the message box keeps its words.
+#[gpui_kit::test]
+fn several_answers_go_together(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        let mut chat = asks();
+        chat["chat"]["messages"][1]["answer"]["question"] =
+            json!({"options": ["High", "Low, late", "Neap"], "several": true});
+        Ok(chat)
+    });
+    view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
+    draw(vcx);
+    vcx.update(|window, _| window.activate_window());
+    view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
+    draw(vcx);
+    vcx.simulate_input("And?");
+    let press = |what: &'static str, vcx: &mut VisualTestContext| {
+        let at = vcx.debug_bounds(what).expect(what).center();
+        vcx.simulate_click(at, gpui_kit::Modifiers::none());
+        draw(vcx);
+    };
+    let sent = || daemon.calls::<methods::TurnsSend>();
+    press("answer-a1-send-button", vcx);
+    // Ticked and taken back, it is none.
+    press("choose-a1-0", vcx);
+    press("choose-a1-0", vcx);
+    press("answer-a1-send-button", vcx);
+    assert!(sent().is_empty());
+    press("choose-a1-2", vcx);
+    press("choose-a1-1", vcx);
+    let held = daemon.hold::<methods::TurnsSend>();
+    press("answer-a1-send-button", vcx);
+    assert!(vcx.debug_bounds("choose-a1-0").is_none(), "answered");
+    held.release();
+    draw(vcx);
+    assert_eq!(sent().len(), 1);
+    assert_eq!(sent()[0]["text"], "Low, late\nNeap");
+    let words = view.read_with(vcx, |v, cx| v.composer.read(cx).text(cx));
+    assert_eq!(words, "And?");
+}
+
+/// What was ticked belongs to its question. Regenerated, the answer keeps its id and asks
+/// something else: nothing of that is ticked, also where an answer is offered again.
+#[gpui_kit::test]
+fn another_question_has_nothing_ticked(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    let asks = |title: &str, options: [&str; 2]| {
+        let mut chat = asks();
+        let answer = &mut chat["chat"]["messages"][1];
+        answer["content"] = json!(title);
+        answer["blocks"][0]["markdown"] = json!(title);
+        answer["answer"]["question"] = json!({"options": options, "several": true});
+        chat
+    };
+    let first = asks("Which tides?", ["High", "Low"]);
+    daemon.on::<methods::ChatsGet>({
+        let first = first.clone();
+        move |_| Ok(first.clone())
+    });
+    view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
+    draw(vcx);
+    let press = |what: &'static str, vcx: &mut VisualTestContext| {
+        let at = vcx.debug_bounds(what).expect(what).center();
+        vcx.simulate_click(at, gpui_kit::Modifiers::none());
+        draw(vcx);
+    };
+    let read = |chat: serde_json::Value, vcx: &mut VisualTestContext| {
+        daemon.on::<methods::ChatsGet>(move |_| Ok(chat.clone()));
+        let store = view.read_with(vcx, |v, _| v.chat.as_ref().unwrap().store.clone());
+        store.update(vcx, |s, cx| s.fetch(cx));
+        draw(vcx);
+    };
+    let sent = || daemon.calls::<methods::TurnsSend>();
+    press("choose-a1-0", vcx);
+    for (title, options) in [
+        ("And then?", ["Low", "Ebb"]),
+        ("And then?", ["High", "Ebb"]),
+        ("Which of them again?", ["High", "Low"]),
+    ] {
+        read(asks(title, options), vcx);
+        press("answer-a1-send-button", vcx);
+        assert!(sent().is_empty(), "{title} {options:?}");
+    }
+    // The same question, read again, has its ticks still.
+    read(first, vcx);
+    press("answer-a1-send-button", vcx);
+    assert_eq!(sent().len(), 1);
+    assert_eq!(sent()[0]["text"], "High");
+}
+
+/// The longest answer that is offered is whole in a narrow window: on more lines, none of
+/// them past its edge.
+#[gpui_kit::test]
+fn a_long_answer_wraps_in_its_row(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ChatsGet>(|_| {
+        let mut chat = asks();
+        let long = "as late as the boat can wait ".repeat(3);
+        chat["chat"]["messages"][1]["answer"]["question"] =
+            json!({"options": ["Low", long.trim()], "several": true});
+        Ok(chat)
+    });
+    vcx.simulate_resize(gpui_kit::size(px(320.), px(480.)));
+    view.update_in(vcx, |v, window, cx| v.open_chat("a".into(), window, cx));
+    draw(vcx);
+    let row = |what: &'static str, vcx: &mut VisualTestContext| vcx.debug_bounds(what).expect(what);
+    let (short, long) = (row("choose-a1-0", vcx), row("choose-a1-1", vcx));
+    assert!(long.right() <= px(320.), "{long:?}");
+    assert!(long.size.height > short.size.height, "{long:?}");
+}
