@@ -1051,8 +1051,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     final steps = displayed.steps;
     final children = steps != null &&
             steps.isNotEmpty &&
-            responseBuilder == null &&
-            !mayHavePluginDrawing(displayed.words)
+            responseBuilder == null
         ? [_buildSteps(displayed, steps, activeSources, output)]
         : answerPieces(
       _compactions.piecesOf(

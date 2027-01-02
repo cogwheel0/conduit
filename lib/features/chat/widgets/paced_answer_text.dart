@@ -21,6 +21,7 @@ class PacedAnswerText extends ConsumerStatefulWidget {
     required this.answerId,
     required this.scopeId,
     required this.text,
+    this.steps = const [],
     required this.isStreaming,
     required this.awaitsFollowUps,
     required this.keeper,
@@ -33,6 +34,9 @@ class PacedAnswerText extends ConsumerStatefulWidget {
   /// Another one is another text, which is there at once.
   final String scopeId;
   final String text;
+
+  /// Where the steps after the first begin in [text], each drawn by itself.
+  final List<int> steps;
   final bool isStreaming;
 
   /// Whether follow-ups may still come after the answer's end.
@@ -60,7 +64,10 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
 
   /// Where the text begins that [_pace] is for.
   int _from = 0;
-  final _wordsBegin = WordsBegin();
+  var _wordsBegin = WordsBegin();
+
+  /// Where the last step begins, in which [_wordsBegin] reads.
+  int _step = 0;
 
   /// How much of the whole text was drawn last.
   int _drawn = 0;
@@ -112,13 +119,28 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
     _follow();
   }
 
+  /// Where the paced words begin: behind the last section of the last step, or
+  /// where they began, for a step ends the sections in it. Null within one.
+  int? _beginOfWords() {
+    final step = widget.steps.lastOrNull ?? 0;
+    if (step != _step) {
+      _step = step;
+      _wordsBegin = WordsBegin();
+    }
+    final begin = _wordsBegin.of(widget.text.substring(step));
+    if (begin == null) return null;
+    if (begin > 0 || step == 0) return step + begin;
+    return _pace != null && _from <= step ? _from : step;
+  }
+
   void _follow() {
     if (!widget.isStreaming && _pace == null) return;
-    final from = _isPaced && !_stopped ? _wordsBegin.of(widget.text) : null;
+    final from = _isPaced && !_stopped ? _beginOfWords() : null;
     if (from == null) return _letGo();
     final words = widget.text.substring(from);
     var pace = _pace;
-    if (pace == null || from != _from) {
+    final isNew = pace == null || from != _from;
+    if (isNew) {
       if (!widget.isStreaming) return _letGo();
       _from = from;
       pace = _pace = _drawn > from
@@ -129,7 +151,12 @@ class _PacedAnswerTextState extends ConsumerState<PacedAnswerText>
               now: _now,
               asWritten: true,
             );
-    } else if (!pace.isContinuedBy(words)) {
+    }
+    pace.starts = [
+      for (final step in widget.steps)
+        if (step > from) step - from,
+    ];
+    if (!isNew && !pace.isContinuedBy(words)) {
       pace.reset(words, pace.target(words, done: !widget.isStreaming));
     }
     final target = pace.target(words, done: !widget.isStreaming);

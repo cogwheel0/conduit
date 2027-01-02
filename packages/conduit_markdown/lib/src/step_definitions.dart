@@ -151,15 +151,28 @@ final _labels = RegExp(r'\\.|\[((?:[^\[\]\\]|\\.){1,999})\]', dotAll: true);
 
 /// The definitions that Markdown reads in [text], in its order, without the
 /// marks of a list or a quote they stand in. Still [growing], one that its end
-/// may be part of is left out.
+/// may be part of is left out: an address up to its line's end, and a footnote
+/// until something else follows it, as it can have many lines.
 List<StepDefinition> definitionsIn(String text, {bool growing = false}) {
   if (!text.contains(']:')) return const [];
+  if (!growing) return _read(text);
+  final lines = text.substring(0, text.lastIndexOf('\n') + 1);
+  return [
+    ..._read(lines).where((it) => !it.footnote),
+    if (text.contains('[^'))
+      ..._read(text, growing: true).where((it) => it.footnote),
+  ];
+}
+
+List<StepDefinition> _read(String text, {bool growing = false}) {
   final found = <StepDefinition>[];
   final document = md.Document(
     withDefaultBlockSyntaxes: false,
     extensionSet: md.ExtensionSet([
       for (final syntax in conduitGitHubWebExtensionSet.blockSyntaxes)
-        syntax is md.FootnoteDefSyntax ? _Footnotes(found) : syntax,
+        syntax is md.FootnoteDefSyntax
+            ? _Footnotes(found, growing: growing)
+            : syntax,
       const md.EmptyBlockSyntax(),
       const md.HtmlBlockSyntax(),
       const md.SetextHeaderSyntax(),
@@ -173,11 +186,9 @@ List<StepDefinition> definitionsIn(String text, {bool growing = false}) {
       const md.ParagraphSyntax(),
     ], const []),
   );
-  final whole = growing ? text.substring(0, text.lastIndexOf('\n') + 1) : text;
   try {
     md.BlockParser([
-      for (final line in whole.split('\n'))
-        md.Line(line.replaceFirst('\r', '')),
+      for (final line in text.split('\n')) md.Line(line.replaceFirst('\r', '')),
     ], document).parseLines();
   } catch (_) {
     // It fails on some broken texts: what it found by then counts.
@@ -209,16 +220,19 @@ class _Links extends md.LinkReferenceDefinitionSyntax {
 }
 
 class _Footnotes extends md.FootnoteDefSyntax {
-  const _Footnotes(this.found);
+  const _Footnotes(this.found, {required this.growing});
 
   final List<StepDefinition> found;
+  final bool growing;
 
   @override
   md.Node? parse(md.BlockParser parser) {
     final from = blockPosition(parser);
     final name = pattern.firstMatch(parser.current.content)![2]!.toLowerCase();
     final node = super.parse(parser);
-    found.add((name: name, footnote: true, source: _sourceOf(parser, from)));
+    if (!growing || !parser.isDone) {
+      found.add((name: name, footnote: true, source: _sourceOf(parser, from)));
+    }
     return node;
   }
 }

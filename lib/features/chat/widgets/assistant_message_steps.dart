@@ -32,6 +32,7 @@ extension _AssistantMessageSteps on _AssistantMessageWidgetState {
   PacedAnswerText _paced(
     String text, {
     required String scopeId,
+    List<int> steps = const [],
     required Widget Function(
       String text, {
       required bool isStreaming,
@@ -42,6 +43,7 @@ extension _AssistantMessageSteps on _AssistantMessageWidgetState {
     answerId: _messageId,
     scopeId: scopeId,
     text: text,
+    steps: steps,
     isStreaming: _uiTreatsAsStreaming,
     awaitsFollowUps:
         widget.showFollowUps &&
@@ -67,6 +69,7 @@ extension _AssistantMessageSteps on _AssistantMessageWidgetState {
       child: _paced(
         text.words,
         scopeId: scopeId,
+        steps: text.stepStarts,
         builder: (words, {required isStreaming, required fades}) => AnswerSteps(
           key: ValueKey(scopeId),
           steps: steps,
@@ -85,7 +88,7 @@ extension _AssistantMessageSteps on _AssistantMessageWidgetState {
           builder:
               (
                 source, {
-                required step,
+                required scope,
                 required isStreaming,
                 required isFirst,
                 required isLast,
@@ -102,7 +105,7 @@ extension _AssistantMessageSteps on _AssistantMessageWidgetState {
                 isNew: isNew,
                 fadingOrder: order,
                 askConduitComposerTargetId: chatComposerTextInsertionTargetId,
-                stateScopeId: '$scopeId${step > 0 ? '|$step' : ''}',
+                stateScopeId: '$scopeId$scope',
                 answerId: answerId,
                 onTapLink: _markdownLinkTapCallback,
                 keeper: answerKeeper,

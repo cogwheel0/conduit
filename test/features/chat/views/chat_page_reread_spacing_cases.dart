@@ -89,6 +89,16 @@ void _readAgainMovesNothing() {
         'mark3x See [the table][t].',
       ),
       (
+        'lists, with a drawing\'s marker named',
+        'mark1ax Of `@@@VIZ-START`:\n\n- mark2x bell',
+        '- mark3x lamp\n- pier',
+      ),
+      (
+        'a drawing in a step',
+        'mark2x Look:\n\n@@@VIZ-START\n<svg></svg>\n@@@VIZ-END\n\n- mark2ax bell',
+        '- mark3x lamp',
+      ),
+      (
         'a footnote of a later step',
         'mark2x Low at five.[^n]',
         'mark3x High.\n\n[^n]: markNotex Checked.',
@@ -109,7 +119,8 @@ void _readAgainMovesNothing() {
         for (var level = 1; level <= 6; level++)
           (
             thought: null,
-            words: '${'#' * level} mark${level}hx Pier\n\nmark${level}x It is lit.',
+            words:
+                '${'#' * level} mark${level}hx Pier\n\nmark${level}x It is lit.',
             tool: 'read_file',
           ),
         (thought: null, words: end, tool: null),
@@ -120,7 +131,11 @@ void _readAgainMovesNothing() {
       [
         (thought: 'Where?', words: '# mark1hx Pier', tool: 'read_file'),
         (thought: 'Here.', words: '### mark2hx Lamps\n\n---', tool: 'terminal'),
-        (thought: null, words: '## mark3hx Bell\n\nmark4x Rings.', tool: 'terminal'),
+        (
+          thought: null,
+          words: '## mark3hx Bell\n\nmark4x Rings.',
+          tool: 'terminal',
+        ),
         (thought: null, words: '---\n\n$end', tool: null),
       ],
     ),

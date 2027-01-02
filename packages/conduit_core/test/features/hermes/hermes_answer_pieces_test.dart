@@ -178,6 +178,32 @@ void main() {
       ]);
     });
 
+    test('of a footnote with several lines comes once, when it is over', () {
+      const text =
+          'Low.[^n]\n\n[^n]: First line\n    of it.\n\n    And more.\n\n'
+          'Then\n\ndone.';
+      final pieces = HermesAnswerPieces();
+      final seen = <String>[];
+      for (var end = 20; end <= text.length; end++) {
+        final first = pieces
+            .of(
+              [
+                _row(text.substring(0, end), steps: const [8], streaming: true),
+              ],
+              chatId: _session,
+              shown: true,
+            )
+            .single
+            .first
+            .source();
+        if (seen.lastOrNull != first) seen.add(first);
+      }
+      check(seen).deepEquals([
+        'Low.[^n]',
+        '[^n]: First line\n    of it.\n\n    And more.\n\nLow.[^n]',
+      ]);
+    });
+
     test('in code is none', () {
       const steps = ['See [t].', '```\n[t]: https://tides.example\n```'];
       check(_pieces([_fresh(steps)])).deepEquals(steps);

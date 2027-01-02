@@ -363,6 +363,78 @@ void _stepsOfAnAnswer() {
       await tides.close();
     }
   });
+
+  for (final (what, words) in const [
+    ('named', ['word1w The mark is ', '@@@VIZ-START', ' here.']),
+    (
+      'that is one',
+      [
+        '\n\n',
+        '@@@',
+        'VIZ-ST',
+        'ART\n',
+        '<svg>\n',
+        '</svg>\n@@@VIZ-END\n\nword1w',
+      ],
+    ),
+  ])
+    testWidgets('the marker of a drawing $what leaves the words that stand', (
+      tester,
+    ) async {
+      final tides = await _Tides.open(tester, const []);
+      String shown() => _places(tester).map((text) => text.$1).join('\n');
+      try {
+        tides.write('word0w Before. ');
+        await _settle(tester);
+        for (final part in words) {
+          tides.write(part);
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            check(shown()).contains('word0w Before.');
+            if (what != 'named') {
+              check(shown()).not((it) => it.contains('@@@'));
+            }
+          }
+        }
+        await _settle(tester);
+        check(shown()).contains('word1w');
+        if (what == 'named') check(shown()).contains('@@@VIZ-START here.');
+      } finally {
+        await tides.close();
+      }
+    });
+
+  testWidgets('code left open in a step cuts no address in the next one', (
+    tester,
+  ) async {
+    final tides = await _Tides.open(tester, const [
+      (thought: null, words: '```text\nword0w', tool: 'read_file'),
+      (
+        thought: null,
+        words: 'See [the table](https://tides.example/a/long/address/table).',
+        tool: null,
+      ),
+    ]);
+    try {
+      tides.say(0);
+      await _settle(tester);
+      tides.say(1);
+      for (var i = 0; i < 60; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        final drawn = tester
+            .widgetList<StreamingMarkdownWidget>(
+              find.byType(StreamingMarkdownWidget),
+            )
+            .last
+            .content;
+        check(drawn).not((it) => it.contains(RegExp(r'\]\([^)]*$')));
+      }
+      check(find.textContaining('the table', findRichText: true).evaluate())
+          .isNotEmpty();
+    } finally {
+      await tides.close();
+    }
+  });
 }
 
 /// The words that are not drawn at their full strength yet.
