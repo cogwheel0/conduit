@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
@@ -68,6 +70,15 @@ class _Listed extends Models {
 
   @override
   Future<List<Model>> build() async => _models ?? (throw StateError('offline'));
+}
+
+class _Awaited extends Models {
+  _Awaited(this._models);
+
+  final Future<List<Model>> _models;
+
+  @override
+  Future<List<Model>> build() => _models;
 }
 
 class _AccountSettings extends PersonalizationSettings {
@@ -274,6 +285,32 @@ void main() {
       check(result.outcome).equals(NoteAiOutcome.failed);
       check(api.requests).isEmpty();
     });
+  });
+
+  test('nothing is asked once the server\'s client was replaced meanwhile', () async {
+    final before = _AiApi(enhanced: 'Better');
+    final after = _AiApi(enhanced: 'Better');
+    ApiService client = before;
+    final list = Completer<List<Model>>();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((_) => client),
+        selectedModelProvider.overrideWith(() => _FixedModel(null)),
+        modelsProvider.overrideWith(() => _Awaited(list.future)),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        personalizationSettingsProvider.overrideWith(
+          () => _AccountSettings(null),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final asked = enhanceNote(container, 'High at six');
+    client = after;
+    container.invalidate(apiServiceProvider);
+    list.complete([model]);
+    check((await asked).outcome).equals(NoteAiOutcome.unavailable);
+    check([...before.requests, ...after.requests]).isEmpty();
   });
 
   group('enhanceNote', () {
