@@ -72,6 +72,8 @@ clear
 # Prompt Overrides (features/settings_pages/chat_model_settings_pages.dart).
 autoSelectDescription
 failedToLoadModels
+ollamaThinkingAutomatic
+directConnectionUnavailableLabel
 defaultImageGenerationModelDescription
 workspaceEditorDiscardTitle
 workspaceEditorDiscardMessage

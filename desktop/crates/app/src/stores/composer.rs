@@ -6111,6 +6111,7 @@ mod tests {
             ],
             can_pin: true,
             default_id: None,
+            default_unread: false,
             agents: vec![],
             agent_names: Default::default(),
             chat_agent: None,

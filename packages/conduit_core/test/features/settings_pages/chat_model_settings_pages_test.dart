@@ -2,13 +2,18 @@ import 'dart:async';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/settings_pages/chat_model_settings_pages.dart';
 import 'package:conduit_core/features/settings_pages/settings_page_parts.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart';
+import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/tool.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -18,6 +23,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -152,6 +158,21 @@ final class _Storage implements OptimizedStorageService {
       throw UnimplementedError(invocation.memberName.toString());
 }
 
+final class _NoTools extends ToolsList {
+  @override
+  Future<List<Tool>> build() async => const [];
+}
+
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    mode: HermesBackendMode.desktopGateway,
+    baseUrl: 'https://hermes.example.test',
+    desktopProfile: 'default',
+  );
+}
+
 final _api = NotifierProvider<_ApiInUse, ApiService?>(_ApiInUse.new);
 
 final class _ApiInUse extends Notifier<ApiService?> {
@@ -186,6 +207,7 @@ void main() {
         _s,
         settings: const AppSettings(),
         load: SettingsLoad.loading,
+        openWebUiAccount: true,
       );
       check(_ids(loading)).deepEquals([
         ['default-model-loading'],
@@ -196,6 +218,7 @@ void main() {
         _s,
         settings: const AppSettings(),
         load: SettingsLoad.failed,
+        openWebUiAccount: true,
       );
       check(_only(failed))
         ..has((row) => row.id, 'id').equals('default-model-error')
@@ -210,6 +233,7 @@ void main() {
           _s,
           settings: AppSettings(defaultModel: chosen),
           load: SettingsLoad.ready,
+          openWebUiAccount: true,
           models: _models,
         ),
       );
@@ -228,12 +252,37 @@ void main() {
           ]);
       check(row('reader').value)
           .equals(const SettingsValue.text('model:reader'));
-      // A model no longer listed stays the saved choice, with no option.
+      // A model that isn't there now stays the saved choice, under no id.
       check(row('retired').value)
           .equals(const SettingsValue.text('model:retired'));
+      check(
+        row('retired').options
+            .singleWhere((o) => o.id == 'model:retired')
+            .label,
+      ).equals(_s.directConnectionUnavailableLabel);
+      check(row('reader').options).length.equals(3);
       // Not even a model named as the server's choice is taken for it.
       check(row('server-choice').value)
           .equals(const SettingsValue.text('model:server-choice'));
+    });
+
+    test('speaks of no server without an Open WebUI account', () {
+      for (final load in [SettingsLoad.loading, SettingsLoad.ready]) {
+        final page = buildDefaultModelPage(
+          _s,
+          settings: const AppSettings(),
+          load: load,
+          openWebUiAccount: false,
+          models: _models,
+        );
+        check(page.sections.single.footer).isNull();
+        check(_only(page).subtitle)
+            .not((it) => it.equals(_s.autoSelectDescription));
+        if (load == SettingsLoad.ready) {
+          check(_only(page).options.first.label)
+              .equals(_s.ollamaThinkingAutomatic);
+        }
+      }
     });
   });
 
@@ -419,6 +468,7 @@ void main() {
       List<Future<List<Model>>>? models,
       Models Function()? accountModels,
       ApiService? api,
+      List<Override> more = const [],
     }) {
       final answers = models ?? [Future.value(_models)];
       final container = ProviderContainer(
@@ -449,6 +499,7 @@ void main() {
           }),
           appLanguageTagProvider.overrideWithValue('en'),
           systemLanguageTagsProvider.overrideWithValue(const ['en-US']),
+          ...more,
         ],
       );
       addTearDown(container.dispose);
@@ -472,6 +523,60 @@ void main() {
       String rowId,
       SettingsValue? value,
     ) => container.read(settingsPagesProvider).act(pageId, rowId, value);
+
+    for (final account in [false, true]) {
+      test('a default whose connection is on is not said to be gone before its '
+          'list is read, ${account ? 'with' : 'without'} an account', () async {
+        final listed = Completer<List<Model>>();
+        final chosen = hermesDesktopModel(
+          modelId: 'harbour-large',
+          name: 'Harbour Large',
+          provider: 'harbour',
+        ).id;
+        final container = containerWith(
+          settings: AppSettings(defaultModel: chosen),
+          api: account ? server({}) : null,
+          more: [
+            isAuthenticatedProvider2.overrideWithValue(account),
+            isAuthLoadingProvider2.overrideWithValue(false),
+            toolsListProvider.overrideWith(_NoTools.new),
+            hermesConfigProvider.overrideWith(_Hermes.new),
+            hermesDesktopModelsProvider.overrideWith((ref) => listed.future),
+            foldersAvailableProvider.overrideWithValue(false),
+          ],
+        );
+        final page = follow(container, settingsDefaultModelPageId);
+        final chats = follow(container, settingsChatsPageId);
+        await pumpEventQueue();
+        String? row() =>
+            [for (final section in chats.last!.sections) ...section.rows]
+                .singleWhere((row) => row.id == settingsDefaultModelPageId)
+                .subtitle;
+        List<String> labels() => [
+          for (final option in _only(page.last!).options) option.label,
+        ];
+
+        check(row()).equals(settingsWordToCome);
+        check(_only(page.last!))
+          ..has(
+            (it) => it.value,
+            'value',
+          ).equals(SettingsValue.text('model:$chosen'))
+          ..has((it) => it.options.map((option) => option.id), 'options')
+              .contains('model:$chosen');
+        check(labels()).deepEquals([
+          automaticModelLabel(_s, openWebUiAccount: account),
+          settingsWordToCome,
+          'Writer',
+          'Reader',
+        ]);
+
+        listed.complete(const []);
+        await pumpEventQueue();
+        check(row()).equals(_s.directConnectionUnavailableLabel);
+        check(labels()).contains(_s.directConnectionUnavailableLabel);
+      });
+    }
 
     test('the pages that list models wait for them, and say when they '
         'cannot be read', () async {

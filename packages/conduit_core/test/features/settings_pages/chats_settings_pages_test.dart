@@ -299,7 +299,23 @@ void main() {
       ).equals('Sample Model');
       check(
         subtitle(const AppSettings(defaultModel: 'retired'), 'default-model'),
-      ).equals('retired');
+      ).equals(_s.directConnectionUnavailableLabel);
+
+      // Without an Open WebUI account there is no server to choose.
+      String? alone(AppSettings settings) => _row(
+        buildChatsPage(
+          _s,
+          platform: SettingsPlatform.ios,
+          settings: settings,
+          load: SettingsLoad.ready,
+          openWebUiAccount: false,
+          models: const [_plain],
+        ),
+        'default-model',
+      ).subtitle;
+      check(alone(const AppSettings())).equals(_s.ollamaThinkingAutomatic);
+      check(alone(const AppSettings(defaultModel: 'hermes:agent:default')))
+          .equals(_s.directConnectionUnavailableLabel);
 
       check(subtitle(const AppSettings(), 'default-image-generation-model'))
           .equals(_s.openRouterDefaultImageGenerationModel);

@@ -1215,6 +1215,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
+  "defaultUnread": false,
   "agents": [],
   "agentNames": {},
   "revision": 0
@@ -11431,6 +11432,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   ],
   "canPin": true,
   "defaultId": "fake-model",
+  "defaultUnread": true,
   "agents": [],
   "agentNames": {},
   "revision": 0
@@ -15060,6 +15062,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
+  "defaultUnread": false,
   "agents": [
     {
       "id": "agent:buildbox:codex:gpt-5.1",

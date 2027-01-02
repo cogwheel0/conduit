@@ -22,9 +22,9 @@ const settingsDefaultModelPageId = 'default-model';
 const settingsImageGenerationModelPageId = 'default-image-generation-model';
 const settingsPromptOverridesPageId = 'advanced-prompt-overrides';
 
-/// The option of Default Model that leaves the choice to the server. A
-/// model's option is its id behind [_modelOptionPrefix], so no model, by
-/// whatever id, is taken for it.
+/// The option of Default Model that leaves the choice to the server, or to the
+/// app where there is none. A model's option is its id behind
+/// [_modelOptionPrefix], so no model, by whatever id, is taken for it.
 const _serverChoiceId = 'server-choice';
 const _modelOptionPrefix = 'model:';
 const _modelPromptPagePrefix = 'model-prompt:';
@@ -76,19 +76,25 @@ SettingsDiscardPrompt _discardPrompt(CoreStrings strings) =>
     );
 
 /// Settings › Chats › Default Model: the model a new chat starts with, or
-/// the server's own choice. [load] is where the models stand.
+/// none of one's own. [load] is where the models stand. While the one chosen is
+/// [awaited], it is the choice, as [settingsWordToCome].
 SettingsPage buildDefaultModelPage(
   CoreStrings strings, {
   required AppSettings settings,
   required SettingsLoad load,
+  required bool openWebUiAccount,
+  bool awaited = false,
   List<Model> models = const <Model>[],
 }) {
   const id = settingsDefaultModelPageId;
+  final description = openWebUiAccount ? strings.autoSelectDescription : null;
+  final chosen = settings.defaultModel ?? '';
+  final isThere = chosen.isEmpty || models.any((model) => model.id == chosen);
   return switch (load) {
     SettingsLoad.loading => settingsListPage(
       id: id,
       title: strings.defaultModel,
-      footer: strings.autoSelectDescription,
+      footer: description,
       rows: [settingsLoadingRow(strings, id)],
     ),
     SettingsLoad.failed => settingsListPage(
@@ -99,20 +105,34 @@ SettingsPage buildDefaultModelPage(
     SettingsLoad.ready => settingsListPage(
       id: id,
       title: strings.defaultModel,
-      footer: strings.autoSelectDescription,
+      footer: description,
       rows: [
         SettingsRow(
           id: id,
           title: strings.defaultModel,
-          subtitle: strings.autoSelectDescription,
+          subtitle: description,
           symbol: SettingsSymbol.wandAndStars,
           kind: SettingsRowKind.dropdown,
-          value: SettingsValue.text(switch (settings.defaultModel) {
-            null || '' => _serverChoiceId,
-            final model => '$_modelOptionPrefix$model',
-          }),
+          value: SettingsValue.text(
+            chosen.isEmpty ? _serverChoiceId : '$_modelOptionPrefix$chosen',
+          ),
           options: [
-            SettingsOption(id: _serverChoiceId, label: strings.autoSelect),
+            SettingsOption(
+              id: _serverChoiceId,
+              label: automaticModelLabel(
+                strings,
+                openWebUiAccount: openWebUiAccount,
+              ),
+            ),
+            // Not there now, it stays the choice: the iPhone shows the first
+            // option as chosen where none is.
+            if (!isThere)
+              SettingsOption(
+                id: '$_modelOptionPrefix$chosen',
+                label: awaited
+                    ? settingsWordToCome
+                    : strings.directConnectionUnavailableLabel,
+              ),
             // A model's name is its server's or provider's, shown as written.
             for (final model in models)
               SettingsOption(
@@ -401,8 +421,13 @@ SettingsPage? chatModelSettingsPage(
       final models = ref.watch(modelsProvider);
       return buildDefaultModelPage(
         strings,
-        settings: ref.watch(appSettingsProvider),
+        settings: settingsWithListedDefault(
+          ref,
+          models.value ?? const <Model>[],
+        ),
         load: settingsLoadOf(models),
+        openWebUiAccount: ref.watch(openWebUiAccountAvailableProvider),
+        awaited: ref.watch(defaultModelAwaitedProvider),
         models: models.value ?? const <Model>[],
       );
     case settingsImageGenerationModelPageId:

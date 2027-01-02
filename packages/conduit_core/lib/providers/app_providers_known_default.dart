@@ -28,13 +28,18 @@ void _noteKeptDefault(ChatModelRead read, Model? kept) {
 /// an Open WebUI account is in use, whose server has a default of its own.
 typedef _SetDefault = ({PreferredBackend backend, bool unread});
 
-final _setDefaultProvider = Provider<_SetDefault?>((ref) {
+final _setDefaultProvider = Provider<_SetDefault?>(
+  (ref) => _openWebUiDefaults(ref) ? null : ref.watch(_chosenServiceProvider),
+);
+
+/// The same with any account: what Settings says of the Default Model.
+final _chosenServiceProvider = Provider<_SetDefault?>((ref) {
   final id = ref.watch(
     appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
   );
   final profileId = DirectModelId.decode(id)?.profileId;
   final isHermes = id.startsWith(kHermesModelIdPrefix);
-  if (!isHermes && profileId == null || _openWebUiDefaults(ref)) return null;
+  if (!isHermes && profileId == null) return null;
   if (isHermes) {
     final (:enabled, :usable, :lists) = ref.watch(
       hermesConfigProvider.select(
@@ -64,24 +69,34 @@ final _setDefaultProvider = Provider<_SetDefault?>((ref) {
   if (read?.models.any((model) => model.id == id) ?? false) {
     return (backend: PreferredBackend.direct, unread: false);
   }
-  final profiles = ref.watch(effectiveDirectConnectionProfilesProvider);
-  final isOn =
-      profiles.isLoading ||
-      (profiles.value?.any((p) => p.id == profileId && p.isUsable) ?? false);
-  // What is known while others are still asked can lack the whole connection: the
-  // list kept on the device, or the one from before it was turned on.
-  final asking = discovery.isLoading || (read?.isRefreshing ?? false);
-  final unread =
-      read == null ||
-      read.errorsByProfile.containsKey(profileId) ||
-      asking &&
-          !read.models.any(
-            (model) => DirectModelId.decode(model.id)?.profileId == profileId,
-          );
-  return isOn && unread
+  final isOn = _isOnDirect(ref, profileId!);
+  return isOn && _directUnread(discovery, profileId)
       ? (backend: PreferredBackend.direct, unread: true)
       : null;
 });
+
+/// Whether the Direct connection [profileId] hasn't said what it offers. What is
+/// known while others are still asked can lack the whole connection: the list kept
+/// on the device, or the one from before it was turned on.
+bool _directUnread(
+  AsyncValue<DirectModelDiscoveryState> discovery,
+  String profileId,
+) {
+  final read = discovery.value;
+  return read == null ||
+      read.errorsByProfile.containsKey(profileId) ||
+      (discovery.isLoading || read.isRefreshing) &&
+          !read.models.any(
+            (model) => DirectModelId.decode(model.id)?.profileId == profileId,
+          );
+}
+
+/// Whether the Direct connection [profileId] is on, or that is still read.
+bool _isOnDirect(Ref ref, String profileId) {
+  final profiles = ref.watch(effectiveDirectConnectionProfilesProvider);
+  return profiles.isLoading ||
+      (profiles.value?.any((p) => p.id == profileId && p.isUsable) ?? false);
+}
 
 /// Whether new chats go by Open WebUI's default. While the sign-in is still read,
 /// that is so where setup chose no other service.
@@ -158,6 +173,57 @@ final newChatBackendProvider = Provider<PreferredBackend>(
 /// Whether the Default Model in Settings can't be used yet.
 bool defaultModelUnread(ChatModelRead read) =>
     read(_setDefaultProvider)?.unread ?? false;
+
+/// Whether the Direct or Hermes connection of the Default Model in Settings is on
+/// and hasn't said yet what it offers, with an account as without one. What it
+/// offered in the run before says nothing of that.
+bool chosenServiceUnread(ChatModelRead read) =>
+    read(_chosenServiceProvider)?.unread ?? read(_unsaidForSettingsProvider);
+
+/// What only Settings goes by: new chats take another model by then.
+final _unsaidForSettingsProvider = Provider<bool>((ref) {
+  final id = ref.watch(
+    appSettingsProvider.select((settings) => settings.defaultModel ?? ''),
+  );
+  if (id.isEmpty ||
+      id.startsWith(kHermesModelIdPrefix) ||
+      id.startsWith(kLibreChatModelIdPrefix)) {
+    return false;
+  }
+  final discovery = ref.watch(directModelDiscoveryProvider);
+  final fromLastRun = discovery.value?.isFromLastRun ?? false;
+  final profileId = DirectModelId.decode(id)?.profileId;
+  if (profileId != null) {
+    final known = ref.watch(effectiveDirectConnectionProfilesProvider).value;
+    return known?.any((profile) => profile.id == profileId) ?? false
+        ? fromLastRun && _isOnDirect(ref, profileId)
+        : ref.watch(_accountConnectionsUnreadProvider);
+  }
+  // Saved as Open WebUI knows it, it can be a model of a connection kept there.
+  if (ref.watch(_accountConnectionsUnreadProvider)) return true;
+  final kept = ref.watch(openWebUiDirectConnectionsProvider).value;
+  return kept?.compatibleProfiles.any((profile) {
+        final prefix = profile.modelIdPrefix?.trim() ?? '';
+        return profile.isUsable &&
+            (prefix.isEmpty || id.startsWith('$prefix.')) &&
+            (fromLastRun || _directUnread(discovery, profile.id));
+      }) ??
+      false;
+});
+
+/// Whether the Open WebUI account has yet to say which Direct connections it keeps.
+final _accountConnectionsUnreadProvider = Provider<bool>((ref) {
+  final auth = ref.watch(_modelAuthReadinessProvider);
+  if (auth.loading) return true;
+  if (!auth.authenticated) return false;
+  if (ref.watch(openWebUiDirectConnectionsAvailableProvider)) {
+    final kept = ref.watch(openWebUiDirectConnectionsProvider);
+    return kept.isLoading || kept.hasError;
+  }
+  // Open WebUI 0.13.4 and later keep none, and leave this out.
+  final config = ref.watch(backendConfigProvider).value;
+  return config == null || (config.enableDirectConnections ?? false);
+});
 
 /// The Hermes model that new chats start on: the Default Model in Settings while
 /// the gateway offers it, else [current], else the connection's agent. Null while

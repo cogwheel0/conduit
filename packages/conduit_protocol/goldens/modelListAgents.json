@@ -15,6 +15,7 @@
   "featuredIds": [],
   "moreSections": [],
   "canPin": false,
+  "defaultUnread": false,
   "agents": [
     {
       "id": "agent:buildbox:codex:gpt-5.1",

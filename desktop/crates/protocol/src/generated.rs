@@ -15455,6 +15455,11 @@ pub struct ModelList {
     /// The account's default model (Settings › Personalization).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_id: Option<String>,
+    /// The service of the Default Model in Settings has yet to say what it
+    /// offers: that `models` lacks the model doesn't mean it is gone.
+    /// `models.changed` comes as that ends.
+    #[serde(default)]
+    pub default_unread: bool,
     /// The selected terminal's coding agents, listed after the account's
     /// models under "Coding Agents" (core's `terminalAgentModelsProvider`):
     /// only the server's own terminals offer them, only in a saved chat
@@ -36163,7 +36168,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaa6b02eb6b77, // dto ModelControlList
     0x83baa1ad5411, // dto ModelControlOptionDto
     0x112b733f99fb, // dto ModelControlsQuery
-    0xc95bda277bc2, // dto ModelList
+    0x7254a24f3012, // dto ModelList
     0x8e46d4b33e78, // dto ModelListQuery
     0x375f552aa9db, // dto ModelOptionsDto
     0x069e880c2533, // dto ModelOptionsQuery

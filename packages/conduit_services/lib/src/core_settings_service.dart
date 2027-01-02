@@ -5,6 +5,8 @@ import 'package:conduit_core/features/chat/services/quick_pill_catalog.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     show settingsChatsPageId, settingsPagesProvider;
+import 'package:conduit_core/features/settings_pages/settings_page_parts.dart'
+    show listedDefaultModelIdProvider;
 import 'package:conduit_core/features/support/support_links.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/toggle_filter.dart';
@@ -48,6 +50,10 @@ final class CoreSettingsService {
         newChatFolderProvider,
         (_, _) => _announceIfChanged(),
       );
+      _watchDefault = _container.listen<String?>(
+        listedDefaultModelIdProvider,
+        (_, _) => _announceIfChanged(),
+      );
       // Weak: no check of the connection starts for it.
       _watchOnline = _container.listen<bool>(isOnlineProvider, (was, online) {
         if (was == false && online) _tellInterfaceChanged();
@@ -62,6 +68,7 @@ final class CoreSettingsService {
   final EventBus? _events;
   ProviderSubscription<AppSettings>? _watch;
   ProviderSubscription<String?>? _watchFolder;
+  ProviderSubscription<String?>? _watchDefault;
   ProviderSubscription<bool>? _watchOnline;
   void Function()? _untapEvents;
 
@@ -75,6 +82,8 @@ final class CoreSettingsService {
     _watch = null;
     _watchFolder?.close();
     _watchFolder = null;
+    _watchDefault?.close();
+    _watchDefault = null;
     _watchOnline?.close();
     _watchOnline = null;
     _untapEvents?.call();
@@ -126,12 +135,14 @@ final class CoreSettingsService {
   AppSettingsDto get() => _settingsDto(
     _container.read(appSettingsProvider),
     newChatFolder: _container.read(newChatFolderProvider),
+    defaultModel: _container.read(listedDefaultModelIdProvider),
   );
 
   /// [settings] on the wire.
   static AppSettingsDto _settingsDto(
     AppSettings settings, {
     required String? newChatFolder,
+    required String? defaultModel,
   }) => AppSettingsDto(
     computerEnabled: settings.computerEnabled,
     quickPills: List<String>.of(settings.quickPills),
@@ -145,7 +156,7 @@ final class CoreSettingsService {
     citationShowTitles: settings.citationShowTitles,
     citationBackground: settings.citationBackground,
     advancedFeaturesEnabled: settings.advancedFeaturesEnabled,
-    defaultModel: settings.defaultModel,
+    defaultModel: defaultModel,
     newChatFolder: newChatFolder,
     openRouterImageGenerationModel: settings.openRouterImageGenerationModel,
     socketTransportMode: settings.socketTransportMode,

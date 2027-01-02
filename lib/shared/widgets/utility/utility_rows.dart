@@ -105,7 +105,7 @@ class _UtilityRowState extends State<UtilityRow> {
         widget.semanticLabel ??
         [
           widget.title,
-          if (widget.subtitle?.isNotEmpty ?? false) widget.subtitle,
+          if (widget.subtitle?.trim().isNotEmpty ?? false) widget.subtitle,
         ].join('. ');
 
     return Semantics(

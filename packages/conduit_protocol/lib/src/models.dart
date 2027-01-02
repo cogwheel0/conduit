@@ -110,6 +110,11 @@ abstract class ModelList with _$ModelList {
     /// The account's default model (Settings › Personalization).
     String? defaultId,
 
+    /// The service of the Default Model in Settings has yet to say what it
+    /// offers: that [models] lacks the model doesn't mean it is gone.
+    /// `models.changed` comes as that ends.
+    @Default(false) bool defaultUnread,
+
     /// The selected terminal's coding agents, listed after the account's
     /// models under "Coding Agents" (core's `terminalAgentModelsProvider`):
     /// only the server's own terminals offer them, only in a saved chat

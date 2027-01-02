@@ -5,10 +5,14 @@ import 'dart:async';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
+import 'package:conduit_core/features/hermes/models/hermes_config.dart';
+import 'package:conduit_core/features/hermes/models/hermes_model.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:riverpod/riverpod.dart';
@@ -53,6 +57,27 @@ final class _Catalog extends Models {
     _offers(false).first.copyWith(metadata: const {'hermesFast': true}),
     _offers(false).last,
   ]);
+}
+
+final class _GatewayDefault extends AppSettingsNotifier {
+  @override
+  AppSettings build() => AppSettings(
+    defaultModel: hermesDesktopModel(
+      modelId: 'harbour-large',
+      name: 'Harbour Large',
+      provider: 'harbour',
+    ).id,
+  );
+}
+
+final class _Hermes extends HermesConfigController {
+  @override
+  HermesConfig build() => const HermesConfig(
+    enabled: true,
+    mode: HermesBackendMode.desktopGateway,
+    baseUrl: 'https://hermes.example.test',
+    desktopProfile: 'default',
+  );
 }
 
 final class _Config extends BackendConfigNotifier {
@@ -122,6 +147,35 @@ void main() {
     });
     await pumpEventQueue();
     expect(changes, [ConduitEvents.modelsChanged]);
+  });
+
+  test('windows hear that the service of the Default Model said what it offers, '
+      'also where that changes no list', () async {
+    final listed = Completer<List<core.Model>>();
+    final container = ProviderContainer(
+      overrides: [
+        ...signedOut,
+        modelsProvider.overrideWith(_Catalog.new),
+        appSettingsProvider.overrideWith(_GatewayDefault.new),
+        hermesConfigProvider.overrideWith(_Hermes.new),
+        hermesDesktopModelsProvider.overrideWith((ref) => listed.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    final bus = EventBus();
+    final changes = <String>[];
+    bus.tap((name, _, _) {
+      if (name == ConduitEvents.modelsChanged) changes.add(name);
+    });
+    final models = ModelsService(container, events: bus);
+    addTearDown(models.dispose);
+    expect((await models.list()).defaultUnread, isTrue);
+    await pumpEventQueue();
+    changes.clear();
+    listed.complete(const []);
+    await pumpEventQueue();
+    expect(changes, isNotEmpty);
+    expect((await models.list()).defaultUnread, isFalse);
   });
 
   test('stable ids announce image support and model name changes', () async {

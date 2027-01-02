@@ -324,6 +324,16 @@ abstract base class CoreStrings {
   /// Error message shown when model list cannot be retrieved.
   String get failedToLoadModels;
 
+  /// Automatic
+  ///
+  /// Ollama thinking option that lets the model or service choose.
+  String get ollamaThinkingAutomatic;
+
+  /// Unavailable
+  ///
+  /// Status label for a direct connection that Conduit cannot currently use.
+  String get directConnectionUnavailableLabel;
+
   /// Enter an OpenRouter image model ID. Leave blank to use OpenRouter's default.
   ///
   /// Instructions for entering an OpenRouter image model identifier.
@@ -1676,6 +1686,12 @@ final class _CoreStringsEn extends CoreStrings {
   String get failedToLoadModels => 'Failed to load models';
 
   @override
+  String get ollamaThinkingAutomatic => 'Automatic';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Unavailable';
+
+  @override
   String get defaultImageGenerationModelDescription => 'Enter an OpenRouter image model ID. Leave blank to use OpenRouter\'s default.';
 
   @override
@@ -2557,6 +2573,12 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get failedToLoadModels => 'Modely se nepodařilo načíst';
+
+  @override
+  String get ollamaThinkingAutomatic => 'Automaticky';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Nedostupné';
 
   @override
   String get defaultImageGenerationModelDescription => 'Zadejte ID obrázkového modelu OpenRouter. Ponechte prázdné pro použití výchozího modelu OpenRouter.';
@@ -3442,6 +3464,12 @@ final class _CoreStringsDe extends CoreStrings {
   String get failedToLoadModels => 'Modelle konnten nicht geladen werden';
 
   @override
+  String get ollamaThinkingAutomatic => 'Automatisch';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Nicht verfügbar';
+
+  @override
   String get defaultImageGenerationModelDescription => 'Gib die ID eines OpenRouter-Bildmodells ein. Leer lassen, um den OpenRouter-Standard zu verwenden.';
 
   @override
@@ -4323,6 +4351,12 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get failedToLoadModels => 'No se pudieron cargar los modelos';
+
+  @override
+  String get ollamaThinkingAutomatic => 'Automático';
+
+  @override
+  String get directConnectionUnavailableLabel => 'No disponible';
 
   @override
   String get defaultImageGenerationModelDescription => 'Introduce el ID de un modelo de imágenes de OpenRouter. Déjalo en blanco para usar el predeterminado de OpenRouter.';
@@ -5208,6 +5242,12 @@ final class _CoreStringsFr extends CoreStrings {
   String get failedToLoadModels => 'Échec du chargement des modèles';
 
   @override
+  String get ollamaThinkingAutomatic => 'Automatique';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Indisponible';
+
+  @override
   String get defaultImageGenerationModelDescription => 'Saisissez l’ID d’un modèle d’images OpenRouter. Laissez vide pour utiliser le modèle par défaut d’OpenRouter.';
 
   @override
@@ -6089,6 +6129,12 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get failedToLoadModels => 'Impossibile caricare i modelli';
+
+  @override
+  String get ollamaThinkingAutomatic => 'Automatico';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Non disponibile';
 
   @override
   String get defaultImageGenerationModelDescription => 'Inserisci l’ID di un modello di immagini OpenRouter. Lascia vuoto per usare il modello predefinito di OpenRouter.';
@@ -6974,6 +7020,12 @@ final class _CoreStringsJa extends CoreStrings {
   String get failedToLoadModels => 'モデルの読み込みに失敗しました';
 
   @override
+  String get ollamaThinkingAutomatic => '自動';
+
+  @override
+  String get directConnectionUnavailableLabel => '利用不可';
+
+  @override
   String get defaultImageGenerationModelDescription => 'OpenRouter の画像モデル ID を入力します。空欄の場合は OpenRouter のデフォルトを使用します。';
 
   @override
@@ -7855,6 +7907,12 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get failedToLoadModels => '모델을 불러오지 못했습니다';
+
+  @override
+  String get ollamaThinkingAutomatic => '자동';
+
+  @override
+  String get directConnectionUnavailableLabel => '사용할 수 없음';
 
   @override
   String get defaultImageGenerationModelDescription => 'OpenRouter 이미지 모델 ID를 입력하세요. 비워 두면 OpenRouter 기본값을 사용합니다.';
@@ -8740,6 +8798,12 @@ final class _CoreStringsNl extends CoreStrings {
   String get failedToLoadModels => 'Kan modellen niet laden';
 
   @override
+  String get ollamaThinkingAutomatic => 'Automatisch';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Niet beschikbaar';
+
+  @override
   String get defaultImageGenerationModelDescription => 'Voer de ID van een OpenRouter-afbeeldingsmodel in. Laat leeg om de standaard van OpenRouter te gebruiken.';
 
   @override
@@ -9621,6 +9685,12 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get failedToLoadModels => 'Nie udało się wczytać modeli';
+
+  @override
+  String get ollamaThinkingAutomatic => 'Automatyczny';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Niedostępne';
 
   @override
   String get defaultImageGenerationModelDescription => 'Wpisz identyfikator modelu obrazów OpenRouter. Pozostaw puste, aby użyć domyślnego modelu OpenRouter.';
@@ -10506,6 +10576,12 @@ final class _CoreStringsRu extends CoreStrings {
   String get failedToLoadModels => 'Не удалось загрузить модели';
 
   @override
+  String get ollamaThinkingAutomatic => 'Автоматически';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Недоступно';
+
+  @override
   String get defaultImageGenerationModelDescription => 'Введите ID модели изображений OpenRouter. Оставьте поле пустым, чтобы использовать модель OpenRouter по умолчанию.';
 
   @override
@@ -11387,6 +11463,12 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get failedToLoadModels => 'Modely sa nepodarilo načítať';
+
+  @override
+  String get ollamaThinkingAutomatic => 'Automaticky';
+
+  @override
+  String get directConnectionUnavailableLabel => 'Nedostupné';
 
   @override
   String get defaultImageGenerationModelDescription => 'Zadajte ID obrázkového modelu OpenRouter. Ak chcete použiť predvolený model OpenRouter, nechajte pole prázdne.';
@@ -12272,6 +12354,12 @@ final class _CoreStringsZh extends CoreStrings {
   String get failedToLoadModels => '无法加载模型';
 
   @override
+  String get ollamaThinkingAutomatic => '自动';
+
+  @override
+  String get directConnectionUnavailableLabel => '不可用';
+
+  @override
   String get defaultImageGenerationModelDescription => '输入 OpenRouter 图像模型 ID。留空则使用 OpenRouter 默认模型。';
 
   @override
@@ -13153,6 +13241,12 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get failedToLoadModels => '無法加載模型';
+
+  @override
+  String get ollamaThinkingAutomatic => '自動';
+
+  @override
+  String get directConnectionUnavailableLabel => '無法使用';
 
   @override
   String get defaultImageGenerationModelDescription => '輸入 OpenRouter 圖像模型 ID。留空則使用 OpenRouter 預設模型。';

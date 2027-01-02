@@ -13,8 +13,8 @@ use conduit_components::ActiveConduitTheme as _;
 use conduit_components::views::kit::{Button, Segment, Segmented, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
-    AccountSettingsDto, AccountSettingsPatch, AppSettingsPatch, MemoryDto, MemoryEdit, MemoryList,
-    ModelList, NoParams, methods,
+    AccountSettingsDto, AccountSettingsPatch, AppSettingsPatch, Event, MemoryDto, MemoryEdit,
+    MemoryList, ModelList, NoParams, events, methods,
 };
 use gpui_kit::component::input::{InputState, Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -26,7 +26,9 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
+use crate::stores::connection::ConnectionEvent;
 use crate::stores::memories::{Reading, Refused};
+use crate::stores::session::SessionEvent;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
@@ -44,6 +46,7 @@ pub struct MemoryEditor {
 pub struct PersonalizationPane {
     pub(crate) stores: Stores,
     pub models: Option<ModelList>,
+    models_asked: u64,
     pub account: Option<AccountSettingsDto>,
     account_unread: Option<Unread>,
     pub system_prompt: Entity<TextareaState>,
@@ -108,6 +111,37 @@ impl PersonalizationPane {
             },
         )
         .detach();
+        stores.connection.update(cx, |c, _| {
+            c.subscribe(
+                "settings-personalization",
+                &[events::MODELS_CHANGED],
+                vec![],
+            )
+        });
+        // A Hermes or Direct connection's models can come after the list was first read.
+        cx.subscribe(&stores.connection, |this: &mut Self, _, event, cx| {
+            match event {
+                // conduitd is back, or the Mac woke or has its network again.
+                ConnectionEvent::Connected { .. }
+                | ConnectionEvent::Gap
+                | ConnectionEvent::Reachable => this.read_models(cx),
+                ConnectionEvent::Daemon(event)
+                    if matches!(event.as_ref(), Event::ModelsChanged) =>
+                {
+                    this.read_models(cx)
+                }
+                _ => {}
+            }
+        })
+        .detach();
+        // The server is back while the network never went.
+        cx.subscribe(
+            &stores.session,
+            |this: &mut Self, _, event, cx| match event {
+                SessionEvent::ServerBack => this.read_models(cx),
+            },
+        )
+        .detach();
         let account = stores.memories.read(cx).account();
         cx.on_release(move |this: &mut Self, cx| {
             this.keep_refused(account, cx);
@@ -117,6 +151,7 @@ impl PersonalizationPane {
         let mut this = Self {
             stores,
             models: None,
+            models_asked: 0,
             account: None,
             account_unread: None,
             system_prompt,
@@ -142,7 +177,6 @@ impl PersonalizationPane {
         if let Some(view) = self.librechat.clone() {
             view.update(cx, |v, cx| v.refresh(window, cx));
         }
-        let rpc = self.rpc(cx);
         let store = self.stores.app_settings.read(cx);
         self.image_filled = store.loaded;
         let image = store
@@ -152,11 +186,23 @@ impl PersonalizationPane {
             .unwrap_or_default();
         self.image_model
             .update(cx, |s, cx| s.set_value(image, window, cx));
-        let models = rpc.call::<methods::ModelsList>(&conduit_protocol::ModelListQuery::default());
+        self.read_models(cx);
+        self.read_account(window, cx);
+        self.stores.memories.update(cx, |m, cx| m.refresh(cx));
+    }
+
+    /// The models of Default Model. Of two answers on their way, the one asked last counts.
+    fn read_models(&mut self, cx: &mut Context<Self>) {
+        self.models_asked += 1;
+        let asked = self.models_asked;
+        let models = self
+            .rpc(cx)
+            .call::<methods::ModelsList>(&conduit_protocol::ModelListQuery::default());
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let models = models.await;
             let _ = this.update(cx, |s, cx| {
                 match models {
+                    Ok(_) if s.models_asked != asked => return,
                     Ok(m) => s.models = Some(m),
                     Err(e) => log::warn!("models.list: {e}"),
                 }
@@ -164,8 +210,6 @@ impl PersonalizationPane {
             });
         })
         .detach();
-        self.read_account(window, cx);
-        self.stores.memories.update(cx, |m, cx| m.refresh(cx));
     }
 
     /// The account's own settings: the system prompt.
@@ -438,17 +482,10 @@ impl PersonalizationPane {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let s = self.stores.app_settings.read(cx).settings().clone();
-        let mut choices = vec![Choice::new("", l10n.auto_select())];
         let models = self.models.clone().unwrap_or_default();
-        for (i, m) in models.models.iter().enumerate() {
-            let label = match &m.connection {
-                Some(c) => format!("{} — {c}", m.name),
-                None => m.name.clone(),
-            };
-            let choice = Choice::new(m.id.clone(), label);
-            choices.push(if i == 0 { choice.separated() } else { choice });
-        }
         let selected = s.default_model.clone().unwrap_or_default();
+        let open_webui = self.stores.accounts.read(cx).active().is_some();
+        let choices = default_model_choices(self.models.as_ref(), &selected, open_webui, l10n);
         let default = popup(
             "default-model",
             &l10n.default_model(),
@@ -461,8 +498,7 @@ impl PersonalizationPane {
         let mut out = vec![
             settings_section(
                 SharedString::default(),
-                s.default_model
-                    .is_none()
+                (s.default_model.is_none() && open_webui)
                     .then(|| l10n.auto_select_description().into()),
                 vec![
                     settings_row(Some(IconName::Cpu), l10n.default_model(), None, default, cx)
@@ -804,6 +840,39 @@ impl PersonalizationPane {
     }
 }
 
+/// The choices of Default Model: none of one's own, which without an Open WebUI account
+/// is no server's, then the models. One chosen that isn't there now stays the choice, and
+/// is never shown as its id; before its service has said what it offers, no word stands
+/// for it.
+fn default_model_choices(
+    read: Option<&ModelList>,
+    selected: &str,
+    open_webui: bool,
+    l10n: &L10n,
+) -> Vec<Choice> {
+    let automatic = if open_webui {
+        l10n.auto_select()
+    } else {
+        l10n.desktop_effort_automatic()
+    };
+    let mut choices = vec![Choice::new("", automatic)];
+    let models = read.map(|m| m.models.as_slice()).unwrap_or_default();
+    if !selected.is_empty() && !models.iter().any(|m| m.id == selected) {
+        let label = (read.filter(|m| !m.default_unread))
+            .map(|_| l10n.direct_connection_unavailable_label());
+        choices.push(Choice::new(selected, label.unwrap_or_default()));
+    }
+    for (i, m) in models.iter().enumerate() {
+        let label = match &m.connection {
+            Some(c) => format!("{} — {c}", m.name),
+            None => m.name.clone(),
+        };
+        let choice = Choice::new(m.id.clone(), label);
+        choices.push(if i == 0 { choice.separated() } else { choice });
+    }
+    choices
+}
+
 impl Render for PersonalizationPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let l10n = cx.l10n().clone();
@@ -874,6 +943,53 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    #[test]
+    fn a_default_that_is_not_there_is_no_id_and_without_an_account_there_is_no_server() {
+        let l10n = L10n::new("en");
+        let list: ModelList = serde_json::from_value(serde_json::json!({
+            "models": [{"id": "reader", "name": "Reader"}]
+        }))
+        .unwrap();
+        let labels = |read: Option<&ModelList>, selected: &str, open_webui: bool| -> Vec<String> {
+            (default_model_choices(read, selected, open_webui, &l10n).iter())
+                .map(|c| c.label.clone())
+                .collect()
+        };
+        assert_eq!(
+            labels(Some(&list), "", true),
+            [l10n.auto_select(), "Reader".into()]
+        );
+        assert_eq!(
+            labels(Some(&list), "reader", false),
+            [l10n.desktop_effort_automatic(), "Reader".into()]
+        );
+        let gone = "hermes:agent:default";
+        assert_eq!(
+            labels(Some(&list), gone, false),
+            [
+                l10n.desktop_effort_automatic(),
+                l10n.direct_connection_unavailable_label(),
+                "Reader".into()
+            ]
+        );
+        assert_eq!(
+            labels(None, gone, false),
+            [l10n.desktop_effort_automatic(), String::new()]
+        );
+        let unread = ModelList {
+            default_unread: true,
+            ..list
+        };
+        assert_eq!(
+            labels(Some(&unread), gone, false),
+            [
+                l10n.desktop_effort_automatic(),
+                String::new(),
+                "Reader".into()
+            ]
+        );
+    }
+
     #[gpui_kit::test]
     fn the_image_model_shows_once_settings_load_and_is_never_cleared_before(
         cx: &mut TestAppContext,
@@ -904,6 +1020,67 @@ mod tests {
         vcx.run_until_parked();
         view.read_with(vcx, |p, cx| {
             assert_eq!(p.image_model.read(cx).value(), "vendor/image-model");
+        });
+    }
+
+    /// The name of a default whose models come late comes by itself.
+    #[gpui_kit::test]
+    fn the_models_are_read_again_as_they_change(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let list = |unread: bool, models: serde_json::Value| -> ModelList {
+            serde_json::from_value(serde_json::json!({
+                "models": models, "defaultUnread": unread
+            }))
+            .unwrap()
+        };
+        daemon.returns::<methods::ModelsList>(list(true, serde_json::json!([])));
+        let temp = crate::temp_dir_for_test();
+        let scratch = temp.path().to_path_buf();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let s = stores.clone();
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| PersonalizationPane::new(s, window, cx));
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| {
+            assert!(p.models.as_ref().is_some_and(|m| m.default_unread))
+        });
+        let reader = serde_json::json!([{"id": "reader", "name": "Reader"}]);
+        daemon.returns::<methods::ModelsList>(list(false, reader));
+        stores.connection.update(vcx, |_, cx| {
+            cx.emit(ConnectionEvent::Daemon(Box::new(Event::ModelsChanged)))
+        });
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| {
+            let models = p.models.as_ref().expect("the models");
+            assert!(!models.default_unread);
+            assert_eq!(models.models[0].name, "Reader");
+        });
+        // conduitd or the network was away, or the server alone.
+        type Back<'a> = &'a dyn Fn(&mut gpui_kit::VisualTestContext);
+        let named = |name: &str, vcx: &mut gpui_kit::VisualTestContext, back: Back| {
+            daemon.returns::<methods::ModelsList>(list(
+                false,
+                serde_json::json!([{"id": "reader", "name": name}]),
+            ));
+            back(vcx);
+            vcx.run_until_parked();
+            view.read_with(vcx, |p, _| {
+                assert_eq!(p.models.as_ref().unwrap().models[0].name, name);
+            });
+        };
+        let connection = stores.connection.clone();
+        named("Gap", vcx, &|vcx| {
+            connection.update(vcx, |_, cx| cx.emit(ConnectionEvent::Gap))
+        });
+        named("Network", vcx, &|vcx| {
+            connection.update(vcx, |_, cx| cx.emit(ConnectionEvent::Reachable))
+        });
+        let session = stores.session.clone();
+        named("Server", vcx, &|vcx| {
+            session.update(vcx, |_, cx| cx.emit(SessionEvent::ServerBack))
         });
     }
 
