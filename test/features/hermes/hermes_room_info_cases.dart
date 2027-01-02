@@ -131,6 +131,55 @@ void _roomInfoTests(
     await unmount(tester);
   });
 
+  for (final (what, change) in <(String, Future<void> Function(WidgetTester)?)>[
+    ('as it was refused', null),
+    (
+      'who answers was changed since',
+      (tester) => tester.tap(find.text('Lead Bot')),
+    ),
+    (
+      'more was typed before the refusal',
+      (tester) => tester.enterText(
+        find.byKey(const ValueKey('hermes-room-notes')),
+        'Keep it short, and kind',
+      ),
+    ),
+  ]) {
+    final early = what.endsWith('before the refusal');
+    testWidgets('room info that was refused closes '
+        '${change == null ? 'without a question' : 'with one'}: $what', (
+      tester,
+    ) async {
+      await pumpRoom(tester, settingsView());
+      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
+      await tester.pumpAndSettle();
+      final notes = find.byKey(const ValueKey('hermes-room-notes'));
+      await tester.enterText(notes, 'Keep it short');
+      await tester.pump();
+      await _scrollTo(tester, 'hermes-room-save');
+      final answer = room().saveGate = Completer<void>();
+      await tester.tap(find.byKey(const ValueKey('hermes-room-save')));
+      await tester.pump();
+      if (early) await change!(tester);
+      answer.completeError(StateError('no'));
+      await tester.pumpAndSettle();
+      if (!early) await change?.call(tester);
+      await tester.pump();
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      final asks = find.text(AppLocalizationsEn().workspaceEditorDiscardTitle);
+      expect(asks, change == null ? findsNothing : findsOneWidget);
+      if (change == null) {
+        expect(notes, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
+        await tester.pumpAndSettle();
+        expect(find.text('Keep it short'), findsOneWidget);
+      }
+      await unmount(tester);
+    });
+  }
+
   testWidgets('disbanding asks first', (tester) async {
     await pumpRoom(tester, settingsView());
 

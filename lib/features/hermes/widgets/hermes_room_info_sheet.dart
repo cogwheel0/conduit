@@ -128,11 +128,14 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     leadMemberId: _lead,
   ).normalized();
 
-  /// Whether closing would lose something: words that were refused come back.
-  bool get _unsaved => switch (_saved) {
-    final saved? => _refused == null && !_draft.isSameAs(saved),
-    null => false,
-  };
+  /// Whether closing would lose something: what was refused comes back as it was
+  /// sent, without what was changed since.
+  bool get _unsaved {
+    final (saved, draft) = (_saved, _draft);
+    if (saved == null || draft.isSameAs(saved)) return false;
+    final kept = ref.read(hermesRoomProvider(widget.roomId)).unsaved?.context;
+    return kept == null || !kept.isSameAs(draft);
+  }
 
   Future<void> _save() async {
     if (!_draft.canSaveOver(_saved) ||
