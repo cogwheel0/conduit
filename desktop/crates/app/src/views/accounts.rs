@@ -13,11 +13,11 @@ use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
 use conduit_protocol::methods::{AccountsKeptOnlyHere, AuthSetReviewerMode};
 use conduit_protocol::{
-    AccountChangeOutcome, AccountLeaving, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
-    LibreChatAccountSummary, LibreChatUnreadAccountSummary, ReviewerMode,
+    AccountChangeOutcome, AccountLeaving, AccountList, AccountSummary, KeptOnlyHereDto,
+    KeptOnlyHereQuery, LibreChatAccountSummary, LibreChatUnreadAccountSummary, ReviewerMode,
 };
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, AsyncApp, Div, Entity, Role, SharedString, Window, div, px};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -139,7 +139,7 @@ fn change_now(
                 if matches!(result.outcome, Done | NeedsSignIn)
                     && let Some(account) = &loses
                 {
-                    cx.update(|cx| kept::forget(account, cx));
+                    cx.update(|cx| kept::forget(Some(account), cx));
                 }
                 return;
             }
@@ -253,6 +253,12 @@ pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx
         }
     })
     .detach();
+}
+
+/// Every account was signed out of, and `left` are there still.
+pub fn signed_out_of_all(accounts: &Entity<AccountsStore>, left: AccountList, cx: &mut App) {
+    kept::forget(None, cx);
+    accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx));
 }
 
 /// The sheet for signing out of (and removing) account `id`, `name`'s.

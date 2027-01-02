@@ -114,7 +114,7 @@ impl WorkspacePane {
 
     /// The accounts are others. Gives whether this is another one's workspace now; what
     /// was typed is kept for the one before.
-    pub(super) fn follows_account(&mut self, cx: &mut App) -> bool {
+    pub(super) fn follows_account(&mut self, cx: &mut Context<Self>) -> bool {
         if self.stores.accounts.read(cx).list.is_none() {
             return false;
         }
@@ -123,8 +123,14 @@ impl WorkspacePane {
         if another {
             self.keep_edits(cx);
         }
-        if another || now.as_ref().is_some_and(|now| now.user.is_some()) {
+        let user = |whose: &Option<Whose>| whose.as_ref()?.user.clone();
+        if another || user(&now).is_some() {
+            let is_known_now = user(&self.whose).is_none();
             self.whose = now;
+            // What is kept is this user's, and comes back with the rights.
+            if !another && is_known_now {
+                self.load_access(cx);
+            }
         }
         another
     }
@@ -224,10 +230,24 @@ pub(crate) fn lost_by(stores: &Stores, change: &AccountChange, cx: &App) -> Opti
     left.filter(|account| has_edits(Some(account), cx))
 }
 
-/// The edits of `account` were discarded, and the change that was asked about went through.
-pub(crate) fn forget(account: &str, cx: &mut App) {
-    let edits = &mut cx.default_global::<Kept>().edits;
-    edits.retain(|whose, _| whose.account != account);
+/// The edits of `account`, or of all, were discarded, and the change that was asked about
+/// went through. That the account is another one can be known before or after this: they
+/// go from where they are kept and from the editors, which would be kept then.
+pub(crate) fn forget(account: Option<&str>, cx: &mut App) {
+    let goes = |whose: &Whose| account.is_none_or(|account| whose.account == account);
+    let kept = cx.default_global::<Kept>();
+    kept.edits.retain(|whose, _| !goes(whose));
+    let Some(pane) = kept.pane.as_ref().and_then(|pane| pane.upgrade()) else {
+        return;
+    };
+    pane.update(cx, |pane, cx| {
+        if pane.whose.as_ref().is_some_and(goes) {
+            pane.editors.clear();
+            pane.editor_subscriptions.clear();
+            pane.selected.clear();
+            cx.notify();
+        }
+    });
 }
 
 /// Quits, once edits that aren't saved may go.
@@ -239,9 +259,11 @@ pub(super) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     if !has_edits(None, cx) {
         return then(cx);
     }
+    // Without a window there is nobody to ask, and no way to the edits either: an app
+    // that can't show one isn't kept from ending.
     let Some(window) = window_to_ask(cx) else {
         log::warn!("quit: no window to ask in about unsaved edits");
-        return;
+        return then(cx);
     };
     if question_up(window, cx) {
         return beep(cx);
@@ -254,17 +276,15 @@ pub(super) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     .detach();
 }
 
-/// The main window, brought forward; the one that asks for a sign-in in its place.
+/// The window the app fronts with, brought forward, and opened where it was closed: the
+/// main one, or the one that asks for a sign-in. The handles the app holds outlast their
+/// windows.
 fn window_to_ask(cx: &mut App) -> Option<AnyWindowHandle> {
-    let pane = cx.try_global::<Kept>()?.pane.as_ref()?.upgrade();
-    if let Some(state) = cx.try_global::<AppState>() {
-        let setup = state.setup_window.as_ref().map(|(handle, _)| *handle);
-        if let Some(setup) = setup.filter(|_| state.main_window.is_none()) {
-            return Some(setup);
-        }
+    if cx.has_global::<AppState>() {
         crate::desktop::show_main(cx);
-        return cx.global::<AppState>().main_window;
+        return crate::windows::front_window(cx).or_else(|| cx.active_window());
     }
+    let pane = cx.try_global::<Kept>()?.pane.as_ref()?.upgrade();
     pane.map(|pane| pane.read(cx).window)
 }
 
