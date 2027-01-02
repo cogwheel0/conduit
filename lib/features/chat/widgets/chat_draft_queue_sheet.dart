@@ -570,6 +570,10 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
         _say(
           error is ChatBackendNotReadyException
               ? chatBackendNotReadyMessage(l10n, error.reason)
+              // The line beside it says already that they weren't sent.
+              : container.read(activeChatDraftQueueProvider)?.admissionFailed ??
+                    false
+              ? l10n.errorMessage
               : l10n.queuedDraftsSendFailed,
         );
         return;

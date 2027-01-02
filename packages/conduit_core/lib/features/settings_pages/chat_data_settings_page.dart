@@ -406,7 +406,7 @@ Future<void> actOnChatDataSettingsPage(
         );
     }
   } catch (error) {
-    next = _failure(key, error);
+    next = _failure(key, error, discards: scope.hasWorkTheServerLacks);
   }
   if (!session.current) return;
   ref.read(_result(session).notifier).show(next);
@@ -415,7 +415,7 @@ Future<void> actOnChatDataSettingsPage(
   }
 }
 
-_Result _failure(String key, Object error) {
+_Result _failure(String key, Object error, {required bool discards}) {
   // Do not retain an exception, file path or payload in the page.
   final failure = error is ChatDataControlsException ? error.failure : null;
   final backup = error is ChatBackupException ? error.failure : null;
@@ -442,11 +442,15 @@ _Result _failure(String key, Object error) {
       },
       _ => switch (key) {
         'sync' => s.namedActionFailed(s.chatDataControlsSyncNow),
-        'restore' => s.namedActionFailed(s.chatDataControlsImport),
+        'restore' => s.namedActionFailed(s.chatDataControlsImportAction),
         'archive' => s.namedActionFailed(s.chatDataControlsArchiveAll),
         'unarchive' => s.namedActionFailed(s.chatDataControlsUnarchiveAll),
         'unshare' => s.namedActionFailed(s.chatDataControlsUnshareAll),
-        'delete' => s.namedActionFailed(s.chatDataControlsDeleteAll),
+        'delete' => s.namedActionFailed(
+          discards
+              ? s.chatDataControlsDiscardAndDeleteConfirm
+              : s.chatDataControlsDeleteAll,
+        ),
         _ => s.errorMessage,
       },
     },

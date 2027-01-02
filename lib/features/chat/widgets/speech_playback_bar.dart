@@ -198,6 +198,7 @@ class _SpeechPlaybackBarState extends ConsumerState<SpeechPlaybackBar> {
           ref
               .read(appSettingsProvider.notifier)
               .setTtsSpeed(entry.value ?? speed),
+          name: (l10n) => l10n.ttsPlaybackSpeed,
         ),
         tint: tint,
         height: height,
