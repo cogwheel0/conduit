@@ -10,6 +10,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:io' show File, Platform;
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -45,18 +46,24 @@ const double _fileAttachmentPreviewHeight =
 
 const double _fileAttachmentFailureMaxHeight = 120;
 
+/// How many shared files are still being read, for the message box.
+int sharedFilesToCome(WidgetRef ref) {
+  final status = ref.watch(sharedAttachmentImportStatusProvider);
+  return status.hasPlaceholders
+      ? math.max(
+          0,
+          status.expectedFileCount - ref.watch(boxFilesProvider).length,
+        )
+      : 0;
+}
+
 class FileAttachmentWidget extends ConsumerWidget {
   const FileAttachmentWidget({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final attachedFiles = ref.watch(boxFilesProvider);
-    final importStatus = ref.watch(sharedAttachmentImportStatusProvider);
-    final placeholderCount = importStatus.hasPlaceholders
-        ? (importStatus.expectedFileCount - attachedFiles.length)
-              .clamp(0, importStatus.expectedFileCount)
-              .toInt()
-        : 0;
+    final placeholderCount = sharedFilesToCome(ref);
 
     if (attachedFiles.isEmpty && placeholderCount == 0) {
       return const SizedBox.shrink();

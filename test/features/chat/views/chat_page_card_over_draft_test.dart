@@ -16,6 +16,7 @@ import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provi
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/share_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -247,96 +248,117 @@ void main() {
       (4, 0, 1.0),
       (1, 0, 3.1),
     ]) {
-      testWidgets(
-        'what is attached while a card waits stays below the top bar and '
-        'can be removed: $files files and $pages pages at $scale on '
-        '${platform.name}',
-        (tester) async {
-          final container = await pumpPage(
-            tester,
-            platform,
-            overrides: [openWebUiLivePromptProvider.overrideWith(_Prompt.new)],
-          );
-          container
-              .read(activeConversationProvider.notifier)
-              .set(
-                Conversation(
-                  id: 'harbour',
-                  title: 'Harbour notes',
-                  createdAt: DateTime.utc(2026, 10),
-                  updatedAt: DateTime.utc(2026, 10),
-                ),
-              );
-          final status = platform == TargetPlatform.iOS ? 59.0 : 24.0;
-          tester.view
-            ..viewInsets = const FakeViewPadding(bottom: 300)
-            ..viewPadding = FakeViewPadding(top: status, bottom: 34)
-            ..padding = FakeViewPadding(top: status);
-          tester.platformDispatcher.textScaleFactorTestValue = scale;
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          await tester.enterText(find.byType(EditableText), 'A draft');
-          (container.read(openWebUiLivePromptProvider.notifier) as _Prompt)
-              .asks(40);
-          await tester.pumpAndSettle();
-          final attached = container.read(contextAttachmentsProvider.notifier);
-          for (var i = 0; i < pages; i++) {
-            attached.addWeb(
-              displayName: 'Tide table $i',
-              content: 'High water at six.',
-              url: 'https://tides.example.test/$i',
-            );
-          }
-          container.read(attachedFilesProvider.notifier).addUploaded([
-            for (var i = 0; i < files; i++)
-              FileUploadState(
-                file: File('/ropes/rope$i.txt'),
-                fileName: 'rope$i.txt',
-                fileSize: 38,
-                progress: 1,
-                status: FileUploadStatus.completed,
-                fileId: 'rope-$i',
+      testWidgets('what is attached while a card waits stays below the top bar and '
+          'can be removed: $files files and $pages pages at $scale on '
+          '${platform.name}', (tester) async {
+        final container = await pumpPage(
+          tester,
+          platform,
+          overrides: [openWebUiLivePromptProvider.overrideWith(_Prompt.new)],
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: 'harbour',
+                title: 'Harbour notes',
+                createdAt: DateTime.utc(2026, 10),
+                updatedAt: DateTime.utc(2026, 10),
               ),
-          ]);
-          await tester.pumpAndSettle();
-
-          final bar = find
-              .byType(FloatingAppBarButton)
-              .evaluate()
-              .map((it) => tester.getRect(find.byWidget(it.widget)).bottom)
-              .reduce(math.max);
-          final card = tester.getRect(find.byType(ComposerPromptSurface));
-          // A whole row, not a part of a tile.
-          final chip = tester.getRect(find.byType(AttachmentChip).last);
-          if (scale < 2) {
-            expect(chip.top, greaterThan(_highest(tester, card)));
-            expect(chip.bottom, lessThan(card.top));
-            for (final answer in ['Approve', 'Deny']) {
-              expect(find.text(answer).hitTestable(), findsOneWidget);
-            }
-          }
-          expect(_highest(tester, card), greaterThan(bar));
-          expect(card.top, greaterThan(bar));
-          // Each of them can be reached, the last one too.
-          for (var left = files + pages; left > 0; left--) {
-            final remove = find.descendant(
-              of: find.byType(ComposerAttachments),
-              matching: find.byIcon(Icons.close),
             );
-            await tester.ensureVisible(remove.last);
-            await tester.pump();
-            expect(tester.getRect(remove.last).top, greaterThan(bar));
-            await tester.tap(remove.last);
-            await tester.pumpAndSettle();
-          }
-          expect(container.read(contextAttachmentsProvider), isEmpty);
-          expect(container.read(attachedFilesProvider), isEmpty);
-          expect(
-            find.text('Book the berth?').hitTestable(at: Alignment.topLeft),
-            findsOneWidget,
+        final status = platform == TargetPlatform.iOS ? 59.0 : 24.0;
+        tester.view
+          ..viewInsets = const FakeViewPadding(bottom: 300)
+          ..viewPadding = FakeViewPadding(top: status, bottom: 34)
+          ..padding = FakeViewPadding(top: status);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.enterText(find.byType(EditableText), 'A draft');
+        (container.read(openWebUiLivePromptProvider.notifier) as _Prompt).asks(
+          40,
+        );
+        await tester.pumpAndSettle();
+        final attached = container.read(contextAttachmentsProvider.notifier);
+        for (var i = 0; i < pages; i++) {
+          attached.addWeb(
+            displayName: 'Tide table $i',
+            content: 'High water at six.',
+            url: 'https://tides.example.test/$i',
           );
-          expect(tester.takeException(), isNull);
-        },
-      );
+        }
+        container.read(attachedFilesProvider.notifier).addUploaded([
+          for (var i = 0; i < files; i++)
+            FileUploadState(
+              file: File('/ropes/rope$i.txt'),
+              fileName: 'rope$i.txt',
+              fileSize: 38,
+              progress: 1,
+              status: FileUploadStatus.completed,
+              fileId: 'rope-$i',
+            ),
+        ]);
+        await tester.pumpAndSettle();
+
+        final bar = find
+            .byType(FloatingAppBarButton)
+            .evaluate()
+            .map((it) => tester.getRect(find.byWidget(it.widget)).bottom)
+            .reduce(math.max);
+        Rect row() => tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(ComposerAttachments),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        if (scale > 2) {
+          // Over the keyboard there may be no room for a whole row. Then there
+          // is none until the keyboard has gone.
+          expect(
+            row().height,
+            anyOf(
+              0,
+              greaterThan(
+                tester.getSize(find.byType(AttachmentChip).last).height,
+              ),
+            ),
+          );
+          tester.view.viewInsets = FakeViewPadding.zero;
+          await tester.pumpAndSettle();
+        }
+        final card = tester.getRect(find.byType(ComposerPromptSurface));
+        // A whole row, not a part of a tile.
+        final chip = tester.getRect(find.byType(AttachmentChip).last);
+        expect(chip.top, greaterThan(_highest(tester, card)));
+        expect(chip.bottom, lessThan(card.top));
+        if (scale < 2) {
+          for (final answer in ['Approve', 'Deny']) {
+            expect(find.text(answer).hitTestable(), findsOneWidget);
+          }
+        }
+        expect(_highest(tester, card), greaterThan(bar));
+        expect(card.top, greaterThan(bar));
+        // Each of them can be reached, the last one too.
+        for (var left = files + pages; left > 0; left--) {
+          final remove = find.descendant(
+            of: find.byType(ComposerAttachments),
+            matching: find.byIcon(Icons.close),
+          );
+          await tester.ensureVisible(remove.last);
+          await tester.pump();
+          expect(tester.getRect(remove.last).top, greaterThan(bar));
+          await tester.tap(remove.last);
+          await tester.pumpAndSettle();
+        }
+        expect(container.read(contextAttachmentsProvider), isEmpty);
+        expect(container.read(attachedFilesProvider), isEmpty);
+        expect(
+          find.text('Book the berth?').hitTestable(at: Alignment.topLeft),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
     }
   }
 
@@ -386,6 +408,92 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.getRect(size), tile);
         expect(find.byType(AttachmentChip), findsNothing);
+      },
+    );
+  }
+
+  for (final (what, size, scale, shown) in [
+    ('shared files that are still read', const Size(402, 874), 1.0, true),
+    ('a file in a low window', const Size(400, 480), 1.0, true),
+    // A part of a chip would only cost the card its title.
+    ('a file in a low window', const Size(400, 480), 3.1, false),
+  ]) {
+    testWidgets(
+      'under a card, $what at $scale: a whole row${shown ? '' : ' or none'}',
+      (tester) async {
+        final container = await pumpPage(
+          tester,
+          TargetPlatform.iOS,
+          overrides: [openWebUiLivePromptProvider.overrideWith(_Prompt.new)],
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: 'harbour',
+                title: 'Harbour notes',
+                createdAt: DateTime.utc(2026, 10),
+                updatedAt: DateTime.utc(2026, 10),
+              ),
+            );
+        tester.view
+          ..physicalSize = size * tester.view.devicePixelRatio
+          ..viewPadding = const FakeViewPadding(top: 59, bottom: 34)
+          ..padding = const FakeViewPadding(top: 59);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        (container.read(openWebUiLivePromptProvider.notifier) as _Prompt).asks(
+          40,
+        );
+        if (what.startsWith('shared')) {
+          container
+              .read(sharedAttachmentImportStatusProvider.notifier)
+              .set(
+                const SharedAttachmentImportStatus(
+                  expectedFileCount: 2,
+                  isInProgress: true,
+                ),
+              );
+        } else {
+          container.read(attachedFilesProvider.notifier).addUploaded([
+            FileUploadState(
+              file: File('/ropes/rope.txt'),
+              fileName: 'rope.txt',
+              fileSize: 38,
+              progress: 1,
+              status: FileUploadStatus.completed,
+              fileId: 'rope',
+            ),
+          ]);
+        }
+        // The sign that files are read goes on.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+
+        final bar = find
+            .byType(FloatingAppBarButton)
+            .evaluate()
+            .map((it) => tester.getRect(find.byWidget(it.widget)).bottom)
+            .reduce(math.max);
+        final card = tester.getRect(find.byType(ComposerPromptSurface));
+        expect(card.top, greaterThan(bar));
+        final row = tester.getRect(
+          find
+              .ancestor(
+                of: find.byType(ComposerAttachments),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        if (shown) {
+          final chip = tester.getRect(find.byType(AttachmentChip));
+          expect(chip.top, greaterThanOrEqualTo(row.top));
+          expect(chip.bottom, lessThan(card.top));
+          expect(row.top, greaterThan(bar));
+        } else {
+          expect(row.height, 0);
+        }
+        expect(tester.takeException(), isNull);
       },
     );
   }
