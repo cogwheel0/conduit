@@ -64,6 +64,7 @@ pub struct QuickChat {
 mod not_read;
 mod render;
 mod requests;
+mod selection;
 mod send_here;
 
 /// What the Quick Ask window asks the shell to do.
@@ -1469,6 +1470,7 @@ mod tests {
     mod not_read;
     mod notices;
     mod requests;
+    mod selection;
     mod sent_once;
     mod usual_folder;
 

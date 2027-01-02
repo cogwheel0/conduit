@@ -2871,13 +2871,14 @@ impl Render for AssistantRow {
                 cx.listener(|this, e: &gpui_kit::MouseDownEvent, window, cx| {
                     if this.selected_text(cx).is_some() {
                         let l10n = cx.l10n().clone();
-                        gpui_kit::component::native_menu::NativeMenu::new()
-                            .menu(
-                                l10n.ask_conduit_action(),
-                                Box::new(crate::actions::AskConduit),
-                            )
-                            .separator()
-                            .menu(l10n.copy(), Box::new(crate::actions::CopySelection))
+                        let mut menu = gpui_kit::component::native_menu::NativeMenu::new();
+                        // Not where no message box takes it, as in a chat only to read.
+                        let ask = crate::actions::AskConduit;
+                        if window.is_action_available(&ask, cx) {
+                            let label = l10n.ask_conduit_action();
+                            menu = menu.menu(label, Box::new(ask)).separator();
+                        }
+                        menu.menu(l10n.copy(), Box::new(crate::actions::CopySelection))
                             .show(e.position, window, cx);
                         cx.stop_propagation();
                     }
