@@ -4388,9 +4388,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final readOnly =
         rowRef.watch(activeConversationReadOnlyProvider) ||
         rowRef.watch(activeHermesSessionReadOnlyProvider);
-    final displayedMessage = groupIds.length > 1
-        ? partOfAnswer(rowRef, latestMessage, groupIds)
-        : latestMessage;
+    final displayedMessage = partOfAnswer(rowRef, latestMessage, groupIds);
     if (!identical(displayedMessage, latestMessage) &&
         canCollapseGroupedAssistantRow(
           displayedMessage,
@@ -4517,7 +4515,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     for (final index in candidateIndices) {
       final message = messages[index];
-      final content = _shown(message).content.trim();
+      final shown = readPartOfAnswer(
+        ref,
+        message,
+        layoutMetadata.rows[index].groupMessageIds,
+      );
+      final content = _shown(shown).content.trim();
       rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',

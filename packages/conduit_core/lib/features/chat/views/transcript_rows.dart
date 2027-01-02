@@ -24,7 +24,7 @@ import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
 import '../../hermes/models/hermes_model.dart' show kHermesModelIdPrefix;
 import '../../hermes/services/hermes_answer_text.dart'
-    show hermesThoughtsOf, withHermesThoughts;
+    show HermesThought, hermesThoughtsOf, withHermesThoughts;
 import '../../librechat/models/librechat_model.dart'
     show isLibreChatLabel, kLibreChatModelIdPrefix;
 import '../../direct_connections/services/direct_adapter_helpers.dart'
@@ -368,35 +368,39 @@ List<ChatMessage> answerPartsAsShown(List<ChatMessage> parts) {
           ? part
           : part.copyWith(statusHistory: tools[index]),
   ];
-  // The last part whose thoughts wait for words.
-  int? waits;
-  for (final (index, part) in shown.indexed) {
+  // What was thought since the last words, and the last part that holds any of it.
+  final waiting = <String>[];
+  var holder = -1;
+  void stand(int index, List<HermesThought> own) {
+    shown[index] = shown[index].copyWith(
+      metadata: withHermesThoughts(shown[index].metadata, [
+        (at: 0, text: waiting.join('\n\n')),
+        for (final thought in own)
+          if (thought.at > 0) thought,
+      ]),
+    );
+    waiting.clear();
+  }
+
+  for (final (index, part) in parts.indexed) {
     final thoughts = hermesThoughtsOf(part.metadata);
     final hasWords = part.content.trim().isNotEmpty || part.isStreaming;
-    if (waits != null && (hasWords || thoughts.isNotEmpty)) {
-      final before = shown[waits];
-      final text = [
-        for (final thought in hermesThoughtsOf(before.metadata)) thought.text,
-        for (final thought in thoughts)
-          if (thought.at == 0) thought.text,
-      ].join('\n\n');
-      shown[waits] = before.copyWith(
-        metadata: withHermesThoughts(before.metadata, const []),
+    if (thoughts.isEmpty && !(hasWords && waiting.isNotEmpty)) continue;
+    if (waiting.isNotEmpty) {
+      shown[holder] = shown[holder].copyWith(
+        metadata: withHermesThoughts(shown[holder].metadata, const []),
       );
-      shown[index] = part.copyWith(
-        metadata: withHermesThoughts(part.metadata, [
-          (at: 0, text: text),
-          for (final thought in thoughts)
-            if (thought.at > 0) thought,
-        ]),
-      );
+    } else if (hasWords) {
+      continue;
     }
-    if (hasWords) {
-      waits = null;
-    } else if (hermesThoughtsOf(shown[index].metadata).isNotEmpty) {
-      waits = index;
-    }
+    holder = index;
+    waiting.addAll([
+      for (final thought in thoughts)
+        if (!hasWords || thought.at == 0) thought.text,
+    ]);
+    if (hasWords) stand(index, thoughts);
   }
+  if (waiting.length > 1) stand(holder, const []);
   return shown;
 }
 

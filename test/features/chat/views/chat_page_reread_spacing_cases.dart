@@ -230,6 +230,103 @@ void _readAgainMovesNothing() {
     });
   }
 
+  for (final silent in [false, true]) {
+    testWidgets(
+      'an older page above the steps of an answer moves none of them: '
+      '${silent ? 'steps without words' : 'words in each'}',
+      (tester) async {
+        PreferencesStore.debugOverride(InMemoryKeyValueStore());
+        addTearDown(PreferencesStore.debugReset);
+        final gateway = _Gateway();
+        final (:app, :close) = await _open(
+          tester,
+          realCore: true,
+          model: hermesSyntheticModel(),
+          more: [
+            hermesApiServiceProvider.overrideWithValue(gateway.service),
+            hermesConfigProvider.overrideWith(_GatewayConfig.new),
+            activeHermesThoughtsShownProvider.overrideWithValue(true),
+          ],
+        );
+        final all = [
+          for (final message in hermesMessagesToChatMessages([
+            asked,
+            for (var n = 0; n < 40; n++) ...[
+              {
+                'id': 2 * n + 2,
+                'role': 'assistant',
+                'content': silent && n > 15 && n < 24
+                    ? ''
+                    : '## mark${n}hx Step\n\nmark${n}x I look at the table.',
+                'reasoning': 'Thought $n.',
+                'tool_calls': [
+                  {
+                    'id': 'call_$n',
+                    'function': {'name': 'read_file', 'arguments': '{}'},
+                  },
+                ],
+              },
+              {
+                'id': 2 * n + 3,
+                'role': 'tool',
+                'tool_call_id': 'call_$n',
+                'tool_name': 'read_file',
+                'content': '{"output": "lamp"}',
+              },
+            ],
+            {'id': 90, 'role': 'assistant', 'content': end},
+          ], modelId: hermesSyntheticModel().id))
+            message.copyWith(timestamp: DateTime.now()),
+        ];
+        void open(List<ChatMessage> messages) => app
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                Conversation(
+                  id: 'local:hermes_tides',
+                  title: 'Tides',
+                  createdAt: DateTime.utc(2026),
+                  updatedAt: DateTime.utc(2026),
+                  messages: messages,
+                  metadata: const {'hermesSessionId': 'tides'},
+                ),
+              ),
+            );
+        try {
+          open(all.sublist(20));
+          await _settle(tester);
+          for (var i = 0; i < 12; i++) {
+            await tester.drag(
+              find.byType(ChatTimelineViewport),
+              const Offset(0, 400),
+            );
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          // The steps it joins begin above the screen.
+          await tester.drag(
+            find.byType(ChatTimelineViewport),
+            const Offset(0, -500),
+          );
+          await _settle(tester);
+          final before = _lines(tester);
+          check(before).length.isGreaterThan(4);
+          open(all);
+          for (var frame = 0; frame < 20; frame++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            final now = _lines(tester);
+            check(because: 'frame $frame', {
+              for (final line in before.keys) line: now[line],
+            }).deepEquals(before);
+          }
+        } finally {
+          await close();
+          gateway.close();
+          await tester.pump(const Duration(minutes: 1));
+        }
+      },
+    );
+  }
+
   testWidgets('read again, an answer of Open WebUI with tools moves nothing', (
     tester,
   ) async {
