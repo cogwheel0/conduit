@@ -5,6 +5,25 @@ part of 'chat_providers.dart';
 extension _ChatMessagesTaskMonitor on ChatMessagesNotifier {
   ActiveChatIds get _activeChats => _ref.read(activeChatIdsProvider.notifier);
 
+  /// Whether [chatId]'s answer ended after the server was [asked] what runs, and before
+  /// its words were listened to here, where nothing else says so. It is then over at
+  /// once, and the chat is read for the rest of it.
+  bool _endedUnheard(String chatId, int asked) {
+    if (!_activeChats.endedSince(chatId, asked) || !_hasStreamingAssistant) {
+      return false;
+    }
+    _cancelMessageStream();
+    _messages = [
+      ..._messages.sublist(0, _messages.length - 1),
+      _messages.last.copyWith(isStreaming: false),
+    ];
+    _scheduleConversationRefreshFromServer(
+      chatId,
+      source: 'an end before it was followed',
+    );
+    return true;
+  }
+
   void _ensureRemoteTaskMonitor() {
     if (!_hasOpenWebUiTaskRecoverableTail(
       _ref.read(activeConversationProvider),
