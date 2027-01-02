@@ -12,6 +12,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show TerminalFeatureEnabledNotifier, terminalFeatureEnabledProvider;
+import 'package:conduit_core/providers/unanswered_reads.dart';
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart'
@@ -316,6 +317,8 @@ void main() {
               ? TerminalListState.read
               : TerminalListState.failed,
         }, reason: '$settles, $status');
+        // It would read on.
+        container.dispose();
       }
     });
 
@@ -522,6 +525,93 @@ void main() {
       final listed = await service.getAvailableServers();
       expect(listed, isNot(isA<HalfReadTerminalServers>()));
       expect(listed.single.systemServerId, 'old box');
+    });
+
+    group('where a list could not be read,', () {
+      /// The provider's list, as it is published, [retry] being Riverpod's.
+      Future<(ProviderContainer, Future<List<String>> Function())> listing(
+        Duration? Function(int count, Object error) retry,
+      ) async {
+        final reads = UnansweredReads();
+        final container = ProviderContainer(
+          observers: [reads],
+          retry: retry,
+          overrides: [terminalServiceProvider.overrideWithValue(service)],
+        );
+        addTearDown(container.dispose);
+        reads.readAgainIn(container);
+        final whole = Completer<List<String>>();
+        container.listen(terminalAvailableServersProvider, (_, next) {
+          final servers = next.asData?.value;
+          if (next.isLoading ||
+              servers == null ||
+              servers is HalfReadTerminalServers ||
+              whole.isCompleted) {
+            return;
+          }
+          whole.complete([for (final it in servers) it.name]);
+        });
+        await container
+            .read(terminalAvailableServersProvider.future)
+            .then<void>((_) {}, onError: (Object _) {});
+        return (container, () => whole.future);
+      }
+
+      test('it is read again by itself', () async {
+        server.machinesStatus = HttpStatus.internalServerError;
+        final tries = <int>[];
+        final (_, whole) = await listing((count, error) {
+          // The server's: the cache the tab goes by isn't there.
+          if (error is! DioException) return null;
+          tries.add(count);
+          if (count == 2) server.machinesStatus = HttpStatus.ok;
+          return Duration.zero;
+        });
+        expect(await whole(), ['box']);
+        expect(tries, [0, 1, 2]);
+      });
+
+      test('it is read again once the server answers anything', () async {
+        final first = server.holdNext();
+        final listed = listing((_, _) => null);
+        await first.reached;
+        first.drop();
+        final (_, whole) = await listed;
+        await api.getUserSettings();
+        expect(await whole(), ['box']);
+      });
+
+      for (final half in [true, false]) {
+        test('${half ? 'half of it' : 'all of it'}, whoever reads the next one '
+            'gives it to all', () async {
+          server
+            ..machinesStatus = HttpStatus.forbidden
+            ..settingsFail = !half;
+          final (_, whole) = await listing((_, _) => null);
+          server
+            ..machinesStatus = HttpStatus.ok
+            ..settingsFail = false;
+          expect(await ask(), ['box']);
+          expect(await whole(), ['box']);
+        });
+      }
+
+      test('a terminal that runs keeps its connection until it ends', () async {
+        server.machinesStatus = HttpStatus.forbidden;
+        final (container, whole) = await listing((_, _) => null);
+        final running = container.read(
+          terminalConnectionStateProvider.notifier,
+        )..set(const TerminalConnectionState.connected());
+        server.machinesStatus = HttpStatus.ok;
+        expect(await ask(), ['box']);
+        await pumpEventQueue();
+        expect(
+          container.read(terminalAvailableServersProvider).value,
+          isA<HalfReadTerminalServers>(),
+        );
+        running.set(const TerminalConnectionState.disconnected());
+        expect(await whole(), ['box']);
+      });
     });
 
     test('is not read beside a read whose settings failed', () async {

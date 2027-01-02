@@ -81,6 +81,9 @@ final class GatedTerminalServer {
   /// Terminals listed after the server's own ("box").
   final List<Map<String, dynamic>> moreTerminals = <Map<String, dynamic>>[];
 
+  /// How many more reads of the terminals fail.
+  int listFailures = 0;
+
   /// The model each call to the per-model terminal named
   /// (`X-Machine-Model-Id`, as Open WebUI 0.14.1 reads it), in order.
   final List<String?> modelIds = <String?>[];
@@ -285,6 +288,10 @@ final class GatedTerminalServer {
         await sessionHold?.future;
         body = <String, dynamic>{'id': 'session-1'};
       case ('POST', '/api/v1/users/user/settings/update'):
+        body = <String, dynamic>{};
+      case ('GET', '/api/v1/terminals/') when listFailures > 0:
+        listFailures--;
+        response.statusCode = HttpStatus.internalServerError;
         body = <String, dynamic>{};
       case ('GET', '/api/v1/terminals/'):
         body = <Map<String, dynamic>>[

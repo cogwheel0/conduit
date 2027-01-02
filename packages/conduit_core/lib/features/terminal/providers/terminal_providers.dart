@@ -28,6 +28,7 @@ import 'package:conduit_core/utils/server_version_compat.dart';
 
 import '../models/terminal_agent_model.dart' show terminalAgentTerminalId;
 import '../models/terminal_models.dart';
+import '../services/terminal_list_standing.dart';
 import '../services/terminal_service.dart';
 import 'chat_terminals.dart' show isOwnTerminalId;
 
@@ -67,6 +68,27 @@ class TerminalsChanged extends Notifier<int> {
   void changed() => state++;
 }
 
+/// Reads the account's terminals again while they can't be, whoever was told so: as
+/// any list that failed, after a while and once the server answers again
+/// (`UnansweredReads`). Another value each time they could be read again
+/// ([TerminalListStanding.cameBack]), whoever read them.
+final terminalListReadAgainProvider = FutureProvider<Object?>((ref) async {
+  final service = ref.watch(terminalServiceProvider);
+  if (service == null) return null;
+  final standing = TerminalListStanding.of(service);
+  ref.onDispose(standing.changes.listen((_) => ref.invalidateSelf()).cancel);
+  // The read that failed is the first try: the next one waits as any does.
+  if (standing.failure case final failure?) {
+    if (failure.isNew) {
+      failure.isNew = false;
+      failure.rethrowIt();
+    }
+    await service.getAvailableServers();
+    standing.failure?.rethrowIt();
+  }
+  return standing.cameBack;
+});
+
 /// Whose a list of terminals is: the session's, by its client, and the chat's it was
 /// read for. Riverpod keeps the last list while the next is read, and when that
 /// fails, whoever it was for.
@@ -94,12 +116,45 @@ Future<List<TerminalServerInfo>> _terminalAvailableServers(Ref ref) {
 
   // Only the newest build publishes: Riverpod drops an earlier one's result.
   final load = ref.read(_terminalListLoadsProvider).start();
-  return _probeTerminalServers(
+  return _followTerminalList(
     ref,
     service,
-    sessionScopeId,
-    load,
+    _probeTerminalServers(ref, service, sessionScopeId, load),
   ).whenComplete(load.finish);
+}
+
+/// [read], made once more where it has failed, or half of it, as soon as anyone
+/// could read the list. Not while a terminal of the half runs: its connection would
+/// go with the list.
+Future<List<TerminalServerInfo>> _followTerminalList(
+  Ref ref,
+  TerminalService service,
+  Future<List<TerminalServerInfo>> read,
+) async {
+  var failed = false;
+  final standing = TerminalListStanding.of(service);
+  void readAgain() {
+    if (!failed || standing.failure != null) return;
+    if (ref.read(terminalConnectionStateProvider).isConnected) return;
+    ref.invalidateSelf();
+  }
+
+  ref.onDispose(standing.changes.listen((_) => readAgain()).cancel);
+  try {
+    final servers = await read;
+    if (servers is HalfReadTerminalServers) {
+      failed = true;
+      // It is no failure to Riverpod, which would try it again.
+      if (ref.mounted) {
+        ref.listen(terminalListReadAgainProvider, (_, _) {});
+        ref.listen(terminalConnectionStateProvider, (_, _) => readAgain());
+      }
+    }
+    return servers;
+  } catch (_) {
+    failed = true;
+    rethrow;
+  }
 }
 
 Future<List<TerminalServerInfo>> _probeTerminalServers(
@@ -123,7 +178,7 @@ Future<List<TerminalServerInfo>> _probeTerminalServers(
       )
       .toList(growable: false);
   final servers = listed is HalfReadTerminalServers
-      ? HalfReadTerminalServers(offered, listed.failure)
+      ? HalfReadTerminalServers(offered, listed.failure, error: listed.error)
       : offered;
   _listOwners[servers] = (service, sessionScopeId);
   // Nobody knows whether the other half has any.

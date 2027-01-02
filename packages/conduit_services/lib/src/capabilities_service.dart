@@ -10,6 +10,8 @@ import 'package:conduit_core/features/navigation/models/account_features.dart';
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/features/navigation/providers/account_features_provider.dart';
 import 'package:conduit_core/features/web_embed/web_embed_server_rule.dart';
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show terminalListReadAgainProvider;
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/navigation/routes.dart';
@@ -95,6 +97,14 @@ final class CapabilitiesService {
       tetherDevicesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.capabilitiesChanged, null),
     );
+    // So are they where a window was given none, as they could not be read.
+    _terminals = _container.listen<Object?>(
+      terminalListReadAgainProvider.select((terminals) => terminals.value),
+      (_, cameBack) {
+        if (cameBack == null) return;
+        _events?.emit(ConduitEventSpecs.capabilitiesChanged, null);
+      },
+    );
     _update();
   }
 
@@ -115,6 +125,7 @@ final class CapabilitiesService {
   late final ProviderSubscription<String?> _embedRule;
   late final ProviderSubscription<bool> _history;
   late final ProviderSubscription<int> _devices;
+  late final ProviderSubscription<Object?> _terminals;
 
   Capabilities _current = Capabilities.none;
   bool _historyOffered = false;
@@ -193,6 +204,7 @@ final class CapabilitiesService {
     _embedRule.close();
     _history.close();
     _devices.close();
+    _terminals.close();
   }
 
   /// The protocol's flags for [features]. [config] is the signed-in Open

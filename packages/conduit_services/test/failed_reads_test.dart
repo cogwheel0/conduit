@@ -7,6 +7,8 @@ import 'package:conduit_core/error/api_error.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_refused_reads.dart'
     show retryUnlessTailscaleRefused;
+import 'package:conduit_core/features/terminal/providers/terminal_providers.dart'
+    show terminalAvailableServersProvider, terminalServiceProvider;
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show toolsListProvider;
 import 'package:conduit_core/features/workspace/models/workspace_knowledge.dart';
@@ -515,6 +517,16 @@ void main() {
       time.elapse(const Duration(seconds: 7));
       expect(heard, 1);
       expect(machine(), 'Loom room');
+
+      // A saved chat's own read fails, with that list still there.
+      server.failing = '/api/v1/users/user/settings';
+      final read = container.read(terminalServiceProvider)!;
+      read.getAvailableServers().ignore();
+      time.elapse(const Duration(seconds: 1));
+      expect(container.read(terminalAvailableServersProvider).hasValue, isTrue);
+      server.failing = '';
+      time.elapse(const Duration(seconds: 7));
+      expect(heard, 2);
     });
   });
 
