@@ -46,6 +46,11 @@ struct NativeSttTaskWords {
       if isFinal { commit() }
     }
     guard isFinal else { return steps }
+    // No more words, but a full stop perhaps. A call would send that by itself.
+    if accumulates, pending.isEmpty, !formatted.isEmpty, formatted != committedFormatted {
+      committedFormatted = formatted
+      steps.append(.tell(finished.text(with: formatted), isFinal: true))
+    }
     let heardWords = !(pending.isEmpty && committedFormatted.isEmpty)
     endTask()
     steps.append(accumulates || heardWords ? .startNextTask : .heardNothing)

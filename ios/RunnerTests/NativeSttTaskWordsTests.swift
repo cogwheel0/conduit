@@ -159,6 +159,35 @@ final class NativeSttTaskWordsTests: XCTestCase {
     }
   }
 
+  /// The words went out after a silence. The task's own end adds the full stop.
+  func testADictationHasThePunctuationThatATaskEndsWith() {
+    let dictation = Recognizer(accumulates: true)
+    dictation.hears("Two herons")
+    dictation.silence()
+    dictation.ends("Two herons.")
+    XCTAssertEqual(dictation.finals, ["Two herons", "Two herons."])
+    dictation.ends("They flew.")
+    XCTAssertEqual(dictation.finals.last, "Two herons. They flew.")
+  }
+
+  func testACallSendsNoFullStopByItself() {
+    let call = Recognizer(accumulates: false)
+    call.hears("Two herons")
+    call.silence()
+    call.ends("Two herons.")
+    call.ends("They flew.")
+    XCTAssertEqual(call.finals, ["Two herons", "They flew."])
+    XCTAssertTrue(call.listens)
+  }
+
+  func testATaskThatEndsAsItsWordsWentOutTellsNothingAgain() {
+    let dictation = Recognizer(accumulates: true)
+    dictation.hears("Two herons.")
+    dictation.silence()
+    dictation.ends("Two herons.")
+    XCTAssertEqual(dictation.finals, ["Two herons."])
+  }
+
   /// The listen ends, which the call answers by listening again a few times.
   func testACallIsToldOfATaskThatHeardNobody() {
     let call = Recognizer(accumulates: false)
