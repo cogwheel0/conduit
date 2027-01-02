@@ -409,6 +409,11 @@ abstract base class CoreStrings {
   /// Generic error message for unexpected failures.
   String get errorMessage;
 
+  /// “{action}” didn't work. Try again.
+  ///
+  /// Something didn't work, said where it can't be seen what that was: a notice after its menu, sheet or page is gone. {action} is the name of what was pressed, as its button or row has it, such as “Group by Project” or “Delete Memory”.
+  String namedActionFailed(Object action);
+
   /// Retry
   ///
   /// Button label to try an action again.
@@ -1717,6 +1722,9 @@ final class _CoreStringsEn extends CoreStrings {
   String get errorMessage => 'Something went wrong. Please try again.';
 
   @override
+  String namedActionFailed(Object action) => '“$action” didn\'t work. Try again.';
+
+  @override
   String get retry => 'Retry';
 
   @override
@@ -2592,6 +2600,9 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get errorMessage => 'Něco se pokazilo. Zkuste to prosím znovu.';
+
+  @override
+  String namedActionFailed(Object action) => '„$action“ se nepovedlo. Zkuste to znovu.';
 
   @override
   String get retry => 'Zkusit znovu';
@@ -3471,6 +3482,9 @@ final class _CoreStringsDe extends CoreStrings {
   String get errorMessage => 'Etwas ist schief gelaufen. Bitte versuche es erneut.';
 
   @override
+  String namedActionFailed(Object action) => '„$action“ hat nicht geklappt. Versuche es noch einmal.';
+
+  @override
   String get retry => 'Erneut versuchen';
 
   @override
@@ -4346,6 +4360,9 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get errorMessage => 'Algo salió mal. Por favor, inténtalo de nuevo.';
+
+  @override
+  String namedActionFailed(Object action) => '«$action» no ha funcionado. Inténtalo de nuevo.';
 
   @override
   String get retry => 'Reintentar';
@@ -5225,6 +5242,9 @@ final class _CoreStringsFr extends CoreStrings {
   String get errorMessage => 'Une erreur s\'est produite. Veuillez réessayer.';
 
   @override
+  String namedActionFailed(Object action) => '« $action » n\'a pas fonctionné. Réessayez.';
+
+  @override
   String get retry => 'Réessayer';
 
   @override
@@ -6100,6 +6120,9 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get errorMessage => 'Qualcosa è andato storto. Riprova.';
+
+  @override
+  String namedActionFailed(Object action) => '“$action” non ha funzionato. Riprova.';
 
   @override
   String get retry => 'Riprova';
@@ -6979,6 +7002,9 @@ final class _CoreStringsJa extends CoreStrings {
   String get errorMessage => '問題が発生しました。もう一度お試しください。';
 
   @override
+  String namedActionFailed(Object action) => '「$action」はうまくいきませんでした。もう一度お試しください。';
+
+  @override
   String get retry => '再試行';
 
   @override
@@ -7854,6 +7880,9 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get errorMessage => '문제가 발생했습니다. 다시 시도해주세요.';
+
+  @override
+  String namedActionFailed(Object action) => '“$action” 작업을 하지 못했습니다. 다시 시도하세요.';
 
   @override
   String get retry => '다시 시도';
@@ -8733,6 +8762,9 @@ final class _CoreStringsNl extends CoreStrings {
   String get errorMessage => 'Er is iets misgegaan. Probeer het opnieuw.';
 
   @override
+  String namedActionFailed(Object action) => '“$action” is niet gelukt. Probeer het opnieuw.';
+
+  @override
   String get retry => 'Opnieuw proberen';
 
   @override
@@ -9608,6 +9640,9 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get errorMessage => 'Coś poszło nie tak. Spróbuj ponownie.';
+
+  @override
+  String namedActionFailed(Object action) => '„$action”: nie udało się. Spróbuj ponownie.';
 
   @override
   String get retry => 'Ponów';
@@ -10487,6 +10522,9 @@ final class _CoreStringsRu extends CoreStrings {
   String get errorMessage => 'Что-то пошло не так. Пожалуйста, попробуйте еще раз.';
 
   @override
+  String namedActionFailed(Object action) => '«$action»: не получилось. Попробуйте ещё раз.';
+
+  @override
   String get retry => 'Повторить';
 
   @override
@@ -11362,6 +11400,9 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get errorMessage => 'Niečo sa pokazilo. Skúste to, prosím, znova.';
+
+  @override
+  String namedActionFailed(Object action) => '„$action“ sa nepodarilo. Skúste to znova.';
 
   @override
   String get retry => 'Skúsiť znova';
@@ -12241,6 +12282,9 @@ final class _CoreStringsZh extends CoreStrings {
   String get errorMessage => '出了点问题。请重试。';
 
   @override
+  String namedActionFailed(Object action) => '“$action”未成功，请重试。';
+
+  @override
   String get retry => '重试';
 
   @override
@@ -13116,6 +13160,9 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get errorMessage => '出了點問題。請重試。';
+
+  @override
+  String namedActionFailed(Object action) => '「$action」未成功，請再試一次。';
 
   @override
   String get retry => '重試';

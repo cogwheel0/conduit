@@ -192,7 +192,7 @@ void main() {
       if (id == 'deleted') await store(id, 'Old text', deleted: true);
       await copy(id);
       expect(copied, isEmpty, reason: id);
-      expect(find.text(l10n.errorMessage), findsOneWidget, reason: id);
+      expect(find.text(l10n.namedActionFailed(l10n.copy)), findsOneWidget, reason: id);
       expect(find.text(l10n.noteCopiedToClipboard), findsNothing, reason: id);
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();

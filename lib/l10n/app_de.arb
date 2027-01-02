@@ -50,6 +50,7 @@
   "searchModels": "Modelle suchen...",
   "searchFiles": "Dateien suchen...",
   "errorMessage": "Etwas ist schief gelaufen. Bitte versuche es erneut.",
+  "namedActionFailed": "„{action}“ hat nicht geklappt. Versuche es noch einmal.",
   "closeButtonSemantic": "Schließen",
   "loadingContent": "Inhalt wird geladen",
   "noItems": "Keine Elemente",

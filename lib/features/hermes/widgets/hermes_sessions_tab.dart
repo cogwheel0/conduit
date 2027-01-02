@@ -802,7 +802,11 @@ class _SessionsMenu extends ConsumerWidget {
       await settings.setHermesGroupByProject(on);
     } on Object {
       if (page.mounted) {
-        UiUtils.showMessage(page, l10n.errorMessage, isError: true);
+        UiUtils.showMessage(
+          page,
+          l10n.namedActionFailed(l10n.hermesGroupByProject),
+          isError: true,
+        );
       }
     }
   }

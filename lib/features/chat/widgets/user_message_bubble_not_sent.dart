@@ -26,7 +26,7 @@ extension _NotSent on _UserMessageBubbleState {
           context,
           message: libreChatRefusalSentence(
             l10n,
-            l10n.errorMessage,
+            l10n.channelSendError,
             refusal,
             aMessage: true,
           ),
@@ -38,7 +38,7 @@ extension _NotSent on _UserMessageBubbleState {
       default:
         AdaptiveSnackBar.show(
           context,
-          message: l10n.errorMessage,
+          message: l10n.channelSendError,
           whileMeant: whileChatShown(context),
           type: AdaptiveSnackBarType.error,
         );

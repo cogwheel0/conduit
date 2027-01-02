@@ -50,6 +50,7 @@
   "searchModels": "Cerca modelli...",
   "searchFiles": "Cerca file...",
   "errorMessage": "Qualcosa è andato storto. Riprova.",
+  "namedActionFailed": "“{action}” non ha funzionato. Riprova.",
   "closeButtonSemantic": "Chiudi",
   "loadingContent": "Caricamento contenuto",
   "noItems": "Nessun elemento",

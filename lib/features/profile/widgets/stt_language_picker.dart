@@ -48,6 +48,7 @@ Future<void> showDeviceSttLanguagePickerSheet(
     final saved = await settingSaved(
       sheetContext,
       notifier.setVoiceLocaleId(localeId),
+      name: (l10n) => l10n.sttDeviceLanguage,
     );
     if (saved && sheetContext.mounted) {
       Navigator.of(sheetContext).pop();
@@ -85,7 +86,11 @@ Future<void> showDeviceSttLanguagePickerSheet(
       return;
     }
     if (context.mounted) {
-      await settingSaved(context, notifier.setVoiceLocaleId(normalized));
+      await settingSaved(
+        context,
+        notifier.setVoiceLocaleId(normalized),
+        name: (l10n) => l10n.sttDeviceLanguage,
+      );
     }
   }
 

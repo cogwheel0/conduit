@@ -11,6 +11,7 @@ import '../../core/services/native_sheet_bridge.dart';
 import '../../core/services/native_sheet_hydration_service.dart';
 import '../../core/utils/current_localizations.dart';
 import '../../core/utils/native_sheet_utils.dart';
+import '../../l10n/app_localizations.dart';
 import 'settings_pages.dart';
 
 const memoryListPageId = 'memory-manage';
@@ -203,7 +204,7 @@ class MemoryPages {
     await closed;
     if (await refused == null || asked != owner()) return;
     _unsaved.adds.add(words);
-    await _sayRefused();
+    await _sayRefused((l10n) => l10n.addMemory);
   }
 
   Future<void> _save(String memoryId, String content) async {
@@ -230,7 +231,7 @@ class MemoryPages {
     if (_memoryOf(memoryId) == null) {
       // Gone meanwhile: its words can still be a memory of their own.
       _unsaved.adds.add(words);
-      await _sayRefused();
+      await _sayRefused((l10n) => l10n.editMemory);
       return;
     }
     // Saved once more meanwhile: that one says how it ended.
@@ -241,7 +242,7 @@ class MemoryPages {
       _open[pageId] = words;
       await _drawEdit(memoryId, _refusedText, content: content, retry: true);
     } else {
-      await _sayRefused();
+      await _sayRefused((l10n) => l10n.editMemory);
     }
   }
 
@@ -256,7 +257,9 @@ class MemoryPages {
     final closed = _surface.closeDetail(_editPageId(memoryId));
     await _drawList();
     await closed;
-    if (await refused != null && asked == owner()) await _sayRefused();
+    if (await refused != null && asked == owner()) {
+      await _sayRefused((l10n) => l10n.deleteMemory);
+    }
   }
 
   Future<void> _clearAll() async {
@@ -265,7 +268,9 @@ class MemoryPages {
     final asked = owner();
     final refused = _refusalOf(_memories.clearAll(owner: listOwner));
     await _drawList();
-    if (await refused != null && asked == owner()) await _sayRefused();
+    if (await refused != null && asked == owner()) {
+      await _sayRefused((l10n) => l10n.clearAllMemories);
+    }
   }
 
   /// A memory's type or path, saved with the text that the server has.
@@ -299,7 +304,7 @@ class MemoryPages {
         retry: words != null,
       );
     } else {
-      await _sayRefused();
+      await _sayRefused((l10n) => l10n.editMemory);
     }
   }
 
@@ -354,8 +359,12 @@ class MemoryPages {
         .hydrateDetail(memoryListPageId);
   }
 
-  Future<void> _sayRefused() async {
-    say(_refusedText);
+  /// The page is left or gone: names what was [pressed].
+  Future<void> _sayRefused(
+    String Function(AppLocalizations l10n) pressed,
+  ) async {
+    final l10n = currentAppLocalizations();
+    say(l10n.namedActionFailed(pressed(l10n)));
     await _drawList();
   }
 

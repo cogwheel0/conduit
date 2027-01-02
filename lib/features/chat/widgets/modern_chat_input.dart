@@ -1677,7 +1677,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (mounted) {
         AdaptiveSnackBar.show(
           context,
-          message: AppLocalizations.of(context)!.errorMessage,
+          message: AppLocalizations.of(context)!.channelSendError,
           type: AdaptiveSnackBarType.error,
         );
       }
@@ -2916,7 +2916,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (ref.read(knowledgeCacheProvider).bases.isEmpty) {
       final l10n = AppLocalizations.of(context)!;
       _showComposerNotice(
-        basesRead ? l10n.noItemsToDisplay : l10n.errorMessage,
+        basesRead ? l10n.noItemsToDisplay : l10n.workspaceModelKnowledgeUnread,
         type: basesRead
             ? AdaptiveSnackBarType.info
             : AdaptiveSnackBarType.warning,
@@ -6300,7 +6300,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!mounted || generation != _voiceStartGeneration) return;
       if (!ok) {
         _showVoiceUnavailable(
-          AppLocalizations.of(context)?.errorMessage ??
+          AppLocalizations.of(context)?.voiceInputUnavailable ??
               'Voice input unavailable',
         );
         return;
@@ -6370,7 +6370,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               if (why != null || !saved) {
                 unawaited(
                   _showVoiceRefused(
-                    why ?? l10n.errorMessage,
+                    why ?? l10n.namedActionFailed(l10n.voiceInput),
                     run: run,
                     duration: Duration(seconds: why == null ? 2 : 6),
                   ),
@@ -6400,8 +6400,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
       if (!mounted) return;
       unawaited(
         _showVoiceRefused(
-          AppLocalizations.of(context)?.errorMessage ??
-              'Failed to start voice input',
+          _voiceInputFailed(context) ?? 'Failed to start voice input',
           run: run,
         ),
       );
@@ -6619,15 +6618,12 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     if (note == null) {
       ConduitHaptics.error();
-      if (widget.nativePage?.composerNotice(
-            AppLocalizations.of(context)!.errorMessage,
-          ) ??
-          false) {
-        return;
-      }
+      final l10n = AppLocalizations.of(context)!;
+      final failed = l10n.namedActionFailed(l10n.composerSaveDraftAsNote);
+      if (widget.nativePage?.composerNotice(failed) ?? false) return;
       AdaptiveSnackBar.show(
         context,
-        message: AppLocalizations.of(context)!.errorMessage,
+        message: failed,
         type: AdaptiveSnackBarType.error,
         duration: const Duration(seconds: 2),
       );
@@ -6727,4 +6723,9 @@ final class _NativeComposer implements NativeComposerPort {
 
   @override
   bool get holdsMentions => _input._controller.hasMentions;
+}
+
+String? _voiceInputFailed(BuildContext context) {
+  final l10n = AppLocalizations.of(context);
+  return l10n?.namedActionFailed(l10n.voiceInput);
 }

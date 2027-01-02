@@ -271,7 +271,8 @@ class _TerminalTabState extends ConsumerState<TerminalTab>
       TerminalBrowserFailure.upload => l10n.terminalUploadFailed,
       TerminalBrowserFailure.uploadNeedsHttps => l10n.serverTakesFilesHttpsOnly,
       TerminalBrowserFailure.createFolder => l10n.terminalFolderCreateFailed,
-      TerminalBrowserFailure.openPort => l10n.errorMessage,
+      TerminalBrowserFailure.openPort =>
+        l10n.openWebUiElicitationOpenLinkFailed,
     };
     _showSnackBar(message);
   }

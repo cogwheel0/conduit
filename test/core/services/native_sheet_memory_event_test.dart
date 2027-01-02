@@ -478,7 +478,7 @@ void main() {
       await native.control('memory-enabled', false);
       expect(native.patches.length, greaterThan(drawn));
       expect(shown(), isTrue);
-      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+      expect(find.text(_memoryRefused), findsOneWidget);
 
       // Drawn again for that, the page follows the next one.
       _MemoryOn.refusal = null;
@@ -521,7 +521,7 @@ void main() {
         );
         // One that a later flip replaced is no failure.
         expect(
-          find.text(AppLocalizationsEn().errorMessage),
+          find.text(_memoryRefused),
           refused == 2 ? findsOneWidget : findsNothing,
         );
         await tester.pumpAndSettle(const Duration(seconds: 10));
@@ -577,8 +577,8 @@ void main() {
       _MemoryOn.refusal = StateError('server unavailable');
       await native.control('memory-enabled', false);
 
-      expect(asked, [AppLocalizationsEn().errorMessage]);
-      expect(find.text(AppLocalizationsEn().errorMessage), findsNothing);
+      expect(asked, [_memoryRefused]);
+      expect(find.text(_memoryRefused), findsNothing);
     });
 
     testWidgets('keeps the system prompt on its page, and Retry sends it '
@@ -650,7 +650,7 @@ void main() {
       await leave();
       _MemoryOn.changeGate!.complete();
       await tester.pumpAndSettle();
-      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+      expect(find.textContaining('“System Prompt” wasn'), findsOneWidget);
 
       await native.detailAppeared('system-prompt');
       expect(rows(), contains(('system-prompt', 'Answer in rhyme.')));
@@ -682,7 +682,7 @@ void main() {
         native.container.read(settingsPagesProvider).closeRequests.keys,
         contains('memory-add'),
       );
-      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
+      expect(find.textContaining('“Add Memory”'), findsOneWidget);
 
       // The Retry row sends the text that failed, as the page's own row does.
       await native.control(retry.id, retry.value);
@@ -734,7 +734,7 @@ void main() {
         ),
         isNot(contains('memory-add')),
       );
-      expect(find.text(AppLocalizationsEn().errorMessage), findsWidgets);
+      expect(find.textContaining("didn't work"), findsWidgets);
 
       await leave('memory-add');
       await native.detailAppeared('memory-manage');
@@ -1496,3 +1496,5 @@ void main() {
     });
   });
 }
+
+final _memoryRefused = AppLocalizationsEn().namedActionFailed('Memory');

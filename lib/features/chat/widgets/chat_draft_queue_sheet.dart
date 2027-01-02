@@ -570,7 +570,7 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
         _say(
           error is ChatBackendNotReadyException
               ? chatBackendNotReadyMessage(l10n, error.reason)
-              : l10n.errorMessage,
+              : l10n.queuedDraftsSendFailed,
         );
         return;
       }

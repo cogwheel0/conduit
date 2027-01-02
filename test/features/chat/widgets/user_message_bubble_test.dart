@@ -333,7 +333,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('Something went wrong. Please try again.'),
+      find.text('Failed to send message'),
       findsOneWidget,
     );
   });

@@ -43,6 +43,8 @@ const _me = User(
 );
 
 const _failure = 'Something went wrong. Please try again.';
+const _editFailed = '“Edit Channel” didn\'t work. Try again.';
+const _mentionsFailed = '“Mentions Only” didn\'t work. Try again.';
 
 /// A private group as Open WebUI answers for it.
 const _stored = <String, dynamic>{
@@ -678,7 +680,7 @@ void main() {
               expect(find.textContaining('rock-pools'), findsOneWidget),
         );
 
-        expect(find.text(_failure), findsOneWidget);
+        expect(find.text(_editFailed), findsOneWidget);
         expect(find.textContaining('tide-pools'), findsOneWidget);
 
         // As it was filled in, from the notice and from the menu, until it is
@@ -748,7 +750,7 @@ void main() {
 
       await _rename(tester, openForm);
 
-      expect(find.text(_failure), findsNothing);
+      expect(find.text(_editFailed), findsNothing);
     });
   }
 
@@ -760,7 +762,7 @@ void main() {
       final (server, _) = await _open(tester, home);
       server.failing = '/c1/update';
       await _rename(tester, openForm);
-      expect(find.text(_failure), findsOneWidget);
+      expect(find.text(_editFailed), findsOneWidget);
       if (home is ChannelPage) {
         check(
           tester.getRect(find.byType(ChannelComposer)).bottom,
@@ -779,7 +781,7 @@ void main() {
         if (!fails) server.failing = null;
         await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
         await _answered(tester);
-        expect(find.text(_failure), fails ? findsOneWidget : findsNothing);
+        expect(find.text(_editFailed), fails ? findsOneWidget : findsNothing);
       }
       check(server.edits).length.equals(1);
       expect(find.text('All notes'), findsOneWidget);
@@ -804,7 +806,7 @@ void main() {
       final (server, _) = await _open(tester, home);
       server.failing = '/c1/update';
       await _rename(tester, openForm);
-      expect(find.text(_failure), findsOneWidget);
+      expect(find.text(_editFailed), findsOneWidget);
       server.endSession();
       await tester.pump();
       await tester.pump();
@@ -837,7 +839,7 @@ void main() {
           await _rename(tester, openForm);
 
           expect(find.text('All notes'), findsOneWidget);
-          expect(find.text(_failure), findsNothing);
+          expect(find.text(_editFailed), findsNothing);
         });
       }
 
@@ -854,7 +856,10 @@ void main() {
           await _muteOn[name]!(tester);
           await _answered(tester);
 
-          expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+          expect(
+            find.text(_mentionsFailed),
+            leaves ? findsNothing : findsOneWidget,
+          );
           await tester.pumpAndSettle(const Duration(seconds: 10));
         },
       );
@@ -885,7 +890,7 @@ void main() {
       await _rename(tester, _forms['list']!.$2);
 
       check(sidebar.isOpen).equals(!leaves);
-      expect(find.text(_failure), leaves ? findsNothing : findsOneWidget);
+      expect(find.text(_editFailed), leaves ? findsNothing : findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 10));
     });
   }

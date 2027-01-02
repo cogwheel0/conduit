@@ -796,7 +796,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
           duration: const Duration(seconds: 2),
         );
       case NoteAudioNotice.error:
-        _showError(l10n.errorMessage);
+        _showError(l10n.recordingDiscardFailed);
     }
   }
 
@@ -1024,7 +1024,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       setState(() => _draftFailed = true);
     } else {
       _showError(
-        AppLocalizations.of(context)!.errorMessage,
+        AppLocalizations.of(context)!.composerDraftSaveFailed,
         whileMeant: whileMeant,
       );
     }
@@ -2511,7 +2511,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         stackTrace: stackTrace,
         data: {'id': item.id, ...errorKind(error)},
       );
-      if (mounted) _showError(l10n.errorMessage);
+      if (mounted) _showError(l10n.recordingExportFailed);
     }
   }
 
@@ -2591,7 +2591,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       if (refreshed == NoteRefreshResult.exhausted && mounted) {
         AdaptiveSnackBar.show(
           context,
-          message: AppLocalizations.of(context)!.errorMessage,
+          message: AppLocalizations.of(context)!.noteRefreshFailed,
           type: AdaptiveSnackBarType.warning,
         );
       }
@@ -2776,7 +2776,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         shareOrigin: shareOrigin,
       );
     } catch (_) {
-      if (mounted) _showError(l10n.errorMessage);
+      if (mounted) _showError(l10n.nativeChatPageFileNotOpened);
     }
   }
 

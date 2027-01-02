@@ -55,4 +55,5 @@ Future<void> switchNewChatFolder(WidgetRef ref, String folderId) => settingSaved
   ref
       .read(newChatFolderChoiceProvider.notifier)
       .choose(ref.read(newChatFolderProvider) == folderId ? null : folderId),
+  name: (l10n) => l10n.newChatFolderUse,
 );

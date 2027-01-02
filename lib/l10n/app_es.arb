@@ -50,6 +50,7 @@
   "searchModels": "Buscar modelos...",
   "searchFiles": "Buscar archivos...",
   "errorMessage": "Algo salió mal. Por favor, inténtalo de nuevo.",
+  "namedActionFailed": "«{action}» no ha funcionado. Inténtalo de nuevo.",
   "closeButtonSemantic": "Cerrar",
   "loadingContent": "Cargando contenido",
   "noItems": "Sin elementos",

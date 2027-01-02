@@ -55,7 +55,7 @@ final class RefusedChannelEdit {
       context,
       message: channelUnreachable(error, online: online)
           ? l10n.unableToConnectServer
-          : l10n.errorMessage,
+          : l10n.namedActionFailed(l10n.channelEdit),
       type: AdaptiveSnackBarType.error,
       action: l10n.channelEdit,
       onActionPressed: () => unawaited(_openAgain()),
