@@ -457,14 +457,11 @@ void main() {
       }
     }
 
-    //PIC library-notes
     final row = tester.getRect(find.text(l10n.sidebarNotesTab));
     await tester.tap(find.text(l10n.sidebarNotesTab));
     await settle();
-    //PIC library-menu
     await tester.tap(find.text(l10n.artifacts));
     await settle();
-    //PIC library-loading
     check(server.asked).isNotEmpty();
     check(find.byType(ArtifactsListTab).evaluate()).length.equals(1);
     check(tester.getRect(find.text(l10n.artifacts)).top).equals(row.top);

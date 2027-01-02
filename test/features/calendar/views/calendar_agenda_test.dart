@@ -860,14 +860,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(item('ev-invite|'));
       await tester.pumpAndSettle();
-      //PIC rsvp-none
 
       await tester.tap(rsvp('No response yet'));
       await tester.pumpAndSettle();
-      //PIC rsvp-menu
       await tester.tap(find.text('Maybe'));
       await tester.pumpAndSettle();
-      //PIC rsvp-maybe
       expect(session.wire.writes.single.data, {'status': 'tentative'});
       expect(rsvp('Maybe'), findsOneWidget);
       expect(rsvp('No response yet'), findsNothing);

@@ -120,10 +120,11 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
       widget.controller.addListener(_onControllerChanged);
       _onControllerChanged();
     }
-    // The placeholder is fixed when the native field is created: a new
-    // field shows the new one, and is given the text and focus the old one
-    // had.
-    if (oldWidget.placeholder != widget.placeholder) {
+    // The placeholder and the height are fixed when the native field is
+    // created: a new field shows the new ones, and is given the text and focus
+    // the old one had.
+    if (oldWidget.placeholder != widget.placeholder ||
+        oldWidget.height != widget.height) {
       _generation++;
       _nativeText = '';
       final text = widget.controller.text;
@@ -256,6 +257,17 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
     scheduleMicrotask(() => _focusedByTap = false);
   }
 
+  /// The size that draws the field's words as large as [MediaQuery] says, null
+  /// where that is the system's own. The field multiplies it with the system's
+  /// text size, which Flutter's own clamps don't reach.
+  double? _fontSize(BuildContext context) {
+    const body = 17.0;
+    final system = MediaQueryData.fromView(View.of(context)).textScaler;
+    final wanted = MediaQuery.textScalerOf(context).scale(body);
+    final drawn = system.scale(body);
+    return wanted < drawn ? body * wanted / drawn : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final generation = _generation;
@@ -278,6 +290,7 @@ class _AdaptiveNativeSearchBarState extends State<AdaptiveNativeSearchBar> {
             },
             expandable: false,
             expandedHeight: widget.height,
+            labelFontSize: _fontSize(context),
             // The package's Cancel button collapses a bar that cannot expand
             // again, and the Flutter field it replaces has none.
             showCancelButton: false,
