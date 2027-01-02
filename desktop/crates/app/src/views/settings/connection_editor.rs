@@ -46,8 +46,15 @@ use super::controls;
 /// The sheet's width.
 pub const WIDTH: f32 = 580.;
 
-/// What runs with the list a change answered.
-pub type OnChange = Rc<dyn Fn(PersonalConnections, &mut App)>;
+/// What the editor tells the list it was opened from.
+pub enum Change {
+    /// The list a change answered.
+    List(PersonalConnections),
+    /// To be deleted: the editor is gone by then.
+    Delete(PersonalConnectionDto),
+}
+
+pub type OnChange = Rc<dyn Fn(Change, &mut App)>;
 
 const SPEC_TYPES: [&str; 2] = ["url", "json"];
 const AUTH_TYPES: [&str; 2] = ["bearer", "none"];
@@ -119,7 +126,6 @@ pub struct ConnectionEditorSheet {
     /// settles.
     pub reloading: bool,
     pub testing: bool,
-    pub deleting: bool,
     pub issues: Issues,
     /// Counts the requests answered (Save, Test, the switch, Delete). Each
     /// piece of feedback takes the count of the answer it came from as its
@@ -264,7 +270,6 @@ impl ConnectionEditorSheet {
             saving: false,
             reloading: false,
             testing: false,
-            deleting: false,
             issues: Issues::default(),
             answers: 0,
             issues_answer: 0,
@@ -300,7 +305,7 @@ impl ConnectionEditorSheet {
     }
 
     pub fn in_flight(&self) -> bool {
-        self.saving || self.reloading || self.testing || self.deleting
+        self.saving || self.reloading || self.testing
     }
 
     /// Test Connection, as its button presses it.
@@ -484,7 +489,7 @@ impl ConnectionEditorSheet {
                 match result {
                     Ok(list) => {
                         let stale = list.saved_for_previous_account;
-                        on_change(list, cx);
+                        on_change(Change::List(list), cx);
                         if stale {
                             // Saved for the account this was opened under;
                             // the form stays to say so.
@@ -597,7 +602,7 @@ impl ConnectionEditorSheet {
                             .chain(&list.terminals)
                             .find(|e| e.kind == s.kind && e.identity == identity)
                             .cloned();
-                        on_change(list, cx);
+                        on_change(Change::List(list), cx);
                         if let Some(entry) = fresh {
                             s.fill(entry, window, cx);
                         }
@@ -682,7 +687,7 @@ impl ConnectionEditorSheet {
                             s.enabled = saved.enabled;
                             s.entry = Some(saved.clone());
                         }
-                        (s.on_change)(list, cx);
+                        (s.on_change)(Change::List(list), cx);
                     }
                     Err(e) => {
                         log::warn!("integrations.save setEnabled: {e}");
@@ -712,44 +717,13 @@ impl ConnectionEditorSheet {
         )
         .destructive();
         let ask = sheet::ask_for_account(&self.stores, window, spec, cx);
-        let owner = self.owner.clone();
-        let kind = self.kind;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             if !ask.await {
                 return;
             }
-            let Ok(call) = this.update(cx, |s, cx| {
-                s.deleting = true;
-                s.error = None;
-                cx.notify();
-                s.rpc(cx)
-                    .call::<methods::IntegrationsSave>(&PersonalConnectionSave {
-                        owner,
-                        kind,
-                        op: PersonalEditOp::Remove,
-                        identity: Some(entry.identity.clone()),
-                        draft: None,
-                        enabled: None,
-                        fingerprint: None,
-                    })
-            }) else {
-                return;
-            };
-            let result = call.await;
             let _ = this.update(cx, |s, cx| {
-                s.deleting = false;
-                s.answers += 1;
-                match result {
-                    Ok(list) => {
-                        (s.on_change)(list, cx);
-                        sheet::dismiss(cx);
-                    }
-                    Err(e) => {
-                        log::warn!("integrations.save remove: {e}");
-                        s.error = Some(save_error(&e, &cx.l10n().clone()));
-                    }
-                }
-                cx.notify();
+                (s.on_change)(Change::Delete(entry), cx);
+                sheet::dismiss(cx);
             });
         })
         .detach();
@@ -1121,7 +1095,7 @@ impl SheetBody for ConnectionEditorSheet {
         let cancel = {
             let view = view.clone();
             Button::new("connection-cancel", l10n.cancel())
-                .disabled(self.saving || self.deleting)
+                .disabled(self.saving)
                 .on_click(Rc::new(move |_, window, cx| {
                     let _ = view.update(cx, |v, cx| v.cancel(window, cx));
                 }))
@@ -1157,7 +1131,7 @@ impl SheetBody for ConnectionEditorSheet {
     }
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving || self.deleting {
+        if self.saving {
             return;
         }
         if !self.is_dirty(cx) {

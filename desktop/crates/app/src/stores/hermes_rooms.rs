@@ -24,6 +24,7 @@ use gpui_kit::{App, AsyncApp, Context, Image, Task, WeakEntity};
 
 use super::Stores;
 use super::connection::ConnectionEvent;
+use super::leaving::Leaving;
 use super::list_retry::Returning;
 use super::navigation::{AreaItem, NavigationEvent, Selection};
 use super::rpc::Rpc;
@@ -136,6 +137,8 @@ pub struct HermesRoomsStore {
     /// What failed waits for the conversations to say if it is the gateway: the bots,
     /// the rooms.
     waits: (bool, bool),
+    /// Rooms disbanded here: left out of every list, also of one read meanwhile.
+    leaving: Leaving<HermesRoomDto>,
     /// Rooms Mark All as Read is marking: they show as read whatever a list
     /// read meanwhile says, until it answers.
     read_held: HashSet<String>,
@@ -276,6 +279,7 @@ impl HermesRoomsStore {
         self.generation += 1;
         self.bots = None;
         self.rooms = None;
+        self.leaving.clear();
         self.read_held.clear();
         self.read_hold = None;
         self.avatars.clear();
@@ -488,7 +492,32 @@ impl HermesRoomsStore {
         self.read_rooms(cx);
     }
 
-    fn held_read(&self, rooms: &mut HermesRooms) {
+    /// Room `room_id` is being disbanded: gone from the list. False where it was already.
+    pub fn room_leaves(&mut self, room_id: &str, cx: &mut Context<Self>) -> bool {
+        let first = self.leaving.leave(room_id);
+        if let Some(rooms) = &mut self.rooms {
+            self.leaving.hide(&mut rooms.rooms, |room| &room.id);
+        }
+        self.changed(cx);
+        first
+    }
+
+    /// Room `room_id` is not disbanded after all.
+    pub fn room_stays(&mut self, room_id: &str, cx: &mut Context<Self>) {
+        match &mut self.rooms {
+            Some(rooms) => {
+                self.leaving
+                    .back(room_id, &mut rooms.rooms, |room| &room.id);
+            }
+            None => {
+                self.leaving.gone(room_id);
+            }
+        }
+        self.changed(cx);
+    }
+
+    fn held_read(&mut self, rooms: &mut HermesRooms) {
+        self.leaving.hide(&mut rooms.rooms, |room| &room.id);
         for room in &mut rooms.rooms {
             if self.read_held.contains(&room.id) {
                 room.unread = false;
@@ -840,6 +869,11 @@ impl HermesRoomsStore {
     /// from before an account or connection change lists nothing.
     pub fn patch_listed(&mut self, room: HermesRoomDto, asked_in: u64, cx: &mut Context<Self>) {
         if asked_in != self.generation {
+            return;
+        }
+        // Being disbanded: for its row, should that come back.
+        if let Some(row) = self.leaving.saved(&room.id) {
+            *row = room;
             return;
         }
         if let Some(rooms) = &mut self.rooms {

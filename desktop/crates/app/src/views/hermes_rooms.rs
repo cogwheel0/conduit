@@ -259,14 +259,14 @@ pub fn confirm_disband(stores: &Stores, room_id: &str, window: &mut Window, cx: 
     confirm_disband_then(stores, room_id, window, cx, |_| {});
 }
 
-/// [`confirm_disband`], running `disbanded` once the room is disbanded
-/// (and the store still on the account, gateway and connection asked).
+/// [`confirm_disband`], running `asked` with the yes. The room is gone from then on;
+/// refused, it is in the list again, and that is told.
 pub fn confirm_disband_then(
     stores: &Stores,
     room_id: &str,
     window: &mut Window,
     cx: &mut App,
-    disbanded: impl FnOnce(&mut App) + 'static,
+    asked: impl FnOnce(&mut App) + 'static,
 ) {
     let l = cx.l10n().clone();
     let name = stores
@@ -311,22 +311,32 @@ pub fn confirm_disband_then(
         let Some(call) = call else {
             return;
         };
+        let first = cx.update(|cx| {
+            let rooms = &stores.hermes_rooms;
+            if !rooms.update(cx, |r, cx| r.room_leaves(&room_id, cx)) {
+                return false;
+            }
+            let shown = Selection::Area(AreaItem::HermesRoom(room_id.clone()));
+            if *stores.navigation.read(cx).selection() == shown {
+                stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
+            }
+            asked(cx);
+            true
+        });
+        if !first {
+            return;
+        }
         let result = call.await;
         if !current(cx) {
             return;
         }
         cx.update(|cx| match result {
-            Ok(_) => {
-                let shown = Selection::Area(AreaItem::HermesRoom(room_id.clone()));
-                if *stores.navigation.read(cx).selection() == shown {
-                    stores.navigation.update(cx, |n, cx| n.new_chat(false, cx));
-                }
-                stores.hermes_rooms.update(cx, |r, cx| r.refresh(cx));
-                disbanded(cx);
-            }
+            Ok(_) => stores.hermes_rooms.update(cx, |r, cx| r.refresh(cx)),
             Err(e) => {
                 log::warn!("hermes.rooms.disband: {e}");
-                let text = failure_text(&e, &cx.l10n().clone());
+                (stores.hermes_rooms).update(cx, |r, cx| r.room_stays(&room_id, cx));
+                let l = cx.l10n().clone();
+                let text = format!("{}\n{}", l.delete_refused(&name), failure_text(&e, &l));
                 tell(&stores, &opened, NoticeLevel::Warning, text, cx);
             }
         });
@@ -395,6 +405,7 @@ mod tests {
 
     #[gpui_kit::test]
     fn a_disband_answered_after_the_store_moved_on_changes_nothing_shown(cx: &mut TestAppContext) {
+        // The room's page is left with the yes.
         let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
         vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
         daemon.returns::<methods::HermesRoomsDisband>(OkResult { ok: true });
@@ -405,9 +416,18 @@ mod tests {
         let held = daemon.hold::<methods::HermesRoomsDisband>();
         vcx.update(|window, cx| super::confirm_disband(&stores, "r1", window, cx));
         vcx.run_until_parked();
+        assert_ne!(
+            stores
+                .navigation
+                .read_with(vcx, |n, _| n.selection().clone()),
+            shown
+        );
         // Another account (or gateway) takes charge while it is out, and
         // shows a room of the same id.
         stores.hermes_rooms.update(vcx, |h, cx| h.reset(cx));
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::HermesRoom("r1".into()), cx)
+        });
         drop(held);
         vcx.run_until_parked();
         assert_eq!(
@@ -416,6 +436,41 @@ mod tests {
                 .read_with(vcx, |n, _| n.selection().clone()),
             shown
         );
+    }
+
+    /// A room disbanded is out of the list with the yes, also of one read meanwhile, and
+    /// back in its place, which is told, where that is refused.
+    #[gpui_kit::test]
+    fn a_room_disbanded_is_gone_at_once(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(true))));
+        let list: conduit_protocol::HermesRooms = serde_json::from_value(serde_json::json!({
+            "available": true,
+            "rooms": [{"id": "r1", "name": "Seed swap"}, {"id": "r2", "name": "Compost"}],
+        }))
+        .unwrap();
+        daemon.returns::<methods::HermesRoomsList>(list.clone());
+        daemon.once::<methods::HermesRoomsDisband>(Err(conduit_daemon::RpcError::internal("no")));
+        (stores.hermes_rooms).update(vcx, |h, cx| h.adopt_rooms(list.clone(), cx));
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            stores.hermes_rooms.read_with(vcx, |h, _| {
+                let ids: Vec<_> = h.room_list().iter().map(|r| r.id.clone()).collect();
+                ids.join(" ")
+            })
+        };
+        let held = daemon.hold::<methods::HermesRoomsDisband>();
+        vcx.update(|window, cx| super::confirm_disband(&stores, "r1", window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "r2");
+        (stores.hermes_rooms).update(vcx, |h, cx| h.adopt_rooms(list, cx));
+        assert_eq!(shown(vcx), "r2", "a list read meanwhile");
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "r1 r2", "refused");
+        let told = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
+        assert!(told.is_some_and(|t| t.contains("Seed swap")));
     }
 
     /// What a gateway said of a room is told while its connection is in use, not under

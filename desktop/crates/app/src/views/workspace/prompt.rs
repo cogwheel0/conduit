@@ -112,6 +112,8 @@ pub struct PromptEditor {
     pub history: Option<WorkspacePromptHistory>,
     /// The versions deleted here that the daemon has not answered for.
     leaving: Leaving<WorkspacePromptVersion>,
+    /// The version being made the live one, and the one that the server has.
+    live: Option<(String, Option<String>)>,
     history_failed: bool,
     initial: PromptForm,
     /// The command was typed, so the name no longer fills it.
@@ -204,6 +206,7 @@ impl PromptEditor {
             preview: None,
             history: None,
             leaving: Leaving::default(),
+            live: None,
             history_failed: false,
             initial: PromptForm::default(),
             command_typed: false,
@@ -292,9 +295,19 @@ impl PromptEditor {
         cx.notify();
     }
 
+    /// What was asked for and isn't answered yet, over the history as it was read.
     fn hide_leaving(&mut self) {
         if let Some(history) = &mut self.history {
             self.leaving.hide(&mut history.versions, |v| &v.id);
+        }
+        if let Some((id, _)) = self.live.clone() {
+            self.mark_live(Some(&id));
+        }
+    }
+
+    fn mark_live(&mut self, id: Option<&str>) {
+        for version in self.history.iter_mut().flat_map(|h| &mut h.versions) {
+            version.production = Some(version.id.as_str()) == id;
         }
     }
 
@@ -562,6 +575,16 @@ impl PromptEditor {
                 cx.notify();
             }
             "production" => {
+                // Marked at once; refused, the one before is.
+                let said = match self.live.take() {
+                    Some((_, said)) => said,
+                    None => self.production_version().map(|v| v.id),
+                };
+                let id = version.id.clone();
+                self.live = Some((id.clone(), said));
+                self.mark_live(Some(&id));
+                self.failure = None;
+                cx.notify();
                 let call = self.rpc.call::<methods::WorkspacePromptSetVersion>(
                     &WorkspacePromptVersionRef {
                         prompt_id,
@@ -574,6 +597,19 @@ impl PromptEditor {
                     let _ = handle.update(cx, |_, window, cx| {
                         let _ = this.update(cx, |s, cx| {
                             let l = cx.l10n().clone();
+                            // Another one was asked for since: that one's answer counts.
+                            let said = match &mut s.live {
+                                Some((wanted, said)) if *wanted != id => {
+                                    if result.is_ok() {
+                                        *said = Some(id);
+                                    }
+                                    return;
+                                }
+                                // Refused after the one asked for since was answered:
+                                // no mark is its own.
+                                None if result.is_err() => return,
+                                live => live.take().and_then(|(_, said)| said),
+                            };
                             match result {
                                 Ok(detail) => {
                                     if !s.is_dirty(cx) {
@@ -592,6 +628,7 @@ impl PromptEditor {
                                 }
                                 Err(e) => {
                                     log::warn!("workspace.promptSetVersion: {e}");
+                                    s.mark_live(said.as_deref());
                                     s.failure = Some(editor::failure_text(&e, &l));
                                 }
                             }
@@ -1177,6 +1214,9 @@ impl Render for PromptEditor {
         )
     }
 }
+
+#[cfg(test)]
+mod live_tests;
 
 #[cfg(test)]
 mod tests {

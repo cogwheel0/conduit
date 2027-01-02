@@ -1,6 +1,6 @@
-//! A room's new name, when Room Info changed nothing else: the daemon shows it at once in
-//! the room and in the list, so the sheet goes. Refused, a notice opens it again with the
-//! name as it was typed.
+//! Saving Room Info: the daemon shows a new name, what the room is for and who answers at
+//! once, so the sheet goes. Refused, a notice opens it again with everything as it was
+//! typed.
 
 use conduit_protocol::NoticeLevel;
 
@@ -11,33 +11,44 @@ use crate::stores::rpc::Rpc;
 use crate::stores::toasts::Retry;
 
 impl RoomInfoSheet {
-    /// Whether the name was all there was to save, and the sheet is gone.
-    pub(super) fn renames(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some(initial) = self.initial.as_ref() else {
-            return false;
+    /// Sends what has changed, and is gone.
+    pub(super) fn send(&mut self, cx: &mut Context<Self>) {
+        let (Some(initial), Some(rpc)) = (
+            self.initial.as_ref(),
+            self.stores.hermes_rooms.read(cx).rpc(),
+        ) else {
+            return;
         };
-        if self.edit.context() != initial.context() {
-            return false;
-        }
-        let Some(rpc) = self.stores.hermes_rooms.read(cx).rpc() else {
-            return false;
+        let edit = self.edit.clone();
+        let (room_id, connection) = (self.room_id.clone(), self.connection.clone());
+        let changes = Changes {
+            rename: (edit.name.trim() != initial.name.trim()).then(|| HermesRoomRename {
+                room_id: room_id.clone(),
+                name: edit.name.trim().to_string(),
+                connection: connection.clone(),
+            }),
+            context: (edit.context() != initial.context()).then(|| HermesRoomContextEdit {
+                room_id: room_id.clone(),
+                context: edit.context(),
+                connection,
+            }),
+            room_id,
+            before: initial.name.clone(),
+            edit,
         };
-        let rename = HermesRoomRename {
-            room_id: self.room_id.clone(),
-            name: self.edit.name.trim().to_string(),
-            connection: self.connection.clone(),
-        };
-        send(self.stores.clone(), rpc, initial.name.clone(), rename, cx);
+        send(self.stores.clone(), rpc, changes, cx);
         // The press can come twice before the sheet is gone.
         self.saving = true;
         sheet::dismiss(cx);
-        true
     }
 
-    /// The name typed before, over the settings that are there now.
+    /// What was typed before, over the settings that are there now.
     pub(super) fn fill_in_typed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(name) = self.typed.take() {
-            self.type_into("name", &name, window, cx);
+        if let Some(typed) = self.typed.take() {
+            self.type_into("name", &typed.name, window, cx);
+            self.type_into("purpose", &typed.purpose, window, cx);
+            self.type_into("notes", &typed.notes, window, cx);
+            self.edit = typed;
         }
     }
 
@@ -70,57 +81,91 @@ impl RoomInfoSheet {
     }
 }
 
-fn send(stores: Stores, rpc: Rpc, before: String, rename: HermesRoomRename, cx: &mut App) {
+/// What Room Info of `room_id`, then named `before`, sends of `edit`.
+struct Changes {
+    room_id: String,
+    before: String,
+    edit: RoomEdit,
+    rename: Option<HermesRoomRename>,
+    context: Option<HermesRoomContextEdit>,
+}
+
+fn send(stores: Stores, rpc: Rpc, changes: Changes, cx: &mut App) {
     let rooms = stores.hermes_rooms.clone();
     let asked_in = rooms.read(cx).generation();
     // The same after a reconnect, which the generation isn't.
-    let of = rooms.read(cx).room_key(&rename.room_id);
+    let of = rooms.read(cx).room_key(&changes.room_id);
     let opened = stores.hermes_admin.read(cx).opened();
     cx.spawn(async move |cx: &mut AsyncApp| {
-        let result = rpc.call::<methods::HermesRoomsRename>(&rename).await;
-        cx.update(|cx| match result {
-            Ok(room) => rooms.update(cx, |h, cx| h.patch_listed(room, asked_in, cx)),
-            Err(e) => {
-                log::warn!("hermes.rooms.rename: {e}");
-                let again = stores.clone();
-                let say = move |cx: &mut App| {
-                    if rooms.read(cx).room_key(&rename.room_id) == of {
-                        offer_again(again, before, rename.name, of, cx);
-                    }
-                };
-                unless_left(&stores, &opened, say, cx);
+        let mut refused = None;
+        let name_alone = changes.context.is_none();
+        if let Some(rename) = &changes.rename {
+            match rpc.call::<methods::HermesRoomsRename>(rename).await {
+                Ok(room) => {
+                    cx.update(|cx| rooms.update(cx, |h, cx| h.patch_listed(room, asked_in, cx)));
+                }
+                Err(e) => refused = Some(e),
             }
+        }
+        if let Some(context) = &changes.context
+            && let Err(e) = rpc.call::<methods::HermesRoomsSaveContext>(context).await
+        {
+            refused.get_or_insert(e);
+        }
+        cx.update(|cx| {
+            let l = cx.l10n().clone();
+            let Some(e) = refused else {
+                if !name_alone {
+                    tell(&stores, &opened, NoticeLevel::Info, l.saved(), cx);
+                }
+                return;
+            };
+            log::warn!("hermes room save: {e}");
+            let text = if name_alone {
+                l.desktop_hermes_room_rename_refused(&changes.before)
+            } else {
+                format!("{}\n{}", changes.before, failure_text(&e, &l))
+            };
+            let again = stores.clone();
+            let say = move |cx: &mut App| {
+                if rooms.read(cx).room_key(&changes.room_id) == of {
+                    offer_again(again, text, changes.edit, of, cx);
+                }
+            };
+            unless_left(&stores, &opened, say, cx);
         });
     })
     .detach();
 }
 
-/// The notice of a refused `name`, for the room `of`. Its button opens Room Info with
-/// that. Where it can't, as with another sheet down, the notice is there again.
-fn offer_again(stores: Stores, before: String, name: String, of: RoomKey, cx: &mut App) {
-    let text = cx.l10n().desktop_hermes_room_rename_refused(&before);
+/// The notice `text` of a refused `edit`, for the room `of`. Its button opens Room Info
+/// with that. Where it can't, as with another sheet down, the notice is there again.
+fn offer_again(stores: Stores, text: String, edit: RoomEdit, of: RoomKey, cx: &mut App) {
     let label = cx.l10n().desktop_hermes_room_info_menu();
     let about = format!("hermes-room-rename:{}", of.room);
     let toasts = stores.toasts.clone();
     // Pressed, its window is the active one, and busy until the press is over.
-    let run = Retry::new(move |cx| {
-        let (stores, before) = (stores.clone(), before.clone());
-        let (name, of) = (name.clone(), of.clone());
-        cx.defer(move |cx| {
-            // In another account or connection there is nothing to open any more.
-            let same = stores.hermes_rooms.read(cx).room_key(&of.room) == of;
-            if same && !open_with(&stores, &name, &of, cx) {
-                offer_again(stores, before, name, of, cx);
-            }
-        })
+    let run = Retry::new({
+        let text = text.clone();
+        move |cx| {
+            let (stores, text) = (stores.clone(), text.clone());
+            let (edit, of) = (edit.clone(), of.clone());
+            cx.defer(move |cx| {
+                // In another account or connection there is nothing to open any more.
+                let same = stores.hermes_rooms.read(cx).room_key(&of.room) == of;
+                if same && !open_with(&stores, &edit, &of, cx) {
+                    offer_again(stores, text, edit, of, cx);
+                }
+            })
+        }
     });
     toasts.update(cx, |t, cx| {
         t.show_with_action(NoticeLevel::Error, text, label, run, about, cx)
     });
 }
 
-/// Opens Room Info of the room `of` with `name` typed. Whether it is open.
-fn open_with(stores: &Stores, name: &str, of: &RoomKey, cx: &mut App) -> bool {
+/// Opens Room Info of the room `of` with `edit` typed. Whether it is open.
+fn open_with(stores: &Stores, edit: &RoomEdit, of: &RoomKey, cx: &mut App) -> bool {
     let Some(window) = cx.active_window() else {
         return false;
     };
@@ -130,11 +175,11 @@ fn open_with(stores: &Stores, name: &str, of: &RoomKey, cx: &mut App) -> bool {
     // Only the room on screen has its settings.
     let room = AreaItem::HermesRoom(of.room.clone());
     stores.navigation.update(cx, |n, cx| n.open_item(room, cx));
-    let (stores, id, name) = (stores.clone(), of.room.clone(), name.to_string());
+    let (stores, id, edit) = (stores.clone(), of.room.clone(), edit.clone());
     let opened = window.update(cx, |_, window, cx| {
         sheet::open(window, WIDTH, cx, move |w, cx| {
             let mut info = RoomInfoSheet::new(stores, id, true, w, cx);
-            info.typed = Some(name);
+            info.typed = Some(edit);
             if info.initial.is_some() {
                 info.fill_in_typed(w, cx);
             }

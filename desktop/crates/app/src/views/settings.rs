@@ -3140,7 +3140,7 @@ impl Render for SettingsView {
         let mut frame = SettingsWindow::new(tabs, selected.id(), SETTINGS_SIDEBAR)
             .title(l10n.desktop_settings_title())
             .page_title(self.tab.label(&l10n))
-            .scroll(self.scroll.handle.clone())
+            .scroll(self.scroll.showing(self.tab, window, cx))
             .search(search)
             .account(card)
             .empty(l10n.no_results())

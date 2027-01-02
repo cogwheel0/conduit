@@ -34,6 +34,8 @@ use crate::views::forms::{self, field, form_group, form_row};
 
 use super::controls::{self, Choice, popup, value};
 
+mod status;
+
 /// The gender choices (core's `kProfileGenderChoices`): `""` is "prefer not
 /// to say", `custom` reveals a field for the user's own words.
 pub const GENDERS: [&str; 4] = ["", "male", "female", "custom"];
@@ -76,6 +78,8 @@ pub struct ProfilePane {
     pub status_message: Entity<InputState>,
     /// The last status change: set (`true`) or failed.
     pub status_note: Option<bool>,
+    /// A status is on its way: one at a time.
+    status_out: bool,
     /// The photo, decoded once per `data:` URL.
     photo: Option<(String, Arc<gpui_kit::Image>)>,
     /// The API key section: made when drawn, and dropped with the key it
@@ -161,6 +165,7 @@ impl ProfilePane {
             status_emoji,
             status_message,
             status_note: None,
+            status_out: false,
             photo: None,
             security: None,
             variables: Default::default(),
@@ -255,153 +260,6 @@ impl ProfilePane {
         }
         self.profile = Some(profile);
         cx.notify();
-    }
-
-    /// The status fields as typed.
-    fn typed_status(&self, cx: &App) -> (String, String) {
-        (
-            forms::raw(&self.status_emoji, cx),
-            forms::raw(&self.status_message, cx),
-        )
-    }
-
-    fn fill_status(&self, profile: &ProfileDto, window: &mut Window, cx: &mut Context<Self>) {
-        let values = [
-            (&self.status_emoji, profile.status_emoji.clone()),
-            (&self.status_message, profile.status_message.clone()),
-        ];
-        for (input, value) in values {
-            input.update(cx, |s, cx| {
-                s.set_value(value.unwrap_or_default(), window, cx)
-            });
-        }
-    }
-
-    /// Set Status (the emoji and message as typed), or Clear Status.
-    pub fn set_status(&mut self, clear: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || !self.profile.as_ref().is_some_and(|p| p.status_editable) {
-            return;
-        }
-        let edit = if clear {
-            ProfileStatusEdit::default()
-        } else {
-            ProfileStatusEdit {
-                emoji: forms::text(&self.status_emoji, cx),
-                message: forms::text(&self.status_message, cx),
-            }
-        };
-        let call = self.rpc(cx).call::<methods::ProfileSetStatus>(&edit);
-        let sent = self.typed_status(cx);
-        self.busy = true;
-        self.status_note = None;
-        cx.notify();
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                let _ = this.update_in(cx, |s, window, cx| {
-                    s.busy = false;
-                    match result {
-                        Ok(profile) => {
-                            // Typed over while it was out: the typing stays.
-                            if s.typed_status(cx) == sent {
-                                s.fill_status(&profile, window, cx);
-                            }
-                            s.profile = Some(profile);
-                            s.status_note = Some(true);
-                            s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
-                        }
-                        Err(e) => {
-                            log::warn!("profile.setStatus: {e}");
-                            s.status_note = Some(crate::stores::rpc::was_written(&e));
-                        }
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .detach();
-    }
-
-    /// Status: its emoji and message, Set Status and Clear Status. Only
-    /// where the server lets accounts set one.
-    fn status_group(
-        &self,
-        p: &ProfileDto,
-        l10n: &L10n,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if !p.status_editable {
-            return None;
-        }
-        let rows = vec![
-            field(
-                l10n.desktop_status_emoji(),
-                &self.status_emoji,
-                None,
-                None,
-                window,
-                cx,
-            )
-            .into_any_element(),
-            field(
-                l10n.desktop_status_message(),
-                &self.status_message,
-                None,
-                None,
-                window,
-                cx,
-            )
-            .into_any_element(),
-        ];
-        let view = cx.entity().downgrade();
-        let set = Button::new("profile-status-set", l10n.desktop_set_status())
-            .primary()
-            .disabled(self.busy)
-            .on_click(Rc::new({
-                let view = view.clone();
-                move |_, window, cx| {
-                    let _ = view.update(cx, |v, cx| v.set_status(false, window, cx));
-                }
-            }));
-        let has_status = p
-            .status_emoji
-            .as_deref()
-            .is_some_and(|e| !e.trim().is_empty())
-            || p.status_message
-                .as_deref()
-                .is_some_and(|m| !m.trim().is_empty());
-        let clear = Button::new("profile-status-clear", l10n.desktop_clear_status())
-            .disabled(self.busy || !has_status)
-            .on_click(Rc::new(move |_, window, cx| {
-                let _ = view.update(cx, |v, cx| v.set_status(true, window, cx));
-            }));
-        let note = self.status_note.map(|ok| {
-            let text = if ok {
-                l10n.desktop_status_updated()
-            } else {
-                l10n.desktop_action_failed()
-            };
-            forms::form_note(text, ok, cx)
-        });
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(8.))
-                .child(conduit_components::views::kit::group_title(
-                    l10n.account_status(),
-                    cx,
-                ))
-                .child(form_group(rows, cx))
-                .children(note)
-                .child(controls::buttons(vec![
-                    clear.into_any_element(),
-                    set.into_any_element(),
-                ]))
-                .into_any_element(),
-        )
     }
 
     /// The gender pop-up's choice.
@@ -1395,6 +1253,28 @@ mod tests {
             assert!(p.status_emoji.read(cx).value().is_empty());
             assert!(p.status_message.read(cx).value().is_empty());
         });
+        // It shows at the press; refused, the one before does, and the words are kept.
+        daemon.once::<methods::ProfileSetStatus>(Err(conduit_daemon::RpcError::internal("no")));
+        let held = daemon.hold::<methods::ProfileSetStatus>();
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Pruning", window, cx));
+            p.set_status(false, window, cx);
+        });
+        let shown = |vcx: &mut VisualTestContext| {
+            view.read_with(vcx, |p, _| {
+                p.profile.as_ref().unwrap().status_message.clone()
+            })
+        };
+        assert_eq!(shown(vcx).as_deref(), Some("Pruning"));
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), None);
+        view.read_with(vcx, |p, cx| {
+            assert_eq!(p.status_message.read(cx).value(), "Pruning");
+            assert_eq!(p.status_note, Some(false));
+        });
+        assert!(vcx.debug_bounds("profile-status-error").is_some());
         // Set, with a profile that then couldn't be read: not told as failed.
         let mut written =
             conduit_daemon::RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
@@ -1409,7 +1289,7 @@ mod tests {
             p.set_status(false, window, cx);
         });
         vcx.run_until_parked();
-        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 3);
+        assert_eq!(daemon.calls::<methods::ProfileSetStatus>().len(), 4);
     }
 
     #[gpui_kit::test]
