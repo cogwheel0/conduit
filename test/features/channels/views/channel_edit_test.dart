@@ -657,7 +657,9 @@ void main() {
 
     for (final (what, path) in [('read', '/c1'), ('saved', '/c1/update')]) {
       testWidgets('a rename on the channel $name shows at once, and says when '
-          'the channel could not be $what', (tester) async {
+          'the channel could not be $what, and keeps what was filled in', (
+        tester,
+      ) async {
         final (server, _) = await _open(tester, home);
         server.failing = path;
 
@@ -670,9 +672,64 @@ void main() {
 
         expect(find.text(_failure), findsOneWidget);
         expect(find.textContaining('tide-pools'), findsOneWidget);
+
+        // As it was filled in, from the notice and from the menu, until it is
+        // cancelled.
+        final action = find.widgetWithText(TextButton, 'Edit Channel');
+        Finder field(String words) => find.widgetWithText(TextField, words);
+        await tester.tap(action);
+        await tester.pumpAndSettle();
+        expect(field('rock-pools'), findsOneWidget);
+        expect(field('Low water'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+        await _answered(tester);
         await tester.pumpAndSettle(const Duration(seconds: 10));
+        expect(action, findsNothing);
+
+        await openForm(tester);
+        await tester.pumpAndSettle();
+        expect(field('rock-pools'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ConduitTextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Discard'));
+        await tester.pumpAndSettle();
+        await openForm(tester);
+        await tester.pumpAndSettle();
+        expect(field('tide-pools'), findsOneWidget);
+        await tester.tap(find.widgetWithText(ConduitTextButton, 'Cancel'));
+        await tester.pumpAndSettle();
       });
     }
+
+    testWidgets('the notice of a refused rename on the channel $name opens the '
+        'channel as it is by then', (tester) async {
+      final (server, container) = await _open(tester, home);
+      server.failing = '/c1/update';
+      await _rename(tester, openForm);
+      server.failing = null;
+      final list = container.read(channelsListProvider.notifier);
+      unawaited(
+        list.edit(
+          container.read(channelsListProvider).requireValue.single,
+          name: 'rock-pools-2',
+          description: 'Low water',
+        ),
+      );
+      await _answered(tester);
+      check(server.edits).length.equals(1);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Edit Channel'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'rock-pools-2').last,
+        'tide-pools',
+      );
+      await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+      await _answered(tester);
+      check(server.edits).length.equals(2);
+      check((server.edits.last! as Map)['name']).equals('tide-pools');
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+    });
 
     testWidgets('a rename on the channel $name that fails for the account '
         'before says nothing', (tester) async {

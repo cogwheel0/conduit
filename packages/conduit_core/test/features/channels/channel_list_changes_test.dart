@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/channels/providers/refused_channel_edits.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -207,6 +208,37 @@ void main() {
     await again;
     check(shown().first.isPrivate).isTrue();
     check(open()!.isPrivate).isTrue();
+  });
+
+  test('a refused edit is kept for the form, until the channel is edited again',
+      () async {
+    final row = shown().first;
+    ChannelEdit? kept() =>
+        container.read(refusedChannelEditsProvider).of('reef');
+    Future<void> refused(Future<void> edit) async {
+      final said = check(edit).throws<StateError>();
+      (await server.asked()).completeError(StateError('refused'));
+      await said;
+    }
+
+    await refused(
+      list().edit(row, name: 'Shoal', description: '', isPrivate: true),
+    );
+    check(kept()).equals((name: 'Shoal', description: null, isPrivate: true));
+
+    // Refused once another is on its way, it is the older one.
+    final first = refused(list().edit(row, name: 'Bar', description: ''));
+    final second = list().edit(row, name: 'Spit', description: '');
+    await first;
+    check(kept()).isNull();
+    (await server.asked()).complete();
+    await second;
+    check(kept()).isNull();
+
+    await refused(list().edit(row, name: 'Bar', description: ''));
+    check(kept()).isNotNull();
+    await list().edit(row, name: 'Reef', description: '');
+    check(kept()).isNull();
   });
 
   test('a list read before an edit and answered after it does not undo it', () async {

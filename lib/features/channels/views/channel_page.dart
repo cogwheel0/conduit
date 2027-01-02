@@ -164,8 +164,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     String what,
     Object error,
     StackTrace stackTrace,
-    (ApiService, Object, String, int) operation,
-  ) {
+    (ApiService, Object, String, int) operation, {
+    VoidCallback? editAgain,
+  }) {
     // The error itself can hold the server's address.
     DebugLogger.error(
       what,
@@ -174,16 +175,19 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       data: {'errorType': error.runtimeType.toString()},
     );
     final (api, session, channelId, generation) = operation;
-    if (!mounted ||
-        !_ownsChannelOperation(api, session, channelId, generation) ||
-        !_isChannelShown(channelId)) {
-      return;
-    }
+    bool shows() =>
+        mounted &&
+        _ownsChannelOperation(api, session, channelId, generation) &&
+        _isChannelShown(channelId);
+    if (!shows()) return;
     final l10n = AppLocalizations.of(context)!;
     AdaptiveSnackBar.show(
       context,
       message: channelFailureText(ref, l10n, error, l10n.errorMessage),
       type: AdaptiveSnackBarType.error,
+      action: editAgain == null ? null : l10n.channelEdit,
+      onActionPressed: editAgain,
+      whileMeant: editAgain == null ? null : shows,
     );
   }
 
@@ -1056,6 +1060,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final operationGeneration = _operationGeneration;
     final result = await showEditChannelFormDialog(
       context,
+      ref,
       channel: channel,
       includePrivacyToggle: false,
     );
@@ -1072,14 +1077,21 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     try {
       await ref
           .read(channelsListProvider.notifier)
-          .edit(channel, name: result.name, description: result.description);
+          .edit(
+            channel,
+            name: result.name,
+            description: result.description,
+            isPrivate: result.isPrivate,
+          );
     } catch (e, s) {
-      _sayRefused('edit-channel-failed', e, s, (
-        api,
-        authSessionEpoch,
-        channelId,
-        operationGeneration,
-      ));
+      _sayRefused(
+        'edit-channel-failed',
+        e,
+        s,
+        (api, authSessionEpoch, channelId, operationGeneration),
+        // As it is by then: it may have been edited since.
+        editAgain: () => unawaited(_editChannel(_knownChannel(channelId))),
+      );
     }
   }
 
