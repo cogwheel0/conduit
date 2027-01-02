@@ -2824,7 +2824,16 @@ void main() {
         () => db.foldersDao.replaceServerFolders([project(permission: 'read')]),
       );
       await tester.tap(key('folder-project-save'));
-      await settle(tester);
+      // The save reads the grant before it is refused.
+      for (
+        var i = 0;
+        i < 20 && key('folder-project-failure').evaluate().isEmpty;
+        i++
+      ) {
+        await _databaseIdle(tester, db);
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
       for (final part in ['folder-project-failure', 'folder-project-save']) {
         expect(key(part).hitTestable(), findsOneWidget, reason: part);
       }

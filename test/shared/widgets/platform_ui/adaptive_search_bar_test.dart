@@ -3,7 +3,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNSearchBar;
+    show CNSearchBar, PlatformVersion;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -315,6 +315,9 @@ void main() {
       'needs, with its text, and in a bar its words stay as large as fit', (
     tester,
   ) async {
+    // As a Flutter field, whatever the host running the test could draw.
+    PlatformVersion.debugForceFallbacks = true;
+    addTearDown(PlatformVersion.reset);
     final controller = TextEditingController(text: 'tides');
     addTearDown(controller.dispose);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -328,7 +331,11 @@ void main() {
     expect(tester.state(searchBar), isNot(same(before)));
     expect(bar(tester).expandedHeight, greaterThan(17 * 3.1 * 1.2));
     expect(bar(tester).labelFontSize, isNull);
-    expect(controller.text, 'tides');
+    // The new field holds the text, not the app's controller alone.
+    expect(
+      find.descendant(of: searchBar, matching: find.text('tides')),
+      findsOneWidget,
+    );
 
     await show(
       tester,

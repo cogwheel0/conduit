@@ -922,6 +922,7 @@ void main() {
       expect(saveEnabled(tester), isTrue);
 
       tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.ensureVisible(saveButton());
