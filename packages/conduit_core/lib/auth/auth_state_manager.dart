@@ -1458,6 +1458,7 @@ class AuthStateManager extends _$AuthStateManager {
           }
 
           final authSnapshot = api.captureAuthSnapshot();
+          final asked = _saved;
           try {
             final user = await api.getCurrentUser(
               suppressAuthFailureNotification: true,
@@ -1480,7 +1481,7 @@ class AuthStateManager extends _$AuthStateManager {
             _update(
               (current) => current.copyWith(
                 status: AuthStatus.authenticated,
-                user: user,
+                user: _answered(user, asked),
                 isLoading: false,
                 clearError: true,
               ),
@@ -1517,9 +1518,6 @@ class AuthStateManager extends _$AuthStateManager {
       }),
     );
   }
-
-  Future<User?> _readCachedUserWithAvatar(OptimizedStorageService storage) =>
-      storage.getLocalUserWithAvatar();
 
   /// Perform login with JWT token.
   ///
@@ -4762,6 +4760,7 @@ class AuthStateManager extends _$AuthStateManager {
       final api = ref.read(apiServiceProvider);
       if (api == null || api.authToken != token) return notAsked;
       asked = api;
+      final saved = _saved;
       final accepted = await api.getCurrentUser(
         suppressAuthFailureNotification: true,
         authSnapshot: api.captureAuthSnapshot(),
@@ -4778,7 +4777,7 @@ class AuthStateManager extends _$AuthStateManager {
       _update(
         (current) => current.copyWith(
           status: AuthStatus.authenticated,
-          user: accepted,
+          user: _answered(accepted, saved),
           isLoading: false,
           clearError: true,
         ),
