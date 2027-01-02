@@ -1200,6 +1200,50 @@ void main() {
     });
   }
 
+  for (final (what, refused) in [('refused', true), ('stopped', false)]) {
+    test('an answer asked for again over the API server is read aloud, and the old one '
+        'isn\'t where that is $what', () {
+      fakeAsync((time) {
+        final api = _ApiServer();
+        late _Chat chat;
+        _Chat.opened(api: api).then((it) => chat = it);
+        time.elapse(const Duration(seconds: 1));
+        final speech =
+            chat.app.read(textToSpeechControllerProvider.notifier) as _Speech;
+        final reader = FinishedAnswerReader(chat.app, isInFront: () => true);
+        void asksAgain() {
+          chat.regenerate().ignore();
+          time.elapse(const Duration(seconds: 1));
+        }
+
+        // One that was never read here, then one that was.
+        for (final (old, words) in [('Lemonade.', 'Water.'), ('Water.', 'Tea.')]) {
+          final before = [...speech.asked];
+          final held = refused ? null : api.holdRead = Completer<void>();
+          api.refuses = refused;
+          asksAgain();
+          if (!refused) {
+            chat.app.read(stopGenerationSettledProvider)().ignore();
+            time.elapse(const Duration(seconds: 1));
+          }
+          api
+            ..refuses = false
+            ..holdRead = null;
+          held?.complete();
+          time.elapse(const Duration(seconds: 1));
+          check(chat.page().last).equals(old);
+          check(speech.asked).deepEquals(before);
+
+          asksAgain();
+          api.answers('Drinks?', words).ignore();
+          time.elapse(const Duration(seconds: 1));
+          check(speech.asked).deepEquals([...before, words]);
+        }
+        reader.close();
+      });
+    });
+  }
+
   for (final responses in [false, true]) {
     test('the turns before a question asked again over the API server are in its '
         'new session\'s chat here'

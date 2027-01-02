@@ -704,8 +704,6 @@ Future<void> _askHermesAgain(
   void takeBack() {
     final current = ref.read(activeConversationProvider) as Conversation;
     _forgetHermesAnswers(ref, current, [answer.id]);
-    // The old answer is back, and is no new one to read aloud.
-    ref.read(finishedAnswerReadersProvider).answersStopped({answer.id});
     final page = ref.read(chatMessagesProvider) as List<ChatMessage>;
     final restored = [
       // One changed since is newer than what was cut.
@@ -716,6 +714,8 @@ Future<void> _askHermesAgain(
       _backToHermesSession(ref, active, from: current, messages: restored);
     }
     _putHermesRowsBack(ref, restored);
+    // The old answer is no new one to read aloud. By its own versions, so once it is back.
+    ref.read(finishedAnswerReadersProvider).answersStopped({answer.id});
     // A regenerate shows its old answer again itself first.
     if (replaces == null) keepHermesChatAsShown(ref);
   }
