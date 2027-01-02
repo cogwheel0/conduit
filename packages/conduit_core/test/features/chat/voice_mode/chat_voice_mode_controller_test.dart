@@ -17,6 +17,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -99,6 +100,7 @@ part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_one_answer_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
+part 'chat_voice_mode_waits_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -2158,6 +2160,7 @@ void main() {
   group('a call that should end', _accountEndCases);
   group('words said to a voice as the account goes', _keptWordsCases);
   _pauseTests();
+  _waitsTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
     (bargeIn: false, serverRecorder: false, voiceChat: false),
@@ -4549,6 +4552,7 @@ ProviderContainer _callContainer(
     voiceAudioSessionProvider.overrideWithValue(
       _FakeChatVoiceAudioSessionCoordinator(),
     ),
+    uiRequestPortProvider.overrideWithValue(_OpenDialogs()),
   ],
 );
 

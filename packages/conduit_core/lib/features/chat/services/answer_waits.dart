@@ -5,8 +5,10 @@ import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 
 /// Whether [answer] waits for the person: for an approval, or for an answer to
-/// a question it asked. Both are given in the chat.
-bool answerWaitsForPerson(ChatMessage answer) {
+/// a question it asked. Both are given in the chat. [asksHere] is the chat's
+/// `openWebUiAsksHereProvider`.
+bool answerWaitsForPerson(ChatMessage answer, {required bool asksHere}) {
+  if (asksHere && answer.isStreaming) return true;
   if (findPendingOpenWebUiToolPrompt([answer]) != null) return true;
   final metadata = answer.metadata;
   final direct = metadata?[kDirectMcpApprovalMetadataKey];

@@ -15,6 +15,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/chat_blob_mapper.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -172,6 +173,42 @@ void main() {
       Provider((ref) => ChatBridgeCallHost(ref, onNotice: (_) {})),
     );
     check(shown().last).equals((id: 'a1', content: _shown, running: true));
+  });
+
+  test('an answer waits for the person while Open WebUI asks over the socket',
+      () async {
+    final turn = host.follows('a1');
+    final states = <DelegatedTurnState>[];
+    final heard = turn.changes.listen(states.add);
+    addTearDown(heard.cancel);
+    Future<void> socketSays(String type, String chatId) async {
+      container.read(openWebUiLivePromptProvider.notifier).handleSocketRequest(
+        conversationId: chatId,
+        type: type,
+        data: {
+          'title': 'Close the lock?',
+          'message': 'Now',
+          'interaction_id': 'i-1',
+        },
+        acknowledge: (_) {},
+      );
+      await pumpEventQueue();
+    }
+
+    await socketSays('confirmation', 'c2');
+    check(states).isEmpty();
+    await socketSays('request:interaction:done', 'c2');
+    await socketSays('confirmation', 'c1');
+    check(states).deepEquals([DelegatedTurnState.approval]);
+    check(host.chatSnapshot().last['content'])
+        .isNotNull()
+        .contains('message a1; approval');
+    await socketSays('request:interaction:done', 'c1');
+    check(states).deepEquals([
+      DelegatedTurnState.approval,
+      DelegatedTurnState.working,
+    ]);
+    turn.close();
   });
 
   test('a stopped answer stays stopped when what the voice said of it is '

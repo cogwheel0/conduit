@@ -360,6 +360,7 @@ class ChatVoiceModeSnapshot {
     ChatVoiceModeNotice? notice,
     int? noticeCount,
   }) {
+    final inCall = ChatVoiceModeSnapshot(phase: phase ?? this.phase).isActive;
     return ChatVoiceModeSnapshot(
       phase: phase ?? this.phase,
       transcript: transcript ?? this.transcript,
@@ -369,7 +370,7 @@ class ChatVoiceModeSnapshot {
       canStopWork: canStopWork ?? this.canStopWork,
       workRequest: workRequest == null ? this.workRequest : workRequest(),
       stoppingWork: stoppingWork ?? this.stoppingWork,
-      waitsInChat: waitsInChat ?? this.waitsInChat,
+      waitsInChat: inCall && (waitsInChat ?? this.waitsInChat),
       spokenResponse: clearSpokenResponse
           ? ''
           : spokenResponse ?? this.spokenResponse,

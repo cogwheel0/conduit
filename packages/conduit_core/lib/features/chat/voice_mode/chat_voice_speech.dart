@@ -50,6 +50,7 @@ final class ChatVoiceSpeech {
   var _finished = false;
   var _aside = '';
   var _asideGiven = false;
+  var _asideSaid = '';
 
   /// Whether the engine was told to pause, or would have been had it begun;
   /// and how often, or how often the reply changed, to tell after a wait.
@@ -70,8 +71,8 @@ final class ChatVoiceSpeech {
   /// Whether a reply is being spoken or waited for.
   bool get isOpen => _open;
 
-  /// What is said beside the reply, once the engine has it.
-  String get aside => _asideGiven ? _aside : '';
+  /// What was said beside the reply last, or the engine has to say.
+  String get aside => _asideSaid;
 
   /// Whether the engine has begun to say it.
   bool get begun => _begun;
@@ -105,6 +106,7 @@ final class ChatVoiceSpeech {
     _finished = false;
     _aside = '';
     _asideGiven = false;
+    _asideSaid = '';
     _held = false;
     _anew = false;
   }
@@ -235,6 +237,7 @@ final class ChatVoiceSpeech {
     }
     if (aside.isEmpty || _asideGiven || _aside != aside || _held) return;
     _asideGiven = true;
+    _asideSaid = aside;
     await _engine.sayAside(aside);
   }
 }

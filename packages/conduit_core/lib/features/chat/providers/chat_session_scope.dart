@@ -269,6 +269,8 @@ List<Override> chatSessionScopeOverrides() => <Override>[
   // One Open WebUI prompt at a time per chat: a confirmation or question
   // raised in one chat must not replace another chat's.
   openWebUiLivePromptProvider.overrideWith(OpenWebUiLivePromptNotifier.new),
+  openWebUiTextQuestionChatIdsProvider.overrideWith(OpenWebUiQuestionChats.new),
+  openWebUiAsksHereProvider.overrideWith(openWebUiAsksHere),
   // A scope holds its own chat's prompt alone: nothing steps aside in it.
   openWebUiFormsRejoinProvider.overrideWithValue(false),
   // Whoever keeps the scope looks for answers begun elsewhere.

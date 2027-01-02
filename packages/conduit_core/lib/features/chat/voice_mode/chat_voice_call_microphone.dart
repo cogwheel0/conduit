@@ -193,16 +193,28 @@ extension _Echo on ChatVoiceModeController {
     final chunks = _assistantSpeechChunks;
     final played = [
       if (index >= 0 && index < chunks.length) ...chunks.take(index + 1),
-      if (_speech?.aside case final aside? when aside.isNotEmpty) aside,
     ];
-    if (played.isEmpty) return false;
-    return isReplyEcho(
-      heard.text,
-      played,
-      playing: true,
-      stillCaption: heard.stillCaption,
-    );
+    return _isEchoOf(played, _speech?.aside ?? '', heard, playing: true);
   }
+
+  /// [aside] was said after the last of [played], or before it.
+  bool _isEchoOf(
+    List<String> played,
+    String aside,
+    _FinalTranscript heard, {
+    required bool playing,
+  }) => [
+    if (played.isNotEmpty) played,
+    if (aside.isNotEmpty) [...played, aside],
+    if (aside.isNotEmpty && played.isNotEmpty) [aside, played.last],
+  ].any(
+    (spoken) => isReplyEcho(
+      heard.text,
+      spoken,
+      playing: playing,
+      stillCaption: heard.stillCaption,
+    ),
+  );
 
   /// Whether [heard] is the end of the reply that just played. A recognizer
   /// that listened through it finalizes its last sentence only after the
@@ -216,11 +228,11 @@ extension _Echo on ChatVoiceModeController {
         !clock.now().isBefore(finishedAt.add(window))) {
       return false;
     }
-    return isReplyEcho(
-      heard.text,
+    return _isEchoOf(
       _finishedReplyChunks,
+      _finishedReplyAside,
+      heard,
       playing: false,
-      stillCaption: heard.stillCaption,
     );
   }
 }
