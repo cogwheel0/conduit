@@ -66,6 +66,36 @@ void main() {
     check(find.text('Draft not saved').evaluate()).isEmpty();
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'on ${platform.name}, the action of a notice does nothing once it '
+      'means nothing any more',
+      (tester) async {
+        PlatformUiCapabilities.debugPlatformOverride = platform;
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+        );
+        for (final stillMeant in [true, false]) {
+          var meant = true;
+          var pressed = 0;
+          AdaptiveSnackBar.show(
+            tester.element(find.byType(SizedBox).first),
+            message: 'Channel not saved',
+            action: 'Edit Channel',
+            onActionPressed: () => pressed++,
+            whileMeant: () => meant,
+          );
+          await tester.pumpAndSettle();
+          meant = stillMeant;
+          await tester.tap(find.text('Edit Channel'));
+          await tester.pumpAndSettle();
+          check(pressed).equals(stillMeant ? 1 : 0);
+          expect(find.text('Channel not saved'), findsNothing);
+        }
+      },
+    );
+  }
+
   testWidgets('with a screen reader, an Android notice with an action stays until '
       'its Close is pressed, which leaves what it covered', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;

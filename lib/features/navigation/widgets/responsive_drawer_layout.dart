@@ -296,6 +296,12 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     final wasTablet = _cachedIsTablet;
     final isTablet = _isTablet(context);
     if (wasTablet == isTablet) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _cachedIsTablet
+          ? AdaptiveSnackBar.pageIsBack()
+          : AdaptiveSnackBar.pageIsAside();
+    });
 
     final shouldComposeTabletChrome =
         !widget.tabletDismissible || _isTabletDocked;
@@ -420,7 +426,9 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   void _settle(_DrawerSettleEndpoint endpoint) {
     _pendingSettledEndpoint = null;
     _lastSettledEndpoint = endpoint;
-    if (endpoint == _DrawerSettleEndpoint.closed) AdaptiveSnackBar.pageIsBack();
+    endpoint == _DrawerSettleEndpoint.closed
+        ? AdaptiveSnackBar.pageIsBack()
+        : AdaptiveSnackBar.pageIsAside();
     if (widget.settleHaptics) unawaited(ConduitHaptics.lightImpact());
   }
 
@@ -451,6 +459,7 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
     _pendingSettledEndpoint = _lastSettledEndpoint == _DrawerSettleEndpoint.open
         ? null
         : _DrawerSettleEndpoint.open;
+    AdaptiveSnackBar.pageIsAside();
     _setComposeMobileDrawerChrome(true);
 
     try {
@@ -513,6 +522,11 @@ class ResponsiveDrawerLayoutState extends State<ResponsiveDrawerLayout>
   void _closeOwnPanel({double velocity = 0.0}) {
     releaseSidebarSearchFocus();
     if (_controller.isDismissed) {
+      // Asked to open in the middle of a drag that then ended here.
+      if (_pendingSettledEndpoint == _DrawerSettleEndpoint.open) {
+        _pendingSettledEndpoint = null;
+        AdaptiveSnackBar.pageIsBack();
+      }
       _setComposeMobileDrawerChrome(false);
       return;
     }
