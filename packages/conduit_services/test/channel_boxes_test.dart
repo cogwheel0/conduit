@@ -131,6 +131,11 @@ void main() {
     check(await box('reef', 'm3')).equals(const Draft());
     check(await box('cove')).equals(const Draft());
 
+    // What isn't named stays.
+    await drafts.save(DraftSave(channelId: 'reef', account: ada));
+    check((await box('reef')).text).equals('@Ash at six');
+    check((await box('reef')).answers).equals(robins);
+
     // Sent, or cleared.
     await drafts.save(DraftSave(channelId: 'reef', text: '', account: ada));
     check(await box('reef')).equals(const Draft());
@@ -140,7 +145,7 @@ void main() {
     check(await box('reef', 'm2')).equals(const Draft());
   });
 
-  test('are not stored without what they answer', () async {
+  test('are stored with what they answer, or not at all', () async {
     final (runtime, drafts) = await start();
     final ada = await signIn(runtime, 'ada');
     final db = runtime.container.read(appDatabaseProvider)!;
@@ -154,7 +159,9 @@ void main() {
       answers: robins,
       account: ada,
     );
-    check((await drafts.save(box)).stored).isFalse();
+    await check(drafts.save(box)).throws<Object>();
+    check(await drafts.get(DraftRef(channelId: 'reef', account: ada)))
+        .equals(const Draft());
     await db.customStatement('DROP TRIGGER full');
     check((await drafts.save(box)).stored).isTrue();
     check(await drafts.get(DraftRef(channelId: 'reef', account: ada)))

@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:collection/collection.dart' show ListEquality;
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart'
     show openWebUiAccountOwnerMarkerStoreProvider;
 import 'package:conduit_core/auth/openwebui_account_summaries.dart'
@@ -8,7 +10,7 @@ import 'package:conduit_core/auth/openwebui_account_summaries.dart'
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
     show AttachmentDestination;
 import 'package:conduit_core/features/channels/providers/channel_drafts.dart'
-    show channelDraftsProvider;
+    show ChannelDrafts, channelDraftsProvider;
 import 'package:conduit_core/features/chat/providers/undecided_replies.dart'
     show undecidedRepliesProvider;
 import 'package:conduit_core/database/app_database.dart' show AppDatabase;
@@ -266,8 +268,9 @@ final class DraftsService {
     String text,
     List<ComposerMentionDto> mentions,
     List<String> returned,
-    ({StoredComposerModel? model})? wordsFor,
-  ) async {
+    ({StoredComposerModel? model})? wordsFor, {
+    Future<void> Function(ComposerDraftsDao drafts)? along,
+  }) async {
     if (_items case final items?) {
       await items.saveWords(
         draft,
@@ -275,9 +278,10 @@ final class DraftsService {
         DraftMentions.encode(text, mentions),
         returned: returned,
         wordsFor: wordsFor,
+        along: along,
       );
     } else {
-      await draft.store!.save(draft.scope, draft.chatId, text);
+      await draft.store!.save(draft.scope, draft.chatId, text, along: along);
     }
   }
 

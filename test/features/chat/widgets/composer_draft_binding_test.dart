@@ -50,7 +50,12 @@ class _Store extends ComposerDraftStore {
   }) => save(scope, chatId, content(values[chatId] ?? ''));
 
   @override
-  Future<void> save(String scope, String chatId, String content) async {
+  Future<void> save(
+    String scope,
+    String chatId,
+    String content, {
+    Object? along,
+  }) async {
     if (failWrite) throw StateError('Synthetic disk failure');
     final held = heldSaves;
     if (held != null) {
