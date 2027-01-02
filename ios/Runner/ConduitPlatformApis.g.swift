@@ -351,8 +351,6 @@ enum PlatformNativeChatTemporaryAction: Int, CaseIterable {
   case save = 2
 }
 
-/// What the native chat page shows of the app's open chat: what Flutter's
-/// top bar works out, and how the page looks.
 /// What Flutter's composer knows of the draft it names
 /// ([PlatformNativeChatPageState.draftChatId]).
 enum PlatformNativeChatDraftRead: Int, CaseIterable {
@@ -4496,6 +4494,8 @@ struct PlatformNativeChatTrayItem: Hashable, CustomStringConvertible {
   }
 }
 
+/// What the native chat page shows of the app's open chat, and how it looks.
+///
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlatformNativeChatPageState: Hashable, CustomStringConvertible {
   /// The app's open chat, as the protocol's `chats.list` names it; null on
@@ -7754,6 +7754,7 @@ protocol NativeSheetFlutterApiProtocol {
   func onDismissed(completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onLogoutRequested(completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onControlChanged(event eventArg: PlatformNativeSheetControlChangedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
+  func onQuestionShown(id idArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void)
   func onDetailAppeared(event eventArg: PlatformNativeSheetDetailAppearedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
   /// Page [event]'s detail is gone: popped, or its sheet closed.
   func onDetailLeft(event eventArg: PlatformNativeSheetDetailAppearedEvent, completion: @escaping (Result<Void, PigeonError>) -> Void)
@@ -7818,6 +7819,24 @@ class NativeSheetFlutterApi: NativeSheetFlutterApiProtocol {
     let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onControlChanged\(messageChannelSuffix)"
     let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
     channel.sendMessage([eventArg] as [Any?]) { response in
+      guard let listResponse = response as? [Any?] else {
+        completion(.failure(createConnectionError(withChannelName: channelName)))
+        return
+      }
+      if listResponse.count > 1 {
+        let code: String = listResponse[0] as! String
+        let message: String? = nilOrValue(listResponse[1])
+        let details: String? = nilOrValue(listResponse[2])
+        completion(.failure(PigeonError(code: code, message: message, details: details)))
+      } else {
+        completion(.success(()))
+      }
+    }
+  }
+  func onQuestionShown(id idArg: String, completion: @escaping (Result<Void, PigeonError>) -> Void) {
+    let channelName: String = "dev.flutter.pigeon.conduit.NativeSheetFlutterApi.onQuestionShown\(messageChannelSuffix)"
+    let channel = FlutterBasicMessageChannel(name: channelName, binaryMessenger: binaryMessenger, codec: codec)
+    channel.sendMessage([idArg] as [Any?]) { response in
       guard let listResponse = response as? [Any?] else {
         completion(.failure(createConnectionError(withChannelName: channelName)))
         return

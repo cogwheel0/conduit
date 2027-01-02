@@ -2140,6 +2140,12 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         ) { _ in }
     }
 
+    /// Tells that row `id` asks before it acts: who is in charge is noted for the answer.
+    private func sendQuestionShown(id: String) {
+        guard activeSheetMode == .profileMenu else { return }
+        flutterApi?.onQuestionShown(id: id) { _ in }
+    }
+
     /// Sends what an editor that was `opened` with a profile holds as it is saved.
     private func sendEditProfileCommitted(
         _ typed: [String: String],
@@ -3043,6 +3049,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             title: item.title,
             style: item.destructive ? .destructive : .default
         ) { _ in onConfirm() })
+        sendQuestionShown(id: (item.actionId?.isEmpty == false ? item.actionId : nil) ?? item.id)
         presenter.present(alert, animated: true)
     }
 
@@ -3078,6 +3085,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
             sheet.prefersGrabberVisible = true
             sheet.prefersScrollingExpandsWhenScrolledToEdge = false
         }
+        sendQuestionShown(id: item.id)
         presenter.present(navigation, animated: true)
     }
 
@@ -3115,6 +3123,7 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
                 )
             }
         })
+        sendQuestionShown(id: item.id)
         presenter.present(alert, animated: true)
     }
 

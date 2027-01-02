@@ -16,6 +16,8 @@ import 'package:conduit_core/features/push/models/push_target.dart'
 import 'package:conduit_core/features/push/providers/push_providers.dart';
 import 'package:conduit_core/navigation/routes.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:conduit_core/providers/demo_mode.dart' show switchDemo;
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show OpenWebUiAccountChangeResult;
@@ -161,6 +163,10 @@ class SettingsController {
     ref.read(apiServiceProvider)?.serverConfig.id,
   );
 
+  /// The row that asks now or asked last, and who was in charge as it did: it acts only
+  /// for the account it was asked for.
+  ({String id, Object owner})? _question;
+
   void _forgetPages() {
     _nativeSheetDraftValues.clear();
     _passwordVisit++;
@@ -202,7 +208,15 @@ class SettingsController {
     SettingsEventSource source = SettingsEventSource.nativeSheet,
   }) {
     if (!_attached) return;
+    if (event case NativeSheetControlChanged(:final id)
+        when id == _question?.id) {
+      final askedOf = _question!.owner;
+      _question = null;
+      if (askedOf != ref.read(chatRefusalOwnerProvider)) return;
+    }
     switch (event) {
+      case NativeSheetQuestionShown(:final id):
+        _question = (id: id, owner: ref.read(chatRefusalOwnerProvider));
       case NativeSheetLogoutRequested():
         unawaited(_handleNativeSheetLogoutRequested());
       case NativeSheetDetailLeft(:final detailId):

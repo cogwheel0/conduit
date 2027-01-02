@@ -969,6 +969,9 @@ class NativeSheetBridge implements NativeSheetFlutterApi {
   }
 
   @override
+  void onQuestionShown(String id) => _events.add(NativeSheetQuestionShown(id));
+
+  @override
   void onDetailAppeared(PlatformNativeSheetDetailAppearedEvent event) {
     if (event.detailId.isEmpty) return;
     _events.add(NativeSheetDetailAppeared(detailId: event.detailId));
@@ -1859,6 +1862,14 @@ final class NativeSheetControlChanged extends NativeSheetEvent {
 
   final String id;
   final Object? value;
+}
+
+/// Row [id] asks before it acts. Its [NativeSheetControlChanged] follows if the answer
+/// is yes.
+final class NativeSheetQuestionShown extends NativeSheetEvent {
+  const NativeSheetQuestionShown(this.id);
+
+  final String id;
 }
 
 /// A native detail screen became visible (push). Used to lazy-load heavy payloads.
