@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 
 import 'package:conduit_core/auth/openwebui_web_sign_in.dart'
@@ -442,7 +443,8 @@ bool sentToProxySignIn(Object error) {
   if (!const {302, 303, 307}.contains(response.statusCode)) return false;
   final to = options.uri.resolve(response.headers.value('location')!);
   return (to.isScheme('https') || server.isScheme('http')) &&
-      (to.host == server.host || _namesInItsRest(to, server.host));
+      (sameNetworkHost(to.host, server.host) ||
+          _namesInItsRest(to, networkHost(server.host)));
 }
 
 /// Whether [host] stands in [address] past its own host, however often it was

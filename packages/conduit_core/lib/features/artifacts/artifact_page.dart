@@ -21,6 +21,7 @@ library;
 import 'dart:convert';
 import 'dart:math' show Random;
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:meta/meta.dart';
 
 import '../web_embed/html_file_page.dart'
@@ -535,10 +536,10 @@ Uri artifactWebAddress(Uri server, String id) =>
     webClientAddress(server, '/artifacts/$id');
 
 /// [path] on [server], which can be under a path of its own, with nothing else
-/// of the saved address.
+/// of the saved address, and its host as a browser writes it.
 Uri webClientAddress(Uri server, String path) => Uri(
   scheme: server.scheme,
-  host: server.host,
+  host: networkHost(server.host),
   port: server.hasPort ? server.port : null,
   path: '${server.path.replaceFirst(RegExp(r'/+$'), '')}$path',
 );

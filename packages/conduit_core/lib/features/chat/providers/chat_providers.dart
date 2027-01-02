@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:clock/clock.dart' show Clock, clock;
+import 'package:conduit_core/network/network_address.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:dio/dio.dart'
     show CancelToken, DioException, DioExceptionType, RequestOptions;

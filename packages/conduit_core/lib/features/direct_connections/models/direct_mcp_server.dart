@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/utils/loopback_host.dart';
 
 enum DirectMcpAuthMode { none, bearer, oauth }
@@ -776,7 +777,7 @@ String? directMcpOriginOf(String value) {
   }
   final scheme = uri.scheme.toLowerCase();
   final port = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
-  return '$scheme://${uri.host.toLowerCase()}:$port';
+  return '$scheme://${networkHost(uri.host).toLowerCase()}:$port';
 }
 
 bool sameDirectMcpCredentialEndpoint(String left, String right) {

@@ -1,3 +1,4 @@
+import 'package:conduit_core/network/network_address.dart';
 import 'package:meta/meta.dart';
 
 /// A browser session on a terminal (Open Terminal's `/browser/sessions`).
@@ -494,10 +495,7 @@ final class TerminalPreviewNavigator {
     return '${remote.authority}$path${_queryAndFragment(remote)}';
   }
 
-  bool _isOwnOrigin(Uri uri) =>
-      uri.scheme == _base.scheme &&
-      uri.host.toLowerCase() == _base.host.toLowerCase() &&
-      uri.port == _base.port;
+  bool _isOwnOrigin(Uri uri) => sameServerOrigin(uri, _base);
 }
 
 /// Open WebUI 0.13 and Open Terminal pages report a link's destination to

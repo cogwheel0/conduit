@@ -15,6 +15,7 @@ import 'package:conduit_core/features/terminal/services/terminal_shell_list.dart
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/features/web_embed/html_file_page.dart';
 import 'package:conduit_core/network/conduit_user_agent.dart';
+import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/server_tls_http_client_factory.dart';
 import 'package:conduit_core/services/worker_manager.dart';
@@ -1476,11 +1477,7 @@ String previewUpstreamPath(String path, String prefix) {
 /// else stays as it is.
 String previewLocation(String location, Uri upstream, String prefix) {
   final target = upstream.resolve(location);
-  final sameOrigin =
-      target.scheme == upstream.scheme &&
-      target.host == upstream.host &&
-      target.port == upstream.port;
-  if (!sameOrigin ||
+  if (!sameServerOrigin(target, upstream) ||
       prefix.isEmpty ||
       !(target.path == prefix || target.path.startsWith('$prefix/'))) {
     return location;

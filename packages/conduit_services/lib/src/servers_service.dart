@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:conduit_core/auth/webview_origin.dart';
 import 'package:conduit_core/network/network_address.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/https_address_offer.dart';
@@ -665,7 +666,7 @@ final class ServersService {
     _CheckedAddress checked,
     ExternalAuthCompletion proxy,
   ) async {
-    if (!_sameOrigin(checked.config.url, proxy.origin)) {
+    if (!webViewUrlHasExactServerOrigin(checked.config.url, proxy.origin)) {
       throw RpcError(
         code: ConduitErrorCodes.invalidParams,
         args: <String, String>{'origin': proxy.origin},
@@ -1381,14 +1382,4 @@ final class _CheckedAddress {
   /// adding it twice.
   final String addedEndpointId = const Uuid().v4();
   final DateTime at = DateTime.now();
-}
-
-/// Scheme, host and port, ignoring path and trailing slash.
-bool _sameOrigin(String a, String b) {
-  final left = Uri.tryParse(a);
-  final right = Uri.tryParse(b);
-  if (left == null || right == null) return false;
-  return left.scheme == right.scheme &&
-      left.host == right.host &&
-      left.port == right.port;
 }

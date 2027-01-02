@@ -7,6 +7,7 @@ import 'package:conduit_core/auth/proxy_session.dart';
 import 'package:conduit_core/models/openwebui_registry.dart'
     show isCapturedSessionHeader;
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/network/network_address.dart';
 
 /// Open WebUI 0.14.2's sign-in for an app through a web view: SSO, a
 /// trusted header or a sign-in proxy, which no password form can do.
@@ -163,7 +164,8 @@ bool _sameOrigin(Uri uri, String host, String serverUrl) {
   } on FormatException {
     return false;
   }
-  final serverHost = _webHost(server.host);
+  // Saved as typed, its page still comes by the name lookups know.
+  final serverHost = _webHost(networkHost(server.host));
   return server.scheme.toLowerCase() == uri.scheme.toLowerCase() &&
       server.hasAuthority &&
       serverHost != null &&

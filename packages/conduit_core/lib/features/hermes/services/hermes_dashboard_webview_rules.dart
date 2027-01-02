@@ -9,6 +9,7 @@ library;
 import 'dart:convert';
 
 import 'package:conduit_core/auth/webview_origin.dart';
+import 'package:conduit_core/network/network_address.dart';
 
 /// The dashboard's session cookies. They are kept in the sign-in registry
 /// even when the WebView held them before the sign-in began (an automatic
@@ -23,9 +24,9 @@ const Set<String> kHermesDashboardRetainedCookieNames = {
 };
 
 /// The dashboard root for a configured Hermes base URL: the base URL
-/// without a trailing `/v1` API segment.
+/// without a trailing `/v1` API segment, with the host as a web view names it.
 Uri hermesDashboardRoot(String baseUrl) {
-  final base = Uri.parse(baseUrl.trim());
+  final base = networkUri(Uri.parse(baseUrl.trim()));
   return base.replace(path: base.path.replaceFirst(RegExp(r'/v1/?$'), ''));
 }
 

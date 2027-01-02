@@ -114,18 +114,11 @@ final class LibreChatServer {
   /// only place the session's token and cookies may go.
   bool owns(Uri uri) {
     final base = Uri.parse(baseUrl);
-    if (uri.scheme != base.scheme ||
-        uri.host.toLowerCase() != base.host.toLowerCase() ||
-        _port(uri) != _port(base)) {
-      return false;
-    }
+    if (!sameServerOrigin(uri, base)) return false;
     return base.path.isEmpty ||
         uri.path == base.path ||
         uri.path.startsWith('${base.path}/');
   }
-
-  static int _port(Uri uri) =>
-      uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
 
   /// The same TLS settings in the shape the shared TLS client factory reads.
   ServerConfig toTlsServerConfig() => ServerConfig(

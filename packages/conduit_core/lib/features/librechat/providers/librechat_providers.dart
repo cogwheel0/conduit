@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:dio/dio.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:synchronized/synchronized.dart';
@@ -787,7 +788,7 @@ final class LibreChatAccounts {
       final from = Uri.parse(account.server.baseUrl);
       if (account.userId != userId ||
           !from.isScheme('http') ||
-          from.host != to.host) {
+          !sameNetworkHost(from.host, to.host)) {
         continue;
       }
       final asking = LibreChatAuthService(

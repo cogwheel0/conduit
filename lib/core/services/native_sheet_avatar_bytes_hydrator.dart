@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'dart:typed_data';
 
+import 'package:conduit_core/network/network_address.dart';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:meta/meta.dart';
@@ -451,18 +452,5 @@ bool _shouldHydrateNativeAvatarUrl(ApiService api, String? avatarUrl) {
     return false;
   }
 
-  return uri.scheme.toLowerCase() == serverUri.scheme.toLowerCase() &&
-      uri.host.toLowerCase() == serverUri.host.toLowerCase() &&
-      _effectivePort(uri) == _effectivePort(serverUri);
-}
-
-int _effectivePort(Uri uri) {
-  if (uri.hasPort) {
-    return uri.port;
-  }
-  return switch (uri.scheme.toLowerCase()) {
-    'http' => 80,
-    'https' => 443,
-    _ => 0,
-  };
+  return sameServerOrigin(uri, serverUri);
 }

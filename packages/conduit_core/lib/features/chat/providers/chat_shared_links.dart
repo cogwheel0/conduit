@@ -21,9 +21,7 @@ sealed class ChatLink {
   bool isOn(String serverUrl) {
     final other = Uri.tryParse(serverUrl.trim());
     return other != null &&
-        other.scheme.toLowerCase() == server.scheme &&
-        other.host.toLowerCase() == server.host &&
-        other.port == server.port &&
+        sameServerOrigin(other, server) &&
         _isUnder(other.pathSegments.where((s) => s.isNotEmpty).join('/'));
   }
 
