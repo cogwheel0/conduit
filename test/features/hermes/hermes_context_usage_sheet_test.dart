@@ -29,6 +29,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import '../../support/asks_before_closing.dart';
+
 final _l10n = AppLocalizationsEn();
 
 /// What a legacy gateway reports for a synthetic chat.
@@ -150,6 +152,12 @@ void main() {
     expect(NavigationService.closeOverChat(), isFalse);
     await tester.pumpAndSettle();
     expect(focus, findsOneWidget);
+    await expectSheetAsks(tester, find.byType(HermesContextUsageSheet));
+    showHermesContextUsageSheet(
+      NavigationService.context!,
+      sessionId: 'stored-1',
+    ).ignore();
+    await tester.pumpAndSettle();
 
     await tester.enterText(focus, '');
     await tester.tap(find.text(_l10n.hermesContextCompactNow));

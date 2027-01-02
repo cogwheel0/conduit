@@ -15,6 +15,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/connection_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
@@ -204,6 +205,13 @@ class _BrowserSignInSettingsSheetState
     return widget.providers.isEmpty ? 'oidc' : widget.providers.first;
   }
 
+  /// Whether the fields hold something else than they opened with.
+  bool get _dirty =>
+      _provider != _initialProvider() ||
+      _clientId.text.trim() !=
+          (widget.initial?.clientId ?? browserSignInDefaultClientId).trim() ||
+      _issuer.text.trim() != (widget.initial?.issuer ?? '').trim();
+
   /// The providers to choose from: the server's, and the saved one even when
   /// the server's are not known.
   List<String> get _providers => [
@@ -389,7 +397,8 @@ class _BrowserSignInSettingsSheetState
     final theme = context.conduitTheme;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.9;
 
-    return AnimatedPadding(
+    final dirty = _dirty;
+    final sheet = AnimatedPadding(
       duration: context.motionDuration(AnimationDuration.fast),
       curve: Curves.easeOutCubic,
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -434,6 +443,11 @@ class _BrowserSignInSettingsSheetState
           ),
         ),
       ),
+    );
+    return DiscardChangesScope(
+      dirty: dirty,
+      busy: _busy,
+      child: SheetDismissGuard(guarded: dirty || _busy, child: sheet),
     );
   }
 

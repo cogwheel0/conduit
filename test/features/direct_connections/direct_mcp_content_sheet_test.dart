@@ -8,12 +8,15 @@ import 'package:conduit/features/direct_connections/views/direct_mcp_content_she
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
+import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mcp_dart/mcp_dart.dart' as mcp;
 import 'package:conduit/platform/flutter_secure_key_value_store.dart';
+
+import '../../support/asks_before_closing.dart';
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
@@ -199,6 +202,59 @@ void main() {
     expect(NavigationService.closeOverChat(), isTrue);
     await tester.pumpAndSettle();
     expect(find.byType(DirectMcpContentSheet), findsNothing);
+  });
+
+  testWidgets("asks before a prompt's arguments are thrown away, and only then", (
+    tester,
+  ) async {
+    final made = Completer<DirectMcpPromptPreview>();
+    final container = await _container(
+      inventoryLoader: (server) async => _inventory(server),
+      promptLoader: (server, prompt, arguments, signal) => made.future,
+      resourceLoader: (server, resource, signal) async =>
+          const DirectMcpResourcePreview(text: ''),
+    );
+    addTearDown(container.dispose);
+    await _pumpHost(tester, container);
+    final sheet = find.byType(DirectMcpContentSheet);
+    final topic = find.byKey(const Key('direct-mcp-argument-topic'));
+    Future<void> arguments() async {
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+      await tester.pumpAndSettle();
+    }
+
+    await arguments();
+    await tester.enterText(topic, 'tides');
+    await tester.pump();
+    await expectSheetAsks(tester, sheet, beside: false);
+
+    // Sent off, they are in the preview that loads, and then in the one shown.
+    await arguments();
+    await tester.enterText(topic, 'tides');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    await tester.flingFrom(
+      tester.getRect(sheet).topCenter + const Offset(0, 12),
+      const Offset(0, 500),
+      1500,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Keep Editing'));
+    made.complete(DirectMcpPromptPreview(messages: const []));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('direct-mcp-content-insert')), findsOneWidget);
+    await expectSheetAsks(tester, sheet, beside: false);
+
+    await arguments();
+    await tester.enterText(topic, 'tides');
+    await tester.enterText(topic, '');
+    await tester.pump();
+    await tester.tap(find.byType(SheetCloseButton));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
   });
 
   testWidgets('cancels a pending preview without inserting', (tester) async {

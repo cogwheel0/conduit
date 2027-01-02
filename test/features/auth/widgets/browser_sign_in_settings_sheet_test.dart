@@ -18,6 +18,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/asks_before_closing.dart';
+
 void main() {
   const saved = BrowserSignInConfig(provider: 'oidc', clientId: 'conduit-app');
 
@@ -102,6 +104,22 @@ void main() {
 
     check(calls.saved).deepEquals([saved]);
     expect(find.byKey(const ValueKey('browser-sign-in-settings')), findsNothing);
+  });
+
+  testWidgets('asks before what was changed goes, and only then', (
+    tester,
+  ) async {
+    final sheet = find.byType(BrowserSignInSettingsSheet);
+    await openSheet(tester, initial: saved);
+    await enterClientId(tester, 'another-app');
+    await expectSheetAsks(tester, sheet);
+
+    await openSheet(tester, initial: saved);
+    await enterClientId(tester, 'another-app');
+    await enterClientId(tester, 'conduit-app');
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(sheet, findsNothing);
   });
 
   testWidgets('starts with the suggested client ID, and needs one', (
