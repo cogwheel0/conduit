@@ -29,6 +29,7 @@ import 'package:conduit_core/providers/app_providers.dart';
 
 import '../../../core/services/haptic_service.dart';
 import '../../../core/services/native_sheet_bridge.dart';
+import '../../../core/utils/native_sheet_utils.dart' show nativeDiscardPrompt;
 import '../../../core/services/native_sheet_hydration_service.dart';
 import '../../../shared/services/navigation_service.dart';
 
@@ -61,6 +62,7 @@ import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/chrome_gradient_fade.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/conduit_loading.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/measure_size.dart';
 import '../../../shared/widgets/middle_ellipsis_text.dart';
 import '../../../shared/widgets/sidebar_layout_contract.dart';
@@ -1749,19 +1751,24 @@ InputDecoration _buildFolderFieldDecoration({
   );
 }
 
+/// A folder's form. It asks before what [isEdited] is thrown away.
 class _FolderSheetFrame extends StatelessWidget {
   const _FolderSheetFrame({
     required this.title,
     required this.description,
     required this.isBusy,
-    required this.onClose,
+    required this.words,
+    required this.isEdited,
     required this.child,
   });
 
   final String title;
   final String description;
   final bool isBusy;
-  final VoidCallback onClose;
+
+  /// What is typed in it.
+  final Listenable words;
+  final bool Function() isEdited;
   final Widget child;
 
   @override
@@ -1776,7 +1783,7 @@ class _FolderSheetFrame extends StatelessWidget {
       color: theme.sidebarForeground.withValues(alpha: 0.72),
     );
 
-    return AnimatedPadding(
+    final sheet = AnimatedPadding(
       duration: AnimationDuration.microInteraction,
       curve: AnimationCurves.microInteraction,
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -1806,7 +1813,9 @@ class _FolderSheetFrame extends StatelessWidget {
                   children: [
                     Expanded(child: Text(title, style: titleStyle)),
                     SheetCloseButton(
-                      onPressed: isBusy ? null : onClose,
+                      onPressed: isBusy
+                          ? null
+                          : () => Navigator.of(context).maybePop(),
                       color: theme.iconPrimary,
                     ),
                   ],
@@ -1819,6 +1828,18 @@ class _FolderSheetFrame extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return ListenableBuilder(
+      listenable: words,
+      builder: (context, sheet) {
+        final edited = isEdited();
+        return DiscardChangesScope(
+          dirty: edited,
+          busy: isBusy,
+          child: SheetDismissGuard(guarded: edited || isBusy, child: sheet!),
+        );
+      },
+      child: sheet,
     );
   }
 }
@@ -1949,7 +1970,10 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
       title: l10n.editFolder,
       description: l10n.editFolderDescription,
       isBusy: false,
-      onClose: () => Navigator.of(context).pop(),
+      words: _nameController,
+      isEdited: () =>
+          _nameController.text.trim() != _folder.name.trim() ||
+          (_selectedIconAlias ?? '') != _iconOf(_folder),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2064,7 +2088,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
           ConduitButtonRow(
             children: [
               ConduitTextButton(
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () => Navigator.of(context).maybePop(),
                 text: l10n.cancel,
               ),
               ConduitButton(
@@ -2210,7 +2234,10 @@ class _FolderSystemPromptSheetState
       title: l10n.folderSystemPromptTitle(_folder.name),
       description: l10n.folderSystemPromptEditorDescription,
       isBusy: _isSaving,
-      onClose: () => Navigator.of(context).pop(),
+      words: _systemPromptController,
+      isEdited: () =>
+          _systemPromptController.text.trim() !=
+          _extractFolderSystemPrompt(_folder).trim(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2239,7 +2266,9 @@ class _FolderSystemPromptSheetState
           ConduitButtonRow(
             children: [
               ConduitTextButton(
-                onPressed: _isSaving ? null : () => Navigator.of(context).pop(),
+                onPressed: _isSaving
+                    ? null
+                    : () => Navigator.of(context).maybePop(),
                 text: l10n.cancel,
               ),
               ConduitButton(

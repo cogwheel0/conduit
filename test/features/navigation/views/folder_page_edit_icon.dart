@@ -57,6 +57,8 @@ final class _SlowFolderApi extends _FakeFolderApiService {
   }
 }
 
+typedef _Change = Future<void> Function(WidgetTester tester, Finder field);
+
 void _editIconTests() {
   for (final typed in [false, true]) {
     for (final (item, key, there) in [
@@ -135,6 +137,82 @@ void _editIconTests() {
       await settled();
       expect(icon(), typed ? 'fire' : 'canoe');
       await tester.pump(const Duration(seconds: 10));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  for (final (item, what, key, change) in <(String, String, String, _Change)>[
+    (
+      'System Prompt',
+      'its words',
+      'folder-system-prompt-field',
+      (tester, field) => tester.enterText(field, 'Tides'),
+    ),
+    (
+      'Edit Folder',
+      'the name',
+      'folder-edit-name-field',
+      (tester, field) => tester.enterText(field, 'Tides'),
+    ),
+    (
+      'Edit Folder',
+      'the icon',
+      'folder-edit-name-field',
+      (tester, _) async {
+        final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
+        await tester.ensureVisible(emoji);
+        await tester.enterText(emoji, '🔥');
+      },
+    ),
+  ]) {
+    testWidgets('$item asks once $what changed, before that is thrown away, '
+        'and only then', (tester) async {
+      // Higher than the sheet, for a tap beside it.
+      tester.view
+        ..physicalSize = const Size(800, 1600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        _buildHarness(
+          api: _FakeFolderApiService(),
+          folders: const [Folder(id: 'work', name: 'Work')],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final field = find.byKey(ValueKey<String>(key));
+      Future<void> open() async {
+        await tester.tap(
+          find.byKey(const ValueKey<String>('folder-page-overflow-button')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(item));
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+      }
+
+      await open();
+      await tester.tap(find.byType(SheetCloseButton));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+
+      await open();
+      await change(tester, field);
+      await tester.pumpAndSettle();
+      for (final close in [
+        find.byType(SheetCloseButton),
+        find.text('Cancel'),
+      ]) {
+        await tester.ensureVisible(close);
+        await tester.pumpAndSettle();
+        await tester.tap(close);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Keep Editing'));
+        await tester.pumpAndSettle();
+        expect(field, findsOneWidget);
+      }
+      await tester.ensureVisible(find.byType(SheetCloseButton));
+      await tester.pumpAndSettle();
+      await expectSheetAsks(tester, find.byType(SheetDismissGuard));
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
@@ -388,6 +466,9 @@ void _editIconTests() {
       final root =
           ((message! as List).single as PlatformNativeSheetResultRequest).root;
       shown.add(root.items.single.value! as String);
+      expect(root.discardTitle, isNotNull);
+      // What was refused is not saved yet.
+      expect(root.edited ?? false, shown.length == 2);
       if (shown.length == 2) await again.future;
       return <Object?>[
         PlatformNativeSheetActionResult(
