@@ -13,6 +13,7 @@ final _startLine = RegExp(
   multiLine: true,
 );
 final _markup = RegExp(r'\s*(?:<|&lt;)');
+final _fence = RegExp('```|~~~');
 final _markupToCome = RegExp(r'\s*(?:&(?:l(?:t)?)?)?$');
 
 /// [content], an answer, cut at what Open WebUI's plugin "Inline Visualizer"
@@ -181,7 +182,8 @@ bool _isQuotedOrCode(String before, {String behind = ''}) {
       fences.lines[line] == FencedLine.code ||
       fences.lines[line] == FencedLine.nested ||
       fences.indented.contains(line);
-  final lines = before.split('\n');
+  // Without the carriage returns, too.
+  final lines = [for (final line in before.split('\n')) line.trimRight()];
   // How many sections are open. One begins with its line, or with what a list or
   // a quote has there: in a sentence its tag is a word.
   var depth = 0;
@@ -189,8 +191,10 @@ bool _isQuotedOrCode(String before, {String behind = ''}) {
   var within = 0;
   final scanner = FenceScanner(sections: false);
   for (final (index, line) in lines.indexed) {
-    if (isCode(index)) {
-      if (within > 0 && fences.lines[index] == FencedLine.code) depth = 0;
+    // Code can stand out of its list. Its fences say where that ends.
+    if (isCode(index) &&
+        _fence.matchAsPrefix(line, behindMarks.matchAsPrefix(line)!.end) ==
+            null) {
       continue;
     }
     // A paragraph goes on in a line without its marks.
@@ -198,8 +202,9 @@ bool _isQuotedOrCode(String before, {String behind = ''}) {
         scanner.inParagraph &&
         behindMarks.matchAsPrefix(line)![0]!.trim().isEmpty;
     final stays = goesOn || scanner.place(line).depth >= within;
-    scanner.read(line.trimRight());
+    scanner.read(line);
     if (!stays || scanner.containers < within) depth = 0;
+    if (isCode(index)) continue;
     if (depth > 0) {
       depth += DetailsBlockSyntax.unclosedDepth([line]);
     } else if (_opensSection(line)) {
