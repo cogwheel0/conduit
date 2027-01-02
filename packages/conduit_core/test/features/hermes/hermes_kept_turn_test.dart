@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show hermesNewestRowBefore;
 import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
@@ -786,5 +787,38 @@ void main() {
     check(whole.found[kept]!.whole).isTrue();
     check(whole.messages.map((m) => m.content))
         .deepEquals([asked.content, 'Let me look.', 'It is.']);
+  });
+
+  test('the lines of an edit that its stored row only names stay', () {
+    const lines = '--- a//srv/tides.md\n+++ b//srv/tides.md\n@@ -1 +1 @@\n-4\n+5\n';
+    ChatStatusUpdate write(ChatStatusItem edit) => ChatStatusUpdate(
+      action: 'hermes_tool_write_file',
+      description: 'write_file',
+      done: true,
+      items: [edit],
+    );
+    final named = write(hermesChangedPathsItem(['/srv/tides.md']));
+    for (final finished in [false, true]) {
+      final joined = joinHermesKeptTurns(
+        [
+          asked,
+          _message('assistant', 'Done.', row: 2, tools: [named]),
+        ],
+        [
+          turn(
+            'Done.',
+            finished: finished,
+            tools: [write(hermesInlineDiffItem(lines))],
+          ),
+        ],
+      );
+      final file = hermesChangedFiles(
+        joined.messages.expand((message) => message.statusHistory),
+      ).single;
+      check(
+        because: 'finished: $finished',
+        (file.added, file.removed),
+      ).equals((1, 1));
+    }
   });
 }

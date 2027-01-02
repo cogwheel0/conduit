@@ -124,6 +124,37 @@ ChatStatusItem hermesInlineDiffItem(String diff) => ChatStatusItem(
   metadata: const {kHermesInlineDiffMetadataKey: true},
 );
 
+/// Marks the row of files that are only named, one on each line of its snippet.
+const String _kChangedPathsMetadataKey = 'hermesChangedPaths';
+
+/// The tool detail row that names the files of an edit whose lines Hermes did
+/// not store, [paths] already sanitized.
+ChatStatusItem hermesChangedPathsItem(List<String> paths) => ChatStatusItem(
+  title: kHermesInlineDiffTitle,
+  snippet: paths.join('\n'),
+  presentation: ChatStatusItemPresentation.detail,
+  metadata: const {
+    kHermesInlineDiffMetadataKey: true,
+    _kChangedPathsMetadataKey: true,
+  },
+);
+
+/// Whether [item] only names the files of an edit.
+bool isHermesChangedPathsItem(ChatStatusItem item) =>
+    item.metadata?[_kChangedPathsMetadataKey] == true;
+
+/// The files that [item], an edit's row, reports.
+List<HermesDiffFile> _filesOf(ChatStatusItem item) {
+  final snippet = item.snippet!;
+  if (isHermesChangedPathsItem(item)) {
+    return [
+      for (final path in snippet.split('\n'))
+        if (path.trim().isNotEmpty) HermesDiffFile(path),
+    ];
+  }
+  return parseHermesInlineDiff(snippet)?.files ?? const [];
+}
+
 /// Whether [item] carries an edit's diff (also rows stored before the
 /// marker existed, by their title).
 bool isHermesInlineDiffItem(ChatStatusItem item) =>
@@ -149,7 +180,7 @@ final class HermesDiffLine {
   final int? newNumber;
 }
 
-/// One file of an edit's diff.
+/// One file of an edit's diff. Without [lines] it is only known by its name.
 final class HermesDiffFile {
   HermesDiffFile(this.path);
 
@@ -410,9 +441,7 @@ List<HermesDiffFile> hermesChangedFiles(Iterable<ChatStatusUpdate> statuses) {
   for (final status in statuses) {
     for (final item in status.items) {
       if (!isHermesInlineDiffItem(item)) continue;
-      final diff = parseHermesInlineDiff(item.snippet!);
-      if (diff == null) continue;
-      for (final file in diff.files) {
+      for (final file in _filesOf(item)) {
         final merged = file.path.isEmpty ? null : byPath[file.path];
         if (merged != null) {
           _appendEdit(merged, file);
@@ -437,7 +466,9 @@ List<HermesDiffFile> hermesChangedFiles(Iterable<ChatStatusUpdate> statuses) {
 void _appendEdit(HermesDiffFile merged, HermesDiffFile file) {
   final room = kMaxHermesInlineDiffLines - merged.lines.length - 1;
   if (room <= 0 || file.lines.isEmpty) return;
-  merged.lines.add(const HermesDiffLine(HermesDiffLineKind.note, ''));
+  if (merged.lines.isNotEmpty) {
+    merged.lines.add(const HermesDiffLine(HermesDiffLineKind.note, ''));
+  }
   for (final line in file.lines.take(room)) {
     merged.lines.add(line);
     if (line.kind == HermesDiffLineKind.added) merged.added++;

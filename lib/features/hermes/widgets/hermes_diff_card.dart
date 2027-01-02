@@ -62,8 +62,8 @@ class _HermesAnswerFilesCardState extends ConsumerState<HermesAnswerFilesCard> {
 
 /// The files a Hermes reply changed, with their added and removed line
 /// counts, from the diffs its tools reported. Tapping a file opens its
-/// coloured lines under its full path. Nothing shows when no tool reported
-/// a diff.
+/// coloured lines under its full path. A file that Hermes only named has
+/// neither. Nothing shows when no tool reported an edit.
 class HermesChangedFilesCard extends StatefulWidget {
   const HermesChangedFilesCard({
     super.key,
@@ -102,7 +102,11 @@ class _HermesChangedFilesCardState extends State<HermesChangedFilesCard> {
     final l10n = AppLocalizations.of(context)!;
     final added = files.fold(0, (sum, file) => sum + file.added);
     final removed = files.fold(0, (sum, file) => sum + file.removed);
-    final listed = files.take(_kMaxListedFiles).toList();
+    bool hasLines(HermesDiffFile file) => file.lines.isNotEmpty;
+    // The rest is read in the sheet, unless there is nothing but names.
+    final listed = files.skip(_kMaxListedFiles).any(hasLines)
+        ? files.take(_kMaxListedFiles).toList()
+        : files;
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.sm),
       child: DecoratedBox(
@@ -140,7 +144,8 @@ class _HermesChangedFilesCardState extends State<HermesChangedFilesCard> {
                       ),
                     ),
                   ),
-                  _LineCounts(added: added, removed: removed),
+                  if (files.any(hasLines))
+                    _LineCounts(added: added, removed: removed),
                 ],
               ),
             ),
@@ -149,11 +154,13 @@ class _HermesChangedFilesCardState extends State<HermesChangedFilesCard> {
                 key: ValueKey('hermes-changed-file-$index'),
                 file: file,
                 workingDirectory: widget.workingDirectory,
-                onTap: () => showHermesDiffSheet(
-                  context,
-                  files: files,
-                  initialIndex: index,
-                ),
+                onTap: !hasLines(file)
+                    ? null
+                    : () => showHermesDiffSheet(
+                        context,
+                        files: files,
+                        initialIndex: index,
+                      ),
               ),
             if (files.length > listed.length)
               _MoreRow(
@@ -182,7 +189,9 @@ class _FileRow extends StatelessWidget {
 
   final HermesDiffFile file;
   final String? workingDirectory;
-  final VoidCallback onTap;
+
+  /// Null for a file without lines to open.
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -196,8 +205,10 @@ class _FileRow extends StatelessWidget {
     final separator = math.max(path.lastIndexOf('/'), path.lastIndexOf(r'\'));
     final folder = path.substring(0, separator + 1);
     return Semantics(
-      button: true,
-      label: '$name, ${l10n.hermesDiffLineCounts(file.added, file.removed)}',
+      button: onTap != null,
+      label: onTap == null
+          ? name
+          : '$name, ${l10n.hermesDiffLineCounts(file.added, file.removed)}',
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -254,12 +265,14 @@ class _FileRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: Spacing.sm),
-              _LineCounts(added: file.added, removed: file.removed),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 18,
-                color: theme.iconSecondary,
-              ),
+              if (onTap != null) ...[
+                _LineCounts(added: file.added, removed: file.removed),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.iconSecondary,
+                ),
+              ],
             ],
           ),
         ),

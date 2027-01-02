@@ -504,7 +504,10 @@ void main() {
       check(hermesChangedFiles(message.statusHistory)).length.equals(2);
     });
 
-    List<String> storedPaths(Map<String, dynamic> toolRow) {
+    List<HermesDiffFile> storedFiles(
+      Map<String, dynamic> toolRow, {
+      String tool = 'patch',
+    }) {
       final messages = hermesMessagesToChatMessages([
         {
           'role': 'assistant',
@@ -513,7 +516,7 @@ void main() {
             {
               'id': 'call-1',
               'type': 'function',
-              'function': {'name': 'patch', 'arguments': '{}'},
+              'function': {'name': tool, 'arguments': '{}'},
             },
           ],
         },
@@ -525,13 +528,12 @@ void main() {
         },
         {'role': 'assistant', 'content': 'Done.'},
       ], modelId: 'hermes');
-      return [
-        for (final file in hermesChangedFiles(
-          messages.expand((m) => m.statusHistory),
-        ))
-          file.path,
-      ];
+      return hermesChangedFiles(messages.expand((m) => m.statusHistory));
     }
+
+    List<String> storedPaths(Map<String, dynamic> toolRow) => [
+      for (final file in storedFiles(toolRow)) file.path,
+    ];
 
     test('a stored diff loses the connection\'s secrets too', () {
       final messages = hermesMessagesToChatMessages(
@@ -589,6 +591,86 @@ void main() {
       check(storedPaths({'inline_diff': _twoFiles}))
           .deepEquals(['src/tide.py', 'docs/notes.md']);
       check(storedPaths({'display_metadata': '{not json'})).isEmpty();
+    });
+
+    // Off the Desktop gateway, Hermes 1.0.4 stores an edit's result alone: a
+    // patch's with its diff, a written file's with its name.
+    test('come from a stored patch\'s own result', () {
+      final result = jsonEncode({
+        'success': true,
+        'diff':
+            '--- a//srv/harbour/tides.py\n+++ b//srv/harbour/tides.py\n'
+            '@@ -1,2 +1,3 @@\n high = 4\n-low = 1\n+low = 2\n+noon = 3\n',
+        'files_modified': ['/srv/harbour/tides.py'],
+      });
+      // Hermes can add a note for the model after the result.
+      for (final stored in [result, '$result\n\n[Notes of /srv/harbour: {a}]']) {
+        final file = storedFiles({'content': stored}).single;
+        check(file.path).equals('/srv/harbour/tides.py');
+        check((file.added, file.removed)).equals((2, 1));
+      }
+    });
+
+    test('are named where only their names are stored', () {
+      List<HermesDiffFile> written(Map<String, Object?> result) => storedFiles({
+        'content': jsonEncode(result),
+      }, tool: 'write_file');
+
+      final file = written({
+        'bytes_written': 12,
+        'files_modified': ['/srv/harbour/notes.md'],
+      }).single;
+      check(file.path).equals('/srv/harbour/notes.md');
+      check(file.lines).isEmpty();
+      check(written({'bytes_written': 12, 'resolved_path': '/srv/a.md'}).single)
+          .has((file) => file.path, 'path')
+          .equals('/srv/a.md');
+
+      check(
+        written({
+          'error': 'Refusing to overwrite /srv/a.md',
+          'files_modified': ['/srv/a.md'],
+        }),
+        because: 'nothing was written',
+      ).isEmpty();
+      check(
+        storedFiles({
+          'content': jsonEncode({
+            'success': true,
+            'no_change': true,
+            'files_modified': ['/srv/a.md'],
+          }),
+        }),
+        because: 'the edit was there already',
+      ).isEmpty();
+      check(
+        storedFiles({
+          'content': jsonEncode({
+            'files_modified': ['/srv/a.md'],
+          }),
+        }, tool: 'read_file'),
+        because: 'another tool\'s words',
+      ).isEmpty();
+    });
+
+    test('take a later diff into a file that was only named', () {
+      final files = hermesChangedFiles([
+        ChatStatusUpdate(
+          items: [
+            hermesChangedPathsItem(['/srv/a.md', '/srv/b.md']),
+          ],
+        ),
+        ChatStatusUpdate(
+          items: [
+            hermesInlineDiffItem(
+              '--- a//srv/a.md\n+++ b//srv/a.md\n@@ -1 +1 @@\n-one\n+two\n',
+            ),
+          ],
+        ),
+      ]);
+      check(files.map((f) => f.path)).deepEquals(['/srv/a.md', '/srv/b.md']);
+      check((files.first.added, files.first.removed)).equals((1, 1));
+      check(files.first.lines.first.kind).equals(HermesDiffLineKind.hunk);
     });
   });
 }

@@ -71,6 +71,24 @@ void main() {
     );
   });
 
+  testWidgets('names the files whose lines were not stored', (tester) async {
+    final named = ChatStatusUpdate(
+      action: 'hermes_tool_write_file',
+      items: [
+        hermesChangedPathsItem([for (var i = 1; i < 9; i++) '/srv/pier-$i.md']),
+      ],
+    );
+    await tester.pumpWidget(_app(HermesChangedFilesCard(statuses: [named])));
+
+    expect(find.text('8 files changed'), findsOneWidget);
+    expect(find.text('pier-8.md'), findsOneWidget);
+    expect(find.text('+0'), findsNothing);
+    expect(find.bySemanticsLabel('pier-1.md'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hermes-changed-file-0')));
+    await tester.pumpAndSettle();
+    expect(find.byType(HermesDiffSheet), findsNothing);
+  });
+
   testWidgets('shows nothing for a reply without diffs', (tester) async {
     await tester.pumpWidget(
       _app(
