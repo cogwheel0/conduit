@@ -35,6 +35,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
         openWebUiAccountGone;
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
 import 'package:conduit_core/features/notifications/models/notification_scope.dart';
+import 'package:conduit_core/features/notifications/models/app_notification.dart';
 import 'package:conduit_core/features/notifications/services/notification_event_classifier.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit_core/models/channel_message.dart';
@@ -1056,7 +1057,7 @@ final class ChannelsService {
       final author = data is Map ? data['user'] : null;
       unawaited(
         _announcePost(
-          channelId: channelId,
+          notification,
           messageId: data is Map ? '${data['id'] ?? ''}' : '',
           author: author is Map ? '${author['name'] ?? ''}' : '',
           // Not the preview, which is cut and names a mention.
@@ -1074,14 +1075,15 @@ final class ChannelsService {
   /// it alerts. Like Open WebUI, the channel's setting comes from the list,
   /// or from the channel itself when the list does not hold it yet, and a
   /// message whose channel cannot be read does not notify.
-  Future<void> _announcePost({
-    required String channelId,
+  Future<void> _announcePost(
+    AppNotification notification, {
     required String messageId,
     required String author,
     required String content,
     required String me,
     required Object session,
   }) async {
+    final channelId = notification.sourceId;
     var channel = _listed(channelId);
     if (channel == null) {
       try {
@@ -1101,12 +1103,14 @@ final class ChannelsService {
         author: author,
         channelTitle: channel.isDm ? '' : summary.title,
         kind: summary.kind,
-        alert: shouldNotifyChannelMessage(
+        alert: channelMessageAlerts(
+          notification,
           isMuted: channel.isChannelMuted,
           content: content,
           userId: me,
         ),
-        mention: shouldNotifyChannelMessage(
+        mention: channelMessageAlerts(
+          notification,
           isMuted: true,
           content: content,
           userId: me,

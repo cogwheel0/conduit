@@ -134,6 +134,10 @@ sealed class AppNotification with _$AppNotification {
     /// is under, so a tap opens the channel there. Null outside a thread.
     String? threadId,
 
+    /// A model's answer in a channel. Open WebUI posts it empty, as a message of
+    /// whoever asked the model, and fills it in later.
+    @Default(false) bool byModel,
+
     /// When a channel message was posted, by the server's clock
     /// (`created_at`, nanoseconds), when the event says.
     int? postedAt,

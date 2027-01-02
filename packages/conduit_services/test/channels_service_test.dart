@@ -177,6 +177,7 @@ void main() {
     String author = 'u2',
     String name = 'Juniper',
     String content = 'Seedlings are up',
+    String? model,
   }) => <String, dynamic>{
     'channel_id': channelId,
     'channel': <String, dynamic>{'id': channelId, 'name': channelId},
@@ -186,6 +187,7 @@ void main() {
         'id': id,
         'content': content,
         'user': <String, dynamic>{'id': author, 'name': name},
+        'meta': ?(model == null ? null : {'model_id': model}),
       },
     },
   };
@@ -284,12 +286,25 @@ void main() {
       expect(posted().map((p) => p.alert), <bool>[true, false, true]);
       expect(posted().last.mention, isTrue);
 
+      // A model that is asked answers with a message of its own, which the
+      // server posts empty and as the asker's: the one that asked has told.
+      socket.channel(
+        message('c1', 'm7', content: '<@U:me|Robin>, and <@M:oak|Oak>?'),
+      );
+      socket.channel(message('c1', 'm8', content: '', model: 'oak'));
+      await settle();
+      expect(unread('c1'), 3);
+      expect(
+        posted().skip(3).map((p) => (p.alert, p.mention)),
+        <(bool, bool)>[(true, true), (false, false)],
+      );
+
       // The user's own message, or one already counted, is not.
       socket.channel(message('c1', 'm4', author: 'me', name: 'Robin'));
       socket.channel(message('c1', 'm1'));
       await settle();
-      expect(unread('c1'), 1);
-      expect(posted(), hasLength(3));
+      expect(unread('c1'), 3);
+      expect(posted(), hasLength(5));
     },
   );
 

@@ -22,6 +22,23 @@ bool shouldNotifyChannelMessage({
         .where((mention) => mention.kind == 'U')
         .any((mention) => mention.id == userId);
 
+/// Whether channel message [notification] alerts [userId], by its whole [content] and the
+/// channel's setting ([shouldNotifyChannelMessage]). A model's answer doesn't, as it
+/// sends no push: the message that asked for it has told of itself, and there is nothing
+/// to read in it yet.
+bool channelMessageAlerts(
+  AppNotification notification, {
+  required bool isMuted,
+  required String content,
+  required String userId,
+}) =>
+    !notification.byModel &&
+    shouldNotifyChannelMessage(
+      isMuted: isMuted,
+      content: content,
+      userId: userId,
+    );
+
 /// Pure translator from raw Open WebUI socket envelopes to [AppNotification]s.
 ///
 /// This is the single owner of upstream event-envelope semantics: the nested
@@ -175,6 +192,7 @@ class NotificationEventClassifier {
       group: 'channel:$channelId',
       // A reply in a thread: its tap opens the thread, as the push's does.
       threadId: _asNonEmptyString(data['parent_id']),
+      byModel: _asNonEmptyString(_asMap(data['meta'])?['model_id']) != null,
       postedAt: postedAt is int ? postedAt : null,
       sharesPushDedupKey: messageId != null,
     );
