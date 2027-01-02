@@ -14,6 +14,8 @@ class AdaptiveSegmentedSelector<T extends Object> extends StatelessWidget {
     required this.onChanged,
     required this.options,
     this.showIcons = true,
+    this.semanticLabel,
+    this.unchosenLabel,
   });
 
   final T value;
@@ -30,6 +32,12 @@ class AdaptiveSegmentedSelector<T extends Object> extends StatelessWidget {
   options;
   final bool showIcons;
 
+  /// See [AdaptiveValueSegmentedControl.semanticLabel].
+  final String? semanticLabel;
+
+  /// See [AdaptiveValueSegmentedControl.unchosenLabel].
+  final String? unchosenLabel;
+
   @override
   Widget build(BuildContext context) {
     final platform = Theme.of(context).platform;
@@ -38,18 +46,15 @@ class AdaptiveSegmentedSelector<T extends Object> extends StatelessWidget {
     return AdaptiveValueSegmentedControl<T>(
       value: value,
       onChanged: onChanged,
+      semanticLabel: semanticLabel,
+      unchosenLabel: unchosenLabel,
       segments: [
         for (final option in options)
           AdaptiveSegment<T>(
             value: option.value,
             enabled: option.enabled,
             semanticLabel: option.label,
-            label: isCupertino && showIcons
-                ? ThemeModeSegmentLabel(
-                    icon: option.cupertinoIcon,
-                    label: option.label,
-                  )
-                : isCupertino
+            label: isCupertino
                 ? Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: Spacing.sm,
@@ -58,7 +63,11 @@ class AdaptiveSegmentedSelector<T extends Object> extends StatelessWidget {
                     child: Text(option.label),
                   )
                 : Text(option.label),
-            icon: showIcons && !isCupertino ? Icon(option.materialIcon) : null,
+            icon: !showIcons
+                ? null
+                : isCupertino
+                ? Icon(option.cupertinoIcon, size: IconSize.small)
+                : Icon(option.materialIcon),
           ),
       ],
     );
@@ -106,36 +115,6 @@ class ThemeModeSegmentedControl extends StatelessWidget {
           enabled: true,
         ),
       ],
-    );
-  }
-}
-
-/// Label widget used inside segmented controls showing an icon and text.
-class ThemeModeSegmentLabel extends StatelessWidget {
-  const ThemeModeSegmentLabel({
-    super.key,
-    required this.icon,
-    required this.label,
-  });
-
-  final IconData icon;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Spacing.sm,
-        vertical: Spacing.xs,
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: IconSize.small),
-          const SizedBox(width: Spacing.xs),
-          Text(label),
-        ],
-      ),
     );
   }
 }
