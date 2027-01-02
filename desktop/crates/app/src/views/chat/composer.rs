@@ -395,6 +395,8 @@ pub struct ChatComposer {
     /// What the box would hold, since its window is closed.
     unseen: Option<String>,
     focus: FocusHandle,
+    /// Around the prompt's form and the panel.
+    form_focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -705,13 +707,15 @@ impl ChatComposer {
         subscriptions.push(cx.observe_in(&this, window, |this, _, window, cx| {
             this.send_held(window, cx);
         }));
-        let focus = cx.focus_handle();
-        subscriptions.extend(keyboard::keyboard_back(
-            &focus,
-            |this: &mut Self, window, cx| this.take_keyboard_back(window, cx),
-            window,
-            cx,
-        ));
+        let [focus, form_focus] = [cx.focus_handle(), cx.focus_handle()];
+        for area in [&focus, &form_focus] {
+            subscriptions.extend(keyboard::keyboard_back(
+                area,
+                |this: &mut Self, window, cx| this.take_keyboard_back(window, cx),
+                window,
+                cx,
+            ));
+        }
         Self {
             composer,
             input,
@@ -766,6 +770,7 @@ impl ChatComposer {
             _dictation: vec![],
             unseen: None,
             focus,
+            form_focus,
             _subscriptions: subscriptions,
         }
     }
@@ -4813,7 +4818,9 @@ impl Render for ChatComposer {
         } else {
             None
         };
-        let form = self.form_view(&t, window, cx);
+        let form_focus = self.form_focus.clone();
+        let holds = |form| div().track_focus(&form_focus).child(form);
+        let form = self.form_view(&t, window, cx).map(holds);
 
         // Quick pills, chosen in Settings: one-click switches for an Open
         // WebUI model, on or off, as the phone's. The daemon sends the ones
@@ -4980,7 +4987,7 @@ impl Render for ChatComposer {
             );
         }
 
-        let panel = self.panel_view(&t, window, cx);
+        let panel = self.panel_view(&t, window, cx).map(holds);
         // ⇧⌘E: the larger editor, from the field's top corner once it holds
         // more than a line.
         let multiline = self.text(cx).contains('\n') || self.expanded;

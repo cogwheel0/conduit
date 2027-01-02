@@ -358,7 +358,7 @@ impl QuickAskView {
             && self.stores.connection.read(cx).is_connected()
     }
 
-    /// Puts the caret in the composer (each time the panel shows).
+    /// Puts the caret in the composer.
     pub fn focus_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.composer.update(cx, |c, cx| c.focus_input(window, cx));
     }

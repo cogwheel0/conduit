@@ -18,6 +18,21 @@ impl ChatComposer {
         self.has_popup() || self.picker_drawn.get()
     }
 
+    /// Whether the keyboard is in the prompt's form or the panel that is open.
+    pub fn form_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        (self.form.is_some() || self.panel.is_some())
+            && self.form_focus.contains_focused(window, cx)
+    }
+
+    /// What the Web Page panel's field says, while that is open.
+    #[cfg(test)]
+    pub fn web_page_url(&self, cx: &App) -> Option<String> {
+        match &self.panel {
+            Some(Panel::WebPage(panel)) => Some(panel.url.read(cx).value().to_string()),
+            _ => None,
+        }
+    }
+
     /// Closes the model picker and the `/`, `@`, `#` or `$` menu, wherever the keyboard is
     /// and without moving it.
     pub fn close_lists(&mut self, cx: &mut Context<Self>) {

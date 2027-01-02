@@ -378,8 +378,12 @@ impl ChannelTimeline {
                 }
             },
         );
-        field.update(cx, |s, cx| s.focus(window, cx));
         self.edit = Some((id.to_string(), field.clone(), subscription));
+        // After this frame, in which what has the keyboard may be drawn already.
+        cx.defer_in(window, |this, window, cx| {
+            let edit = this.edit.iter();
+            edit.for_each(|(_, field, _)| field.update(cx, |s, cx| s.focus(window, cx)));
+        });
         field
     }
 

@@ -2000,7 +2000,7 @@ pub fn show_quick_ask(cx: &mut App) {
     let _ = handle.update(cx, |_, window, cx| {
         view.update(cx, |v, cx| {
             v.set_shown(true, cx);
-            v.focus_composer(window, cx);
+            v.focus_shown(window, cx);
         })
     });
     if let Some(shell) = shell(cx) {

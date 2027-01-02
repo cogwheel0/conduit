@@ -128,6 +128,46 @@ fn an_answers_edit_in_a_chat_opened_again_has_its_cursor(cx: &mut TestAppContext
     assert_eq!(words.as_deref(), Some("At high noon."));
 }
 
+/// Opened again from the sidebar, which has the keyboard until the field takes it: a screen
+/// reader is told of one of them, never of both in one frame. What is typed goes into the edit.
+#[gpui_kit::test]
+fn an_edit_in_a_chat_opened_again_takes_the_keyboard_from_the_sidebar(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (view, pane, _, vcx) = editing(&daemon, 1, cx);
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    redraw(vcx);
+    let from_the_sidebar = |vcx: &mut VisualTestContext| {
+        let (navigation, sidebar) =
+            view.read_with(vcx, |v, _| (v.stores.navigation.clone(), v.sidebar.clone()));
+        navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+        redraw(vcx);
+        sidebar.update_in(vcx, |s, window, cx| s.focus_search(window, cx));
+        redraw(vcx);
+        navigation.update(vcx, |n, cx| n.open("chat-a", cx));
+        redraw(vcx);
+        redraw(vcx);
+    };
+    from_the_sidebar(vcx);
+    vcx.simulate_input(" Or high?");
+    assert_eq!(question(&pane, vcx), "When is low tide? Or high?");
+
+    let cancel = vcx.debug_bounds("edit-cancel-u2-button").expect("Cancel");
+    vcx.simulate_click(cancel.center(), Modifiers::none());
+    redraw(vcx);
+    let store = pane.read_with(vcx, |p, _| p.chat.as_ref().unwrap().store.clone());
+    store.update(vcx, |s, cx| {
+        s.begin_answer_edit("a2", "a2", "At noon.".into(), cx)
+    });
+    redraw(vcx);
+    from_the_sidebar(vcx);
+    vcx.simulate_input("Now. ");
+    let words = pane.read_with(vcx, |p, cx| {
+        let chat = p.chat.as_ref().unwrap().store.read(cx);
+        chat.answer_draft().map(str::to_string)
+    });
+    assert_eq!(words.as_deref(), Some("Now. At noon."));
+}
+
 /// A question opens with the cursor at its end. Sent and refused, its field comes back with
 /// the cursor where it was.
 #[gpui_kit::test]
