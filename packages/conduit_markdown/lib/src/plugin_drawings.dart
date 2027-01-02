@@ -26,9 +26,15 @@ final _markupToCome = RegExp(r'\s*(?:&(?:l(?:t)?)?)?$');
 ///
 /// While the answer is [streaming], a drawing without its end is one already,
 /// and a marker is held back while it is written. In a finished answer such a
-/// drawing is text, as what follows it can't be told from it.
-List<String?> cutAtPluginDrawings(String content, {bool streaming = false}) {
+/// drawing is text, as what follows it can't be told from it, unless it is taken
+/// for [cutOff]: then the answer ends before it.
+List<String?> cutAtPluginDrawings(
+  String content, {
+  bool streaming = false,
+  bool cutOff = false,
+}) {
   if (!content.contains(_start) && !streaming) return [content];
+  final open = streaming || cutOff;
   final pieces = <String?>[];
   // What was read so far, without the drawings: code and lists go on over one.
   final read = StringBuffer();
@@ -45,14 +51,16 @@ List<String?> cutAtPluginDrawings(String content, {bool streaming = false}) {
     final start = _startLine.allMatches(content, searched).firstOrNull;
     if (start == null) break;
     searched = start.end;
-    if (_isQuotedOrCode('$read${content.substring(from, start.end)}')) continue;
     final begins =
         _markup.matchAsPrefix(content, start.end) != null ||
-        streaming && _markupToCome.matchAsPrefix(content, start.end) != null;
-    if (!begins) continue;
+        open && _markupToCome.matchAsPrefix(content, start.end) != null;
+    if (!begins ||
+        _isQuotedOrCode('$read${content.substring(from, start.end)}')) {
+      continue;
+    }
     final end = content.indexOf(_end, start.end);
     final next = _startLine.allMatches(content, start.end).firstOrNull?.start;
-    if (end < 0 ? next != null || !streaming : next != null && next < end) {
+    if (end < 0 ? next != null || !open : next != null && next < end) {
       continue;
     }
     text(from, start.start);
@@ -98,8 +106,16 @@ List<String?> drawnAroundPluginDrawings(
 
 /// [content] without the drawings of [cutAtPluginDrawings]: its words, for a
 /// copy. Only the space around a drawing goes with it.
-String withoutPluginDrawings(String content, {bool streaming = false}) {
-  final pieces = cutAtPluginDrawings(content, streaming: streaming);
+String withoutPluginDrawings(
+  String content, {
+  bool streaming = false,
+  bool cutOff = false,
+}) {
+  final pieces = cutAtPluginDrawings(
+    content,
+    streaming: streaming,
+    cutOff: cutOff,
+  );
   if (!pieces.contains(null)) return pieces.firstOrNull ?? '';
   return [
     for (final (index, piece) in pieces.indexed)
@@ -119,8 +135,8 @@ final _spaceBefore = RegExp(r'^(?:(?:[ \t]*\r?\n)+|[ \t]+)');
 
 /// [withoutPluginDrawings] for a voice, a notification, a shortcut, a title or a
 /// preview: an answer that was cut off within a drawing ends before it.
-String spokenAroundPluginDrawings(String content) =>
-    withoutPluginDrawings(content, streaming: true);
+String spokenAroundPluginDrawings(String content, {bool streaming = false}) =>
+    withoutPluginDrawings(content, streaming: streaming, cutOff: true);
 
 /// Whether [embed] is the page that plugin puts above an answer to draw in. It
 /// takes the drawing from the web client's page around it, so it stays empty
@@ -142,12 +158,12 @@ bool _isQuotedOrCode(String before) {
       fences.lines[line] == FencedLine.nested ||
       fences.indented.contains(line);
   final lines = before.split('\n');
-  // How many sections are open. One begins with its line: in a sentence its tag
-  // is a word.
+  // How many sections are open. One begins with its line, or with what a list or
+  // a quote has there: in a sentence its tag is a word.
   var depth = 0;
   for (final (index, line) in lines.indexed) {
     if (isCode(index)) continue;
-    if (depth > 0 || const DetailsBlockSyntax().pattern.hasMatch(line)) {
+    if (depth > 0 || _opensSection(line)) {
       depth += DetailsBlockSyntax.unclosedDepth([line]);
     }
   }
@@ -155,6 +171,10 @@ bool _isQuotedOrCode(String before) {
       depth > 0 ||
       answerParts(before).last.kind == AnswerPartKind.thinking;
 }
+
+bool _opensSection(String line) => const DetailsBlockSyntax().pattern.hasMatch(
+  line.substring(behindMarks.matchAsPrefix(line)!.end),
+);
 
 /// [text], which stood behind a drawing set in by [indent], with its own first
 /// lines no longer set in that far: on its own they would be code.

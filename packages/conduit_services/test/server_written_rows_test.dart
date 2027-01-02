@@ -372,7 +372,12 @@ void main() {
       'currentId': 'b3',
       'messages': {
         for (final m in [
-          msg('bq', null, 'user', 'Count the buoys in the background.'),
+          msg(
+            'bq',
+            null,
+            'user',
+            'Count the buoys.\n@@@VIZ-START\n<svg></svg>\n@@@VIZ-END',
+          ),
           msg('b1', 'bq', 'assistant', 'Started a command.'),
           msg(
             'bp',
@@ -439,6 +444,9 @@ void main() {
     // of a drawing.
     check(tree.nodes.singleWhere((n) => n.id == 'b3').preview)
         .equals('Four buoys.');
+    // A question is as it was typed.
+    check(tree.nodes.singleWhere((n) => n.id == 'bq').preview)
+        .equals('Count the buoys. @@@VIZ-START <svg></svg> @@@VIZ-END');
     // One answer, its row on the last reply.
     check({for (final m in detail.messages) m.id: m.answerParts}).deepEquals({
       'bq': null,

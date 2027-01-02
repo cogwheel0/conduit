@@ -309,6 +309,7 @@ String answerWordsToSpeak(
   bool streaming = false,
 }) => spokenAroundPluginDrawings(
   _readable(text, chatId: chatId, model: model, streaming: streaming),
+  streaming: streaming,
 );
 
 String _readable(

@@ -418,7 +418,8 @@ void main() {
       final answer =
           ((blob['history'] as Map)['messages'] as Map)['a3'] as Map;
       answer['content'] =
-          'Before.\n\n@@@VIZ-START\n<svg></svg>\n@@@VIZ-END\n\nAfter.';
+          'Before.\n\n@@@VIZ-START\n<script>go("<think>")</script>\n@@@VIZ-END'
+          '\n\nAfter.';
       await seed('c1', _branchedBlob());
       api.raw['c1'] = _serverEnvelope('c1', blob);
 

@@ -569,9 +569,13 @@ List<Map<String, Object?>> gptLiveHistory(List<ChatMessage> messages) {
 
 /// The answer as the voice should read it: the reply without its reasoning,
 /// its tool blocks and the source of a plugin's drawing.
-String _answerText(ChatMessage message) => spokenAroundPluginDrawings(
-  ConduitMarkdownPreprocessor.removeAllDetails(message.content),
-).trim();
+String _answerText(ChatMessage message) =>
+    ConduitMarkdownPreprocessor.removeAllDetails(
+      spokenAroundPluginDrawings(
+        message.content,
+        streaming: message.isStreaming,
+      ),
+    ).trim();
 
 /// A delegated turn running in the chat, followed through its answer.
 final class _ChatTurn implements DelegatedTurn {

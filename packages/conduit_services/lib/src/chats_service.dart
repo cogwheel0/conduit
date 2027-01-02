@@ -1953,7 +1953,7 @@ final class ChatsService {
               preview: _preview(
                 row.role == 'user'
                     ? shownQuestionText(row.content)
-                    : row.content,
+                    : spokenAroundPluginDrawings(row.content),
               ),
               // Stored as Open WebUI sends it, in seconds.
               timestampMs: row.createdAt * 1000,
@@ -2790,11 +2790,9 @@ final class ChatsService {
   /// A message on one line, without its reasoning and tool-call markup,
   /// short enough to read at a glance.
   static String _preview(String content) {
-    final text = withoutBlocks(
-      spokenAroundPluginDrawings(content),
-      anyDetailsBlocks,
-      replacement: ' ',
-    ).replaceAll(RegExp(r'\s+'), ' ').trim();
+    final text = withoutBlocks(content, anyDetailsBlocks, replacement: ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
     return text.length <= 80 ? text : '${takeUtf16Prefix(text, 79)}…';
   }
 

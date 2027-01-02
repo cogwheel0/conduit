@@ -61,13 +61,13 @@ String joinGroupedResponseText(Iterable<String?> rowTexts) {
 /// cleaned.
 String messageCopyText(List<String?> rowTexts, {bool question = false}) {
   final text = _joinedRows(rowTexts);
-  return question ? text : _copied(text);
+  return question ? text : _copied(withoutPluginDrawings(text));
 }
 
 /// Words lose the escapes they are stored with. Code is stored as it was
 /// written, so an escape in it is its own.
 String _copied(String text) => ConduitMarkdownPreprocessor.sanitizeForClipboard(
-  withoutPluginDrawings(text),
+  text,
   unescape: (text) =>
       unescapeRenderedAnswerText(text, preserveSemanticDetails: true),
 );

@@ -127,6 +127,25 @@ void main() {
     }
   });
 
+  test("a section's tags in a drawing's script are none", () {
+    final answer = _answer.replaceFirst(
+      'go();',
+      'go("<think>Plan</think>", "<details>");',
+    );
+    for (final MapEntry(key: place, value: words) in _places.entries) {
+      check(because: place, words(answer)).contains('After.');
+      for (final part in ['VIZ', 'Plan', 'svg']) {
+        check(because: place, words(answer)).not((it) => it.contains(part));
+      }
+    }
+  });
+
+  test('a finished answer keeps an @ on its last line', () {
+    for (final place in ['a notification', 'a title', 'a call']) {
+      check(because: place, _places[place]!('Contact:\n@')).endsWith('@');
+    }
+  });
+
   test('an example in code stays in the words', () {
     for (final place in ['Copy and Share', 'a call', 'a title']) {
       check(because: place, _places[place]!(_example)).contains('@@@VIZ-START');

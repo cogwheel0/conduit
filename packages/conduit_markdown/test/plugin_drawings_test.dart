@@ -74,6 +74,7 @@ void main() {
       ('the example is thought of', '<details type="reasoning">\n$_drawing\n</details>\nDone.'),
       for (final (open, close) in defaultReasoningTagPairs)
         ('the example is thought of in $open', '$open\n@@@VIZ-START\n<svg>\n$close\nThe answer is 42.'),
+      ('the example is in a section of a list', '- <details>\n  <summary>So</summary>\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END\n  </details>\n- Done.'),
       ('no markup follows', '@@@VIZ-START\ncomes first, and\n@@@VIZ-END\ncomes last.'),
     ]) {
       test(name, () {
@@ -138,6 +139,12 @@ void main() {
     const answer = 'Before.\n\n@@@VIZ-START\n<style>p { color: red }';
     expect(spokenAroundPluginDrawings(answer), 'Before.');
     expect(spokenAroundPluginDrawings('As is.'), 'As is.');
+    // Only an answer that is still written can go on to a marker.
+    expect(spokenAroundPluginDrawings('Contact:\n@'), 'Contact:\n@');
+    expect(
+      spokenAroundPluginDrawings('Contact:\n@', streaming: true).trim(),
+      'Contact:',
+    );
   });
 
   group('over a drawing', () {

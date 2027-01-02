@@ -413,9 +413,10 @@ final class ChatDataControlsService {
               content: shownQuestionText(message.content),
             ),
             'assistant' => message.copyWith(
-              content: withoutPluginDrawings(
-                thinking ? message.content : withoutThinking(message.content),
-              ),
+              content: switch (withoutPluginDrawings(message.content)) {
+                final words when thinking => words,
+                final words => withoutThinking(words),
+              },
             ),
             _ => message,
           },
