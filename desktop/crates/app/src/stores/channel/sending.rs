@@ -46,7 +46,7 @@ pub struct Sending {
     send_id: Option<String>,
     /// The server can have it only as a later message than this.
     since_ms: i64,
-    /// What others that were out with it became.
+    /// What others became: it is none of these.
     others: Vec<String>,
     version: u64,
 }
@@ -284,11 +284,16 @@ impl ChannelStore {
         unsent
     }
 
-    /// The first page of the channel, or of the thread `parent`, is there, and nothing
-    /// heard since: what was written before it stands behind its newest message, and
-    /// what is written later behind that.
-    pub(super) fn place_unsent(&mut self, parent: Option<&String>) {
-        let newest = self.newest(parent).unwrap_or(0);
+    /// The time of the newest message of the page just read, before what was heard
+    /// meanwhile comes to it.
+    pub(super) fn newest_read(&self, parent: Option<&String>) -> i64 {
+        self.newest(parent).unwrap_or(0)
+    }
+
+    /// The first page of the channel, or of the thread `parent`, is there, its newest
+    /// message made at `newest`: what was written before it stands behind that, and what
+    /// is written later behind that.
+    pub(super) fn place_unsent(&mut self, parent: Option<&String>, newest: i64) {
         for s in &mut self.sending {
             if s.written.parent_id.as_ref() == parent {
                 s.there_ms.get_or_insert(newest);
@@ -341,6 +346,10 @@ impl ChannelStore {
             found.extend(its.map(|m| m.id.clone()));
             its.is_none()
         });
+        // Each message is one of them, also once another could be it, too.
+        for s in &mut self.sending {
+            s.others.extend(found.iter().cloned());
+        }
     }
 
     /// The channel, or its thread `parent`, can't be read: the daemon tells what it
@@ -859,6 +868,82 @@ pub(crate) mod tests {
                 if is_kept { "At six!" } else { "At six" }
             };
             assert_eq!(shown(&store, cx), [expected], "{way}");
+        }
+    }
+
+    /// An answer and an ordinary message with the same words, neither sent as far as is
+    /// known: the one that the server has is the ordinary one, also once what the other
+    /// answers is gone.
+    #[gpui_kit::test]
+    fn one_message_takes_the_place_of_one_alone(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let store = open(&daemon, cx);
+        for answers in [Some("m1".to_string()), None] {
+            daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+                "rpc.timeout",
+                "gone",
+            )));
+            store.update(cx, |s, cx| s.reply_to(answers, cx));
+            post(&store, "At six", cx);
+            cx.run_until_parked();
+        }
+        assert_eq!(shown(&store, cx), ["Tide?", "At six!", "At six!"]);
+        let mut its = message("m2", 20, "At six");
+        its.mine = true;
+        for (event, expected) in [
+            (
+                told(vec![its], &[]),
+                ["Tide?", "At six!", "At six"].as_slice(),
+            ),
+            (told(vec![], &["m1"]), &["At six!", "At six"]),
+        ] {
+            store.update(cx, |s, cx| s.on_event(&event, cx));
+            assert_eq!(shown(&store, cx), expected);
+        }
+    }
+
+    /// What was heard while the newest page was read counts before what wasn't sent is
+    /// looked for in it: what that answers can be there after all, or be gone.
+    #[gpui_kit::test]
+    fn what_is_heard_during_a_read_counts_for_what_was_not_sent(cx: &mut TestAppContext) {
+        for is_gone in [false, true] {
+            let daemon = FakeDaemon::new();
+            let store = open(&daemon, cx);
+            daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+                "rpc.timeout",
+                "gone",
+            )));
+            store.update(cx, |s, cx| s.reply_to(Some("m1".into()), cx));
+            post(&store, "At six", cx);
+            cx.run_until_parked();
+
+            let mut ordinary = message("m2", 20, "At six");
+            ordinary.mine = true;
+            let (answer, event, expected) = match is_gone {
+                // Further up than the page goes, and edited meanwhile.
+                false => (
+                    page(vec![ordinary], true),
+                    told(vec![message("m1", 10, "Tide, please?")], &[]),
+                    ["Tide, please?", "At six!", "At six"].as_slice(),
+                ),
+                // Deleted since the page was read, which has the daemon's own of it.
+                true => (
+                    ChannelMessages {
+                        unsent: vec![kept("s1", "At six", i64::MAX, Some(10))],
+                        ..page(vec![message("m1", 10, "Tide?")], false)
+                    },
+                    told(vec![], &["m1"]),
+                    &["At six!"],
+                ),
+            };
+            daemon.returns::<methods::ChannelsMessages>(answer);
+            let read = daemon.hold::<methods::ChannelsMessages>();
+            store.update(cx, |s, cx| s.fetch(cx));
+            cx.run_until_parked();
+            store.update(cx, |s, cx| s.on_event(&event, cx));
+            read.release();
+            cx.run_until_parked();
+            assert_eq!(shown(&store, cx), expected, "gone: {is_gone}");
         }
     }
 
