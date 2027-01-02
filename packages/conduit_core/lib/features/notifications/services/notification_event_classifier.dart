@@ -165,7 +165,7 @@ class NotificationEventClassifier {
       kind: NotificationKind.channelMessage,
       scope: scope,
       title: _channelTitle(event, author),
-      body: notificationPreviewText(content),
+      body: channelPreviewText(content),
       pushBody: pushedChannelPreview(content),
       sourceId: channelId,
       // Channel messages carry a stable id; fall back to content keying only if

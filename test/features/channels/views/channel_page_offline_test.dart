@@ -19,6 +19,7 @@ import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/connectivity_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -413,6 +414,42 @@ void main() {
       expect(inPart('High tide?'), findsOneWidget);
       expect(inPart('Not sent'), findsOneWidget);
       expect(inPart('Low tide at six.'), findsWidgets);
+    });
+  }
+
+  for (final inThread in [false, true]) {
+    testWidgets('Copy on what was not sent in ${inThread ? 'a thread' : 'a channel'} '
+        'gives a mention by its name', (tester) async {
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      await open(tester, thread: inThread ? 'root' : null);
+      server.down = true;
+      unawaited(
+        container
+            .read(channelSendsProvider.notifier)
+            .send(
+              'c1',
+              content: 'High tide, <@U:u7|Robin>?',
+              parentId: inThread ? 'root' : null,
+            )
+            .sent
+            .then((_) {}, onError: (_) {}),
+      );
+      await settle(tester);
+      await tester.longPress(find.text('High tide, @Robin?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copy'));
+      await tester.pumpAndSettle();
+      check(copied).equals('High tide, @Robin?');
     });
   }
 

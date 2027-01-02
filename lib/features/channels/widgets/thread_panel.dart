@@ -631,7 +631,7 @@ class _ThreadReplies extends StatelessWidget {
                     actions: unsentMessageActions(
                       AppLocalizations.of(context)!,
                       failed: send.failed,
-                      text: send.message.content,
+                      text: stripMentions(send.message.content),
                       onRetry: () => onRetry(send),
                       onDrop: () => onDrop(send),
                     ),

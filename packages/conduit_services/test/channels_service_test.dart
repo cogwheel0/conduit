@@ -273,7 +273,11 @@ void main() {
       // user is mentioned.
       socket.channel(message('c2', 'm2'));
       socket.channel(
-        message('c2', 'm3', content: 'Over to <@U:me|Robin> for the beans'),
+        message(
+          'c2',
+          'm3',
+          content: '${'The beans are up. ' * 20}Over to <@U:me|Robin>',
+        ),
       );
       await settle();
       expect(unread('c2'), 2);

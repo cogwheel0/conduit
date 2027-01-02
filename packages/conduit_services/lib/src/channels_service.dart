@@ -1106,7 +1106,8 @@ final class ChannelsService {
           channelId: channelId,
           messageId: data is Map ? '${data['id'] ?? ''}' : '',
           author: author is Map ? '${author['name'] ?? ''}' : '',
-          content: notification.body,
+          // Not the preview, which is cut and names a mention.
+          content: data is Map ? '${data['content'] ?? ''}' : '',
           me: me,
           session: _session(),
         ),
