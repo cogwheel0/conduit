@@ -824,7 +824,7 @@ impl ChannelTimeline {
             self.hover_actions(&message, parent, in_thread, can_post, moderator, &l, &t, cx)
         });
 
-        let aria = format!("{name}, {time}: {}", message.content);
+        let aria = super::model::spoken(&name, &time, &message.content);
         let pane = self.pane.clone();
         let menu_id = message.id.clone();
         let key_pane = self.pane.clone();
