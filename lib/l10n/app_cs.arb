@@ -4315,6 +4315,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Zpráva, na kterou odpovídáte, byla smazána",
   "replyingToUser": "Odpovídáte uživateli {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

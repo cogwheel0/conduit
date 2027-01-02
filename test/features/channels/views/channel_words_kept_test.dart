@@ -11,6 +11,8 @@ import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_changes.dart';
+import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
@@ -221,6 +223,80 @@ void main() {
     });
   }
 
+  const deleted = "The message you're replying to was deleted";
+  for (final (what, goes, said) in <
+    (
+      String,
+      Future<void> Function(WidgetTester tester, ProviderContainer app),
+      bool,
+    )
+  >[
+    (
+      'deleted here',
+      (tester, app) => app
+          .read(channelChangesProvider.notifier)
+          .delete('c1', 'root'),
+      true,
+    ),
+    (
+      'deleted here, which the server refuses',
+      (tester, app) async {
+        server.deletes = false;
+        await app
+            .read(channelChangesProvider.notifier)
+            .delete('c1', 'root')
+            .then((_) {}, onError: (_) {});
+      },
+      false,
+    ),
+    (
+      'heard to be deleted',
+      (tester, app) async {
+        await app.read(channelDraftsProvider).threadGone('c1', 'root');
+        app.read(channelMessagesProvider('c1').notifier).removeMessage('root');
+      },
+      true,
+    ),
+    (
+      'gone as the channel is read again',
+      (tester, app) async {
+        server
+          ..page = []
+          ..gone = true;
+        app.read(channelMessagesProvider('c1').notifier).readAgain();
+      },
+      true,
+    ),
+    (
+      'further up than what is read again',
+      (tester, app) async {
+        server.page = [];
+        app.read(channelMessagesProvider('c1').notifier).readAgain();
+      },
+      false,
+    ),
+  ]) {
+    testWidgets('the line over the box ${said ? 'says so' : 'stays'}, and the '
+        'words too, once their message is $what', (tester) async {
+      final app = start();
+      await open(tester, app, 'c1');
+      await reply(tester);
+      await type(tester, 'Yes, at six');
+      await tester.runAsync(() => goes(tester, app));
+      await settle(tester);
+      expect(
+        find.text('Replying to Robin'),
+        said ? findsNothing : findsOneWidget,
+      );
+      expect(find.text(deleted), said ? findsOneWidget : findsNothing);
+      check(words(tester)).equals('Yes, at six');
+      await send(tester);
+      check(server.posted).deepEquals([('Yes, at six', said ? null : 'root')]);
+      expect(find.text(deleted), findsNothing);
+      await end(tester, app);
+    });
+  }
+
   for (final (what, change, answers) in <(String, void Function(_Server), bool)>[
     ('is there', (_) {}, true),
     ('is further up than what was read', (server) => server.page = [], true),
@@ -252,6 +328,7 @@ void main() {
         find.text('Replying to Robin'),
         answers ? findsOneWidget : findsNothing,
       );
+      expect(find.text(deleted), answers ? findsNothing : findsOneWidget);
       server.down = false;
       await send(tester);
       check(server.posted).deepEquals([('Yes, at six', answers ? 'root' : null)]);
@@ -353,6 +430,7 @@ final class _Server extends ApiService {
   bool gone = false;
   bool down = false;
   bool takes = true;
+  bool deletes = true;
   bool writable = true;
 
   /// Answers whether a message is there only once this is complete.
@@ -408,6 +486,14 @@ final class _Server extends ApiService {
         : gone
         ? _fails(404)
         : _message(channelId);
+  }
+
+  @override
+  Future<void> deleteChannelMessage(
+    String channelId,
+    String messageId,
+  ) async {
+    if (!deletes) _fails(403);
   }
 
   @override

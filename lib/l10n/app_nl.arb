@@ -2036,6 +2036,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Het bericht waarop je antwoordt, is verwijderd",
   "replyingToUser": "Antwoorden op {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
