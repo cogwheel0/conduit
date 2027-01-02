@@ -187,9 +187,7 @@ class _ThreadPanelState extends ConsumerState<ThreadPanel> {
       ),
       sends: sends,
       onRetry: _sendAgain,
-      onDrop: (send) => ref
-          .read(channelSendsProvider.notifier)
-          .drop(send.id),
+      onDrop: (send) => dropChannelSend(context, ref, send),
       api: api,
       theme: theme,
       currentUserId: ref

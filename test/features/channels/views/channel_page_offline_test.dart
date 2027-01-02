@@ -453,6 +453,43 @@ void main() {
     });
   }
 
+  for (final inThread in [false, true]) {
+    testWidgets('Delete on what was not sent in ${inThread ? 'a thread' : 'a channel'} '
+        'can be undone', (tester) async {
+      await open(tester, thread: inThread ? 'root' : null);
+      server.down = true;
+      unawaited(
+        container
+            .read(channelSendsProvider.notifier)
+            .send(
+              'c1',
+              content: 'High tide at noon.',
+              parentId: inThread ? 'root' : null,
+            )
+            .sent
+            .then((_) {}, onError: (_) {}),
+      );
+      await settle(tester);
+      final unsent = find.text('High tide at noon.');
+      for (final undone in [true, false]) {
+        await tester.longPress(unsent);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await settle(tester);
+        expect(unsent, findsNothing);
+        expect(find.text('Message deleted'), findsOneWidget);
+        // The notice comes up.
+        await tester.pump(const Duration(milliseconds: 500));
+        if (undone) await tester.tap(find.text('Undo'));
+        await settle(tester);
+        expect(unsent, undone ? findsOneWidget : findsNothing);
+      }
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(find.text('Undo'), findsNothing);
+      expect(unsent, findsNothing);
+    });
+  }
+
   testWidgets('what was not sent does not stand in a channel the server refuses', (
     tester,
   ) async {

@@ -3282,6 +3282,7 @@
   "channelMessageDeleteTitle": "Smazat tuto zprávu?",
   "channelMessageDeleteConfirm": "Smaže se všem v kanálu.",
   "channelMessageDeleteConfirmThread": "Smaže se všem v kanálu, i se svým vláknem.",
+  "channelMessageDeleted": "Zpráva smazána",
   "channelLoadError": "Kanály se nepodařilo načíst",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"

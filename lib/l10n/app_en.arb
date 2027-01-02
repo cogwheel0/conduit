@@ -4232,6 +4232,10 @@
   "@channelMessageDeleteConfirmThread": {
     "description": "As channelMessageDeleteConfirm, where the message has replies in a thread"
   },
+  "channelMessageDeleted": "Message deleted",
+  "@channelMessageDeleted": {
+    "description": "Said, beside Undo, once a channel message that wasn't sent was deleted"
+  },
   "channelLoadError": "Failed to load channels",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"

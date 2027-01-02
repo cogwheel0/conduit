@@ -1495,6 +1495,7 @@
   "channelMessageDeleteTitle": "Eliminare questo messaggio?",
   "channelMessageDeleteConfirm": "Viene eliminato per tutti nel canale.",
   "channelMessageDeleteConfirmThread": "Viene eliminato per tutti nel canale, insieme al suo thread.",
+  "channelMessageDeleted": "Messaggio eliminato",
   "channelLoadError": "Impossibile caricare i canali",
   "channelSendError": "Impossibile inviare il messaggio",
   "channelDeleted": "Questo canale è stato eliminato",

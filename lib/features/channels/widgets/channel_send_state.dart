@@ -1,7 +1,11 @@
 import 'dart:async';
 
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../utils/channel_request_owner.dart';
@@ -35,4 +39,22 @@ Future<void> followChannelSend(
       say(error);
     }
   }
+}
+
+/// Lets go of [send], which wasn't sent, and offers Undo.
+Future<void> dropChannelSend(
+  BuildContext context,
+  WidgetRef ref,
+  ChannelSend send,
+) async {
+  final l10n = AppLocalizations.of(context)!;
+  final report = Navigator.of(context, rootNavigator: true).context;
+  final sends = ref.read(channelSendsProvider.notifier);
+  if (!await sends.drop(send.id) || !report.mounted) return;
+  AdaptiveSnackBar.show(
+    report,
+    message: l10n.channelMessageDeleted,
+    action: l10n.queuedDraftUndo,
+    onActionPressed: () => unawaited(sends.restore(send.id)),
+  );
 }
