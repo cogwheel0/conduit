@@ -56,7 +56,7 @@ fn the_esc_key_stops_the_enhancement(cx: &mut TestAppContext) {
         });
         let focus = match in_sidebar {
             true => main.read_with(vcx, |m, cx| m.sidebar.read(cx).list_focus.clone()),
-            false => note.read_with(vcx, |n, cx| n.editor.read(cx).focus.clone()),
+            false => note.read_with(vcx, |n, cx| n.editor.read(cx).focus_handle(cx)),
         };
         vcx.update(|window, cx| window.focus(&focus, cx));
         let _model = daemon.hold::<methods::NotesEnhance>();
