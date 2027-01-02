@@ -648,29 +648,17 @@ List<AssistantBlock> _assemble({
       live?._headBlocks(split, sourceNumbers, streaming: streaming) ??
           split.headBlocks(streaming: streaming, sourceNumbers: sourceNumbers),
     );
-    final text = assistantDisplayContent(tail);
-    if (text.trim().isNotEmpty) {
-      blocks.addAll(
-        _textBlocks(
-          text,
-          live: live,
-          streaming: streaming,
-          sourceNumbers: sourceNumbers,
-        ),
-      );
-    }
-  } else {
-    final text = assistantDisplayContent(content);
-    if (text.trim().isNotEmpty) {
-      blocks.addAll(
-        _textBlocks(
-          text,
-          live: live,
-          streaming: streaming,
-          sourceNumbers: sourceNumbers,
-        ),
-      );
-    }
+  }
+  final text = assistantDisplayContent(tail ?? content);
+  if (text.trim().isNotEmpty) {
+    blocks.addAll(
+      _textBlocks(
+        text,
+        live: live,
+        streaming: streaming,
+        sourceNumbers: sourceNumbers,
+      ),
+    );
   }
   final pieces = _keepOnlyRecordedVisualizations(blocks, output);
 
