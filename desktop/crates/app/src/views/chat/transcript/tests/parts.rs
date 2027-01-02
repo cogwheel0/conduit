@@ -68,6 +68,11 @@ fn an_answer_stands_the_same_as_one_message_and_as_several(cx: &mut TestAppConte
             vec![vec![tools()], vec![], vec![then()]],
         ),
         (
+            "a tool and words, then a message that says nothing",
+            vec![tools(), then()],
+            vec![vec![tools(), then()], vec![]],
+        ),
+        (
             "a tool, then a thought and words",
             vec![tools(), thought(), then()],
             vec![vec![tools()], vec![thought(), then()]],

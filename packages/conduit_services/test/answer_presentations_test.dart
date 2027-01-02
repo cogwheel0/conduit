@@ -284,11 +284,10 @@ void main() {
       List<ChatMessage>? within,
     }) {
       final owned = answerPlacesOf(
-        messages,
+        within ?? messages,
         models: const [],
         lookup: null,
         botTitle: null,
-        within: within,
       );
       return {for (final m in messages) m.id: owned.parts[m.id]};
     }

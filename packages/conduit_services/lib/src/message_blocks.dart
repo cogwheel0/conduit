@@ -301,6 +301,29 @@ final class MessageBlocks {
     return List<MessageBlockDto>.unmodifiable(result);
   }
 
+  /// [blocks] of one message of an answer that has several, with the files that
+  /// [tools] changed in place of its own: those of the whole answer for its last
+  /// message, none for the others.
+  static List<MessageBlockDto> withFilesChangedBy(
+    List<core.ChatStatusUpdate> tools,
+    List<MessageBlockDto> blocks,
+  ) {
+    final files = hermesChangedFiles(tools);
+    final below = blocks.indexWhere(
+      (block) =>
+          block.kind == MessageBlockKind.sources ||
+          block.kind == MessageBlockKind.followUps,
+    );
+    final end = below < 0 ? blocks.length : below;
+    bool stays(MessageBlockDto block) =>
+        block.kind != MessageBlockKind.changedFiles;
+    return List.unmodifiable([
+      ...blocks.take(end).where(stays),
+      if (files.isNotEmpty) _toDto(AssistantChangedFilesBlock(files)),
+      ...blocks.skip(end).where(stays),
+    ]);
+  }
+
   /// What comes after an answer's words and what it made
   /// ([AssistantBlock]'s order).
   static const _underIt = {
