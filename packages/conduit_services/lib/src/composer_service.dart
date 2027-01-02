@@ -751,10 +751,10 @@ final class ComposerService {
         })
       >{};
 
-  /// The questions that waited for a chat's terminals, in order, and by chat the last
-  /// one asked before the windows were told: all of them ask again then, so a list that
-  /// comes for an earlier one is no news.
-  int _waited = 0;
+  /// The questions answered without a chat's terminals, in order, and by chat the last
+  /// one before the windows were told: all of them ask again then, so a list that comes
+  /// for an earlier one is no news.
+  int _gaveUp = 0;
   final _lateTold = <String, int>{};
 
   void _keepLate(
@@ -845,21 +845,31 @@ final class ComposerService {
     if (own == null) return (id: selectedTerminalIdForChat(_container.read));
     if (own.id == null) return own;
     final account = AccountScope.capture(_container);
-    final waited = ++_waited;
+    // Its window hears no news before it is answered: it has to have what came for
+    // another question meanwhile.
+    List<TerminalServerInfo>? servers;
+    int? gaveUp;
+    servers =
+        _takeLate(chatId) ??
+        await _serversIn(
+          chatId,
+          late: (listed) {
+            final told = _lateTold[chatId] ?? 0;
+            if (!account.isCurrent ||
+                servers != null ||
+                gaveUp != null && gaveUp <= told) {
+              return;
+            }
+            _lateTold[chatId] = _gaveUp;
+            _keepLate(chatId, account, listed);
+            _terminalKnown?.call(chatId);
+          },
+        ) ??
+        _takeLate(chatId);
+    if (servers == null) gaveUp = ++_gaveUp;
     return terminalAsListed(
       own.id!,
-      _takeLate(chatId) ??
-          await _serversIn(
-            chatId,
-            late: (servers) {
-              if (!account.isCurrent || waited <= (_lateTold[chatId] ?? 0)) {
-                return;
-              }
-              _lateTold[chatId] = _waited;
-              _keepLate(chatId, account, servers);
-              _terminalKnown?.call(chatId);
-            },
-          ),
+      servers,
       picked: _container.read(chatTerminalPicksProvider).containsKey(chat.id),
     );
   }

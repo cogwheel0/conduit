@@ -157,6 +157,47 @@ void main() {
     });
   }
 
+  for (final later in const [
+    Duration(seconds: 2),
+    Duration(milliseconds: 3500),
+  ]) {
+    test('a window that asks ${later.inMilliseconds} ms after another, and doesn\'t '
+        'hear the news before it is answered, has the tick as well', () {
+      fakeAsync((async) {
+        var reads = 0;
+        final terminals = _Terminals(
+          () => Future.delayed(Duration(seconds: 4 * ++reads), () => _loom),
+        );
+        final ticked = <ChatTerminal?>[null, null];
+        var asked = 0, told = 0;
+        late final ComposerService composer;
+        void ask(int window) {
+          asked++;
+          composer
+              .options(query)
+              .then((options) => ticked[window] = options.chatTerminal);
+        }
+
+        composer = _composer(terminals, (_) {
+          told++;
+          // As the Mac's window does (`ComposerStore::chats_changed`).
+          for (final (window, shown) in ticked.indexed) {
+            if (shown != null && told < 20) ask(window);
+          }
+        }).$1;
+        ask(0);
+        async.elapse(later);
+        ask(1);
+        async.elapse(const Duration(seconds: 20));
+        check(ticked).every((it) => it.equals(const ChatTerminal(id: 'loom')));
+        final before = (told, asked, terminals.reads);
+        check(before).equals((1, 3, 2));
+        async.elapse(const Duration(minutes: 2));
+        check((told, asked, terminals.reads)).equals(before);
+      });
+    });
+  }
+
   test('the list that came late is for the question asked then, and for the account '
       'that read it', () {
     for (final (wait, signsIn, reads) in [
