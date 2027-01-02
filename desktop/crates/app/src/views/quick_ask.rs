@@ -66,6 +66,7 @@ mod render;
 mod requests;
 mod selection;
 mod send_here;
+mod shown;
 
 /// What the Quick Ask window asks the shell to do.
 #[derive(Clone, Debug)]
@@ -371,22 +372,6 @@ impl QuickAskView {
     pub fn say(&mut self, words: String, cx: &mut Context<Self>) {
         self.notice = Some(words);
         cx.notify();
-    }
-
-    /// The panel comes on screen, or goes: going, it leaves its chat, which
-    /// is read up to now; coming back, its chat is shown again.
-    pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if !shown {
-            self.leave_chat(cx);
-        } else if !self.shown
-            && let Some(id) = self.chat_id(cx)
-        {
-            self.stores
-                .chat_list
-                .update(cx, |c, cx| c.mark_read(&id, cx));
-        }
-        self.shown = shown;
-        self.report_shown(cx);
     }
 
     /// Tells the daemon which chat the panel shows on screen, when that

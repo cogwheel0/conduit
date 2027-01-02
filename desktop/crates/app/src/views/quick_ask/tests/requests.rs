@@ -565,3 +565,33 @@ fn a_search_shows_its_first_model(cx: &mut TestAppContext) {
     frames(vcx);
     is_lit_in_view("model-menu-lit-m0", vcx);
 }
+
+/// A list left open goes as the panel is hidden. Shown again, the panel has none, the keyboard
+/// is in the message box, and one Esc closes it.
+#[gpui_kit::test]
+fn a_hidden_panel_has_no_list_open(cx: &mut TestAppContext) {
+    for list in ["models", "@"] {
+        let (vcx, view, _temp) = with_the_model_list("m0", "", cx);
+        let composer = view.read_with(vcx, |v, _| v.composer.clone());
+        if list == "@" {
+            composer.update_in(vcx, |c, window, cx| c.close_picker(window, cx));
+            frames(vcx);
+            vcx.simulate_input(list);
+        }
+        view.update(vcx, |v, cx| v.set_shown(true, cx));
+        frames(vcx);
+        assert!(composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        // As `hide_quick_ask` and `show_quick_ask`.
+        view.update(vcx, |v, cx| v.set_shown(false, cx));
+        frames(vcx);
+        view.update_in(vcx, |v, window, cx| {
+            v.set_shown(true, cx);
+            v.focus_composer(window, cx);
+        });
+        frames(vcx);
+        assert!(!composer.read_with(vcx, |c, _| c.has_popup()), "{list}");
+        vcx.simulate_input("x");
+        let words = composer.read_with(vcx, |c, cx| c.text(cx));
+        assert!(words.ends_with('x'), "{list}: {words}");
+    }
+}
