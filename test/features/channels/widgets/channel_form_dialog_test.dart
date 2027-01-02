@@ -10,6 +10,8 @@ import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../support/hint_whole.dart';
+
 /// On iOS 26 the dialog action buttons were native platform views, which
 /// `AlertDialog` cannot measure intrinsically: layout threw, and the
 /// create-channel and "Remove from knowledge" dialogs drew only their barrier.
@@ -59,6 +61,21 @@ void main() {
     await tester.pumpAndSettle();
 
     check((await result)?.name).equals('Parity room');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets("at a large text size a channel's name shows its hint whole", (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    showCreateChannelFormDialog(await pumpHost(tester)).ignore();
+    await tester.pumpAndSettle();
+    await expectHintWhole(tester, find.byType(TextField).first, 'Channel Name');
+    expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a channel form asks before what is filled in goes', (

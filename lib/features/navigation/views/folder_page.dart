@@ -2057,7 +2057,13 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                       color: theme.textPrimary,
                     ),
                     const SizedBox(width: Spacing.xs),
-                    Text(l10n.defaultLabel),
+                    Flexible(
+                      child: Text(
+                        l10n.defaultLabel,
+                        maxLines: 3,
+                        softWrap: true,
+                      ),
+                    ),
                   ],
                 ),
                 selected: _selectedIconAlias == null,
@@ -2082,7 +2088,14 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                         color: theme.textPrimary,
                       ),
                       const SizedBox(width: Spacing.xs),
-                      Text(localizedFolderIconLabel(l10n, option)),
+                      // Longer than the sheet is wide at a large text size.
+                      Flexible(
+                        child: Text(
+                          localizedFolderIconLabel(l10n, option),
+                          maxLines: 3,
+                          softWrap: true,
+                        ),
+                      ),
                     ],
                   ),
                   selected: _selectedIconAlias == option.alias,

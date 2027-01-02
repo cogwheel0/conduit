@@ -19,6 +19,7 @@ import 'package:conduit_core/features/direct_connections/models/direct_mcp_conte
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/hint_lines.dart';
 
 class DirectMcpContentSheet extends ConsumerStatefulWidget {
   const DirectMcpContentSheet({super.key});
@@ -215,6 +216,11 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
+    final searchLines = HintLines(
+      context,
+      hint: l10n.directMcpContentSearch,
+      maxLines: 1,
+    );
     final serversAsync = ref.watch(directMcpServersProvider);
     if (_argumentServer case final server?) {
       ref.listen(
@@ -295,9 +301,16 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
                         key: const Key('direct-mcp-content-search'),
                         controller: _searchController,
                         onChanged: (_) => setState(() {}),
+                        maxLines: searchLines.maxLines,
+                        minLines: searchLines.minLines,
+                        keyboardType: searchLines.keyboardType,
+                        inputFormatters: searchLines.inputFormatters,
                         decoration: context.conduitInputStyles
                             .standard(hint: l10n.directMcpContentSearch)
-                            .copyWith(prefixIcon: const Icon(Icons.search)),
+                            .copyWith(
+                              prefixIcon: const Icon(Icons.search),
+                              maintainHintSize: searchLines.maintainHintSize,
+                            ),
                       ),
                     ),
                   ),
@@ -618,6 +631,50 @@ class _DirectMcpPromptArgumentsFormState
     super.dispose();
   }
 
+  Widget _field(
+    DirectMcpPromptArgument argument,
+    TextEditingController? controller,
+  ) {
+    final l10n = AppLocalizations.of(context)!;
+    final lines = HintLines(context, hint: argument.description, maxLines: 1);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Spacing.md),
+      child: TextFormField(
+        magnifierConfiguration: nativeIosTextMagnifierConfiguration,
+        key: ValueKey('direct-mcp-argument-${argument.name}'),
+        controller: controller,
+        onChanged: (_) => widget.onFilledIn(holdsOpen),
+        maxLines: lines.maxLines,
+        minLines: lines.minLines,
+        keyboardType: lines.keyboardType,
+        inputFormatters: lines.inputFormatters,
+        decoration: context.conduitInputStyles
+            .standard(
+              hint: argument.description.isEmpty ? null : argument.description,
+            )
+            .copyWith(
+              labelText: argument.required
+                  ? '${argument.label} *'
+                  : argument.label,
+              maintainHintSize: lines.maintainHintSize,
+              // In the field the label is cut at the end of its one line.
+              floatingLabelBehavior: lines.wraps
+                  ? FloatingLabelBehavior.always
+                  : null,
+            ),
+        validator: (value) {
+          if (argument.required && (value == null || value.trim().isEmpty)) {
+            return l10n.requiredFieldHelper;
+          }
+          if (directMcpArgumentValueTooLarge(value ?? '')) {
+            return l10n.directMcpContentTooLarge;
+          }
+          return null;
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -639,37 +696,7 @@ class _DirectMcpPromptArgumentsFormState
                 child: Column(
                   children: [
                     for (final argument in widget.prompt.arguments)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Spacing.md),
-                        child: TextFormField(
-                          magnifierConfiguration:
-                              nativeIosTextMagnifierConfiguration,
-                          key: ValueKey('direct-mcp-argument-${argument.name}'),
-                          controller: fields[argument.name],
-                          onChanged: (_) => widget.onFilledIn(holdsOpen),
-                          decoration: context.conduitInputStyles
-                              .standard(
-                                hint: argument.description.isEmpty
-                                    ? null
-                                    : argument.description,
-                              )
-                              .copyWith(
-                                labelText: argument.required
-                                    ? '${argument.label} *'
-                                    : argument.label,
-                              ),
-                          validator: (value) {
-                            if (argument.required &&
-                                (value == null || value.trim().isEmpty)) {
-                              return l10n.requiredFieldHelper;
-                            }
-                            if (directMcpArgumentValueTooLarge(value ?? '')) {
-                              return l10n.directMcpContentTooLarge;
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
+                      _field(argument, fields[argument.name]),
                   ],
                 ),
               ),

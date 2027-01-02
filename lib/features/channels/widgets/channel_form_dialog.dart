@@ -9,6 +9,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/hint_lines.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:material_ui/material_ui.dart';
 
@@ -111,6 +112,11 @@ Future<ChannelFormResult?> showChannelFormDialog(
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final theme = dialogContext.conduitTheme;
+        final nameLines = HintLines(
+          dialogContext,
+          hint: l10n.channelName,
+          maxLines: 1,
+        );
         return ListenableBuilder(
           listenable: Listenable.merge([nameController, descriptionController]),
           builder: (context, dialog) => DiscardChangesScope(
@@ -132,15 +138,19 @@ Future<ChannelFormResult?> showChannelFormDialog(
                   controller: nameController,
                   readOnly: submitting,
                   autofocus: true,
+                  maxLines: nameLines.maxLines,
+                  minLines: nameLines.minLines,
+                  keyboardType: nameLines.keyboardType,
+                  inputFormatters: nameLines.inputFormatters,
                   textInputAction: TextInputAction.next,
                   onSubmitted: (_) => FocusScope.of(dialogContext).nextFocus(),
                   magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                   style: AppTypography.bodyMediumStyle.copyWith(
                     color: theme.textPrimary,
                   ),
-                  decoration: dialogContext.conduitInputStyles.underline(
-                    hint: l10n.channelName,
-                  ),
+                  decoration: dialogContext.conduitInputStyles
+                      .underline(hint: l10n.channelName)
+                      .copyWith(maintainHintSize: nameLines.maintainHintSize),
                 ),
                 const SizedBox(height: Spacing.md),
                 TextField(
