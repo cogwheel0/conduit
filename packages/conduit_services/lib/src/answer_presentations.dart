@@ -98,21 +98,30 @@ Map<String, String> writtenAnswerNames(
   Conversation? chat,
   Map<String, ChatMessage> answers,
 ) {
+  final nameOf = answerNameReader(container, chat);
+  return {
+    for (final MapEntry(key: id, value: answer) in answers.entries)
+      id: ?nameOf(answer),
+  };
+}
+
+/// What reads the name an answer of [chat] shows, by the models as they are now.
+String? Function(ChatMessage answer) answerNameReader(
+  ProviderContainer container,
+  Conversation? chat,
+) {
   final models = container.read(modelsProvider).value;
   final lookup = chatModelLookup(
     models,
     directModelRegistry: container.read(directModelRegistryProvider),
   );
   final botTitle = chatHermesBotPresentation(chat)?.title;
-  return {
-    for (final MapEntry(key: id, value: answer) in answers.entries)
-      id: ?transcriptRowModelPresentation(
-        answer,
-        models: models,
-        modelLookup: lookup,
-        botTitle: botTitle,
-      ).displayName,
-  };
+  return (answer) => transcriptRowModelPresentation(
+    answer,
+    models: models,
+    modelLookup: lookup,
+    botTitle: botTitle,
+  ).displayName;
 }
 
 /// The words of the answer whose row acts on [parts] (`answerParts`, in drawn
