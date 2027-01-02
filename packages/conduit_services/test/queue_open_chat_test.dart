@@ -300,6 +300,7 @@ void main() {
 
       final state = await turns.queueRead(chatId);
       expect((state.answering, state.stop), (stop != null, stop ?? false));
+      expect(state.offer, isFalse);
 
       // Another sign-in takes charge while the stored chat is read.
       final reading = turns.queueRead(chatId);
