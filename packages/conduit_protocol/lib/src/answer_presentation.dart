@@ -26,10 +26,31 @@ abstract class AnswerPresentationDto with _$AnswerPresentationDto {
 
     /// The More menu in display order. See [inlineActionIds].
     List<String>? moreActionIds,
+
+    /// What this answer asks that a button can answer, while it is the chat's
+    /// last message. Draw a button for each answer: pressed, its words go as a
+    /// message of their own. Hosts offer none while another message follows or
+    /// waits to be sent.
+    AnswerQuestionDto? question,
   }) = _AnswerPresentationDto;
 
   factory AnswerPresentationDto.fromJson(Map<String, dynamic> json) =>
       _$AnswerPresentationDtoFromJson(json);
+}
+
+/// A question an answer asks. Its words are a model's: plain text.
+@freezed
+abstract class AnswerQuestionDto with _$AnswerQuestionDto {
+  const factory AnswerQuestionDto({
+    /// Empty for a yes or a no, which the host says in its language.
+    required List<String> options,
+
+    /// A yes does harm.
+    @Default(false) bool danger,
+  }) = _AnswerQuestionDto;
+
+  factory AnswerQuestionDto.fromJson(Map<String, dynamic> json) =>
+      _$AnswerQuestionDtoFromJson(json);
 }
 
 @freezed

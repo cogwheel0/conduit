@@ -238,6 +238,8 @@ pub struct RowFlags {
     pub can_run_again: bool,
     /// Follow-ups are offered (never in a read-only chat).
     pub can_follow_up: bool,
+    /// A message waits in the chat's queue, or in its gateway's.
+    pub message_waits: bool,
     /// What the chat offers (fork, delete, merge, branch, ...).
     pub abilities: conduit_protocol::ChatAbilities,
     /// A merge runs in the chat.
@@ -370,7 +372,7 @@ pub fn whole_markdown(item: &RowItem) -> String {
 }
 
 mod shown;
-use shown::{follow_ups_of, nothing_to_show, offers_follow_ups};
+use shown::{Offered, nothing_to_show, offered_by, offers_follow_ups};
 
 /// Whether an answer's text is one text, which Edit can rewrite: no tool
 /// calls, code runs or other sections between its words, which the web app
@@ -820,13 +822,13 @@ pub struct AssistantRow {
     /// block's ordinal).
     pub(super) paces: HashMap<usize, Pace>,
     /// The suggestions drawn last frame, if they were showing.
-    follow_ups_shown: Option<Vec<String>>,
+    follow_ups_shown: Option<Offered>,
     /// The room its suggestions take under the answer as last laid out
     /// (none without them): what of the row is the answer itself.
     suggestions_height: Rc<std::cell::Cell<gpui_kit::Pixels>>,
     /// A regenerate on its way: the old answer's suggestions, fading where
     /// they stand, their room kept until the new answer starts.
-    stale_follow_ups: Option<Vec<String>>,
+    stale_follow_ups: Option<Offered>,
     /// The old answer crossfading into a regenerate's first words.
     leaving: Option<Leaving>,
     /// The whole row's focus scope (not a stop): which row Tab is in.
@@ -935,7 +937,7 @@ struct Leaving {
     /// Its pages and MCP Apps, its own while it fades (the new answer's
     /// embeds may have the same keys).
     embeds: HashMap<String, Entity<super::embed::EmbedView>>,
-    follow_ups: Option<Vec<String>>,
+    follow_ups: Option<Offered>,
     start: Instant,
 }
 
@@ -2112,7 +2114,7 @@ impl AssistantRow {
         // (150 ms). A row drawn with them already there shows them at once.
         // For a regenerate they fade where they stand (120 ms), keeping
         // their room until the new answer starts.
-        let offered = follow_ups_of(&item, &self.flags);
+        let offered = offered_by(&item, &self.flags);
         // A just-finished answer's actions wait for its suggestions (briefly)
         // and for its text to be all out, and the two arrive together in one
         // 150 ms fade.
@@ -2454,11 +2456,16 @@ impl AssistantRow {
             .children(actions)
             .children(column_actions)
             .children(waiting_slot)
-            .when_some(follow_ups, |d, items| {
+            .when_some(follow_ups, |d, offered| {
                 let list = div()
                     .relative()
                     .opacity(open)
-                    .child(follow_up_list(&key, &items, &host, &t, cx))
+                    .child(match &offered {
+                        Offered::Suggestions(items) => follow_up_list(&key, items, &host, &t, cx),
+                        Offered::Answers(question) => {
+                            answers::answer_buttons(&key, question, &host, cx)
+                        }
+                    })
                     .child(
                         gpui_kit::canvas(
                             move |b, _, _| measure.set(b.size.height + px(rhythm::BLOCK_GAP)),
@@ -2911,6 +2918,7 @@ impl Render for AssistantRow {
 /// The key of an answer's open compaction summary among its disclosures.
 const COMPACTION_SUMMARY: &str = "compaction-summary";
 
+mod answers;
 mod follow_ups;
 use follow_ups::follow_up_list;
 

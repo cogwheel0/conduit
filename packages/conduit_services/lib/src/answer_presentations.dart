@@ -12,6 +12,8 @@ import 'package:conduit_core/features/direct_connections/services/direct_chat_br
     show directModelAdvertisedContextLength;
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show kHermesDefaultModelId;
+import 'package:conduit_core/features/hermes/services/hermes_answer_choices.dart'
+    show hermesQuestionToAnswer;
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
@@ -144,6 +146,8 @@ final class AnswerPresentations {
     required this.botTitle,
     this.answeredBy,
     required this.mergeTarget,
+    this.chatId,
+    this.latestWritten,
     required String? chatModel,
     required bool answering,
     required bool includesLatest,
@@ -172,6 +176,10 @@ final class AnswerPresentations {
   /// The connection of a Hermes chat that is not on the one in use.
   final String? answeredBy;
   final String? mergeTarget;
+
+  /// The chat, and the last message's text as its backend wrote it.
+  final String? chatId;
+  final String? latestWritten;
   final bool _terminal;
   final bool _busy;
   final int _firstQuestion;
@@ -298,7 +306,22 @@ final class AnswerPresentations {
     final layout = messageActionLayout([
       for (final a in actions) a.action.id,
     ], inlineMessageActions);
+    final question = hermesQuestionToAnswer(
+      latestWritten ?? '',
+      chatId: chatId,
+      model: message.model,
+      isLast: index == _last,
+      finished: !_busy && chatTurnPhaseShowsCompletedFooter(phase),
+      readOnly: readOnly,
+      waiting: () => queued || held,
+    );
     return AnswerPresentationDto(
+      question: question == null
+          ? null
+          : AnswerQuestionDto(
+              options: question.options,
+              danger: question.danger,
+            ),
       inlineActionIds: layout.inline,
       moreActionIds: layout.more,
       displayName: botTitle ?? _connectionOf(message) ?? model.displayName,

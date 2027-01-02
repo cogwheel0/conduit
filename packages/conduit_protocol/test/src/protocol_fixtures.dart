@@ -21,13 +21,9 @@ export 'protocol_decoders.dart';
 /// DTO, and the handshake's goldens should change only with the handshake.
 const String _protocolVersion = 'wire-0123456789ab';
 
-/// The canonical sample of every DTO that crosses the wire.
-///
-/// One map, consumed by three things: the golden encode/decode test, the
-/// compiled-to-JS variant of that same test, and (later) the daemon and UI
-/// integration fakes. Adding a DTO without adding it here is what "schema
-/// drift" looks like in practice, so [protocolFixtures] is asserted to be
-/// exhaustive in the golden test.
+/// The canonical sample of every DTO that crosses the wire, for the golden test, the
+/// same test compiled to JS, and the fakes of the daemon and the UIs. The golden test
+/// asserts that none is missing: one added without a sample here is schema drift.
 final Map<String, Object> protocolFixtures = <String, Object>{
   'handshakeRequest': const HandshakeRequest(
     protocolVersion: _protocolVersion,
@@ -4558,6 +4554,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
   ),
   'answerFooterActionDto': _copyAction,
   'answerPresentationDto': _answer,
+  'answerQuestionDto': _question,
   'chatMessageCompared': const ChatMessageDto(
     id: 'msg-a1',
     answer: _answer,
@@ -6347,4 +6344,6 @@ const _answer = AnswerPresentationDto(
   footerActions: [_copyAction],
   inlineActionIds: ['copy'],
   moreActionIds: [],
+  question: _question,
 );
+const _question = AnswerQuestionDto(options: ['High', 'Low'], danger: true);

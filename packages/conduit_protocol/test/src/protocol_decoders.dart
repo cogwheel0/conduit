@@ -862,6 +862,7 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'comparisonSlotDto': ComparisonSlotDto.fromJson,
       'answerFooterActionDto': AnswerFooterActionDto.fromJson,
       'answerPresentationDto': AnswerPresentationDto.fromJson,
+      'answerQuestionDto': AnswerQuestionDto.fromJson,
       'chatMessageCompared': ChatMessageDto.fromJson,
       'chatMessageServerWritten': ChatMessageDto.fromJson,
       'chatMessageAnswerParts': ChatMessageDto.fromJson,

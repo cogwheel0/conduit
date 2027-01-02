@@ -532,6 +532,7 @@ impl Transcript {
             can_branch: store.can_branch(),
             can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
+            message_waits: store.message_waits(cx),
             abilities: store.abilities(),
             merging: store.merging(),
             actions: self.action_prefs.clone(),
@@ -1772,10 +1773,11 @@ fn newest_answer(store: &ChatStore) -> NewestAnswer {
     match store.item(row) {
         Some(item) if item.role == ChatRole::Assistant && !item.streaming => NewestAnswer::Done {
             key: store.row_key(row),
-            suggestions: item.blocks.iter().any(|b| {
-                b.kind == conduit_protocol::MessageBlockKind::FollowUps
-                    && b.follow_ups.as_ref().is_some_and(|f| !f.is_empty())
-            }),
+            suggestions: item.question.is_some()
+                || item.blocks.iter().any(|b| {
+                    b.kind == conduit_protocol::MessageBlockKind::FollowUps
+                        && b.follow_ups.as_ref().is_some_and(|f| !f.is_empty())
+                }),
         },
         Some(item) if item.role == ChatRole::Assistant => NewestAnswer::Writing,
         _ => NewestAnswer::Other,

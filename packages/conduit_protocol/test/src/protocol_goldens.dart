@@ -11715,7 +11715,23 @@ const Map<String, String> protocolGoldens = <String, String>{
   "inlineActionIds": [
     "copy"
   ],
-  "moreActionIds": []
+  "moreActionIds": [],
+  "question": {
+    "options": [
+      "High",
+      "Low"
+    ],
+    "danger": true
+  }
+}''',
+
+  'answerQuestionDto': r'''
+{
+  "options": [
+    "High",
+    "Low"
+  ],
+  "danger": true
 }''',
 
   'chatMessageCompared': r'''
@@ -11739,7 +11755,14 @@ const Map<String, String> protocolGoldens = <String, String>{
     "inlineActionIds": [
       "copy"
     ],
-    "moreActionIds": []
+    "moreActionIds": [],
+    "question": {
+      "options": [
+        "High",
+        "Low"
+      ],
+      "danger": true
+    }
   },
   "openWebUiLinks": true,
   "streaming": false,
