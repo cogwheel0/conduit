@@ -917,17 +917,17 @@ impl QuickAskView {
         if let Some(transcript) = self.shown_transcript() {
             // Clipped, or the list would paint older rows under the header.
             // Its edges fade by the window's mask on GPUI's layer, into the
-            // panel's real surface: the bottom always, the top once scrolled,
-            // over a longer 28 pt so a line cut there is a trace. Not under a
-            // menu, which that would fade as well.
+            // panel's real surface: the bottom always, the top once scrolled, over
+            // 28 pt so a line cut there is a trace. Not under a menu: it would fade.
             #[cfg(target_os = "macos")]
             let edges = {
                 let chrome = self.chrome.clone();
                 let top_fade = if scrolled { SCROLLED_TOP_FADE } else { 0. };
-                let fades = !self.composer.read(cx).has_popup();
+                let composer = self.composer.clone();
                 gpui_kit::canvas(
                     |_, _, _| {},
-                    move |b, _, _, _| {
+                    move |b, _, _, cx| {
+                        let fades = !composer.read(cx).popup_drawn();
                         if let Some(chrome) = chrome.borrow_mut().as_mut() {
                             chrome.sync_fade(
                                 fades.then(|| (f32::from(b.top()), f32::from(b.bottom()))),

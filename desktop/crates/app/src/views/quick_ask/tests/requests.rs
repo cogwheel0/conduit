@@ -320,13 +320,15 @@ fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
     assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
 }
 
-/// The model list is never higher than the room over the message box, in the panel's own
-/// size: its search field and its footer stay, and the models scroll between them, as far
-/// as the one that the arrow keys light.
-#[gpui_kit::test]
-fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
-    let (daemon, _stores, view, vcx, _temp) = bench(cx);
-    daemon.on::<methods::ModelsList>(|_| {
+/// Draws the panel in its own size, `draft` in its message box and the list of twelve models
+/// open, `chosen` in use.
+fn with_the_model_list<'a>(
+    chosen: &'static str,
+    draft: &str,
+    cx: &'a mut TestAppContext,
+) -> (&'a mut VisualTestContext, tempfile::TempDir) {
+    let (daemon, _stores, view, vcx, temp) = bench(cx);
+    daemon.on::<methods::ModelsList>(move |_| {
         let models: Vec<_> = (0..12)
             .map(|n| {
                 serde_json::json!({"id": format!("m{n}"), "name": format!("Model {n}"),
@@ -334,7 +336,7 @@ fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
             })
             .collect();
         let ids: Vec<_> = (0..12).map(|n| format!("m{n}")).collect();
-        Ok(serde_json::json!({"models": models, "featuredIds": ids, "selectedId": "m0"}))
+        Ok(serde_json::json!({"models": models, "featuredIds": ids, "selectedId": chosen}))
     });
     daemon.on::<methods::ComposerOptions>(|_| Ok(serde_json::json!({})));
     daemon.on::<methods::ModelsOptions>(|asked| {
@@ -351,15 +353,36 @@ fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
             c.refresh_options(cx);
         })
     });
-    let frames = |vcx: &mut VisualTestContext| {
-        for _ in 0..3 {
-            vcx.run_until_parked();
-            vcx.update(|window, cx| window.draw(cx).clear(cx));
-        }
-    };
+    frames(vcx);
+    composer.update_in(vcx, |c, window, cx| c.set_text(draft, window, cx));
     frames(vcx);
     composer.update_in(vcx, |c, window, cx| c.open_picker(window, cx));
     frames(vcx);
+    (vcx, temp)
+}
+
+fn frames(vcx: &mut VisualTestContext) {
+    for _ in 0..3 {
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+}
+
+/// The model `lit` is the one the arrow keys light, and it is in view.
+fn is_lit_in_view(lit: &'static str, vcx: &mut VisualTestContext) {
+    let models = vcx.debug_bounds("model-menu-list").expect("the models");
+    let at = vcx.debug_bounds(lit).expect(lit);
+    assert!(
+        at.top() >= models.top() && at.bottom() <= models.bottom(),
+        "{lit}: {at:?} in {models:?}"
+    );
+}
+
+/// The model list stays in the panel in its own size: its search field and its footer stay,
+/// and the models scroll between them, as far as the one that the arrow keys light.
+#[gpui_kit::test]
+fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
+    let (vcx, _temp) = with_the_model_list("m0", "", cx);
     let menu = vcx.debug_bounds("model-menu").expect("the list");
     let models = vcx.debug_bounds("model-menu-list").expect("its models");
     let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
@@ -380,9 +403,31 @@ fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
         vcx.simulate_keystrokes("down");
         frames(vcx);
     }
-    let lit = vcx.debug_bounds("model-menu-lit").expect("the lit one");
+    is_lit_in_view("model-menu-lit-m9", vcx);
+}
+
+/// A draft of ten lines leaves little room over the box. The list covers some of the draft
+/// then, and both its models and its footer can be used.
+#[gpui_kit::test]
+fn the_model_list_over_a_tall_draft_has_its_footer(cx: &mut TestAppContext) {
+    let (vcx, _temp) = with_the_model_list("m0", &"Low tide\n".repeat(12), cx);
+    let box_top = vcx.debug_bounds("composer-capsule").expect("the box").top();
+    assert!(box_top < px(144.), "the premise: {box_top:?}");
+    let menu = vcx.debug_bounds("model-menu").expect("the list");
+    let models = vcx.debug_bounds("model-menu-list").expect("its models");
+    let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
     assert!(
-        lit.top() >= models.top() && lit.bottom() <= models.bottom(),
-        "{lit:?} in {models:?}"
+        menu.top() >= px(0.) && menu.bottom() <= px(320.),
+        "{menu:?}"
     );
+    assert!(models.size.height >= px(60.), "{models:?}");
+    assert!(footer.size.height >= px(30.), "{footer:?}");
+    assert!(footer.bottom() <= menu.bottom(), "{footer:?} in {menu:?}");
+}
+
+/// The model in use is in view as the list opens, however far down it is.
+#[gpui_kit::test]
+fn the_model_list_opens_at_the_model_in_use(cx: &mut TestAppContext) {
+    let (vcx, _temp) = with_the_model_list("m10", "", cx);
+    is_lit_in_view("model-menu-lit-m10", vcx);
 }

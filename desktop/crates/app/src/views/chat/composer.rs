@@ -285,6 +285,8 @@ pub struct ChatComposer {
     picker: Option<Picker>,
     /// The picker just closed, drawn while it fades out.
     leaving_picker: Option<Picker>,
+    /// Whether it is drawn, also while it fades out.
+    picker_drawn: std::cell::Cell<bool>,
     /// An answer is being written: Stop instead of Send.
     pub streaming: bool,
     /// A message went out from here, and Stop hasn't come for it yet.
@@ -714,6 +716,7 @@ impl ChatComposer {
             prompt_request: 0,
             picker: None,
             leaving_picker: None,
+            picker_drawn: Default::default(),
             streaming: false,
             just_sent: false,
             stop_drawn: false,
@@ -1096,6 +1099,11 @@ impl ChatComposer {
             || self.picker.is_some()
             || self.panel.is_some()
             || self.expanded
+    }
+
+    /// Whether something open over the composer is drawn, a picker that fades out too.
+    pub fn popup_drawn(&self) -> bool {
+        self.has_popup() || self.picker_drawn.get()
     }
 
     /// Esc: closes what is open over the composer, the innermost first.
@@ -3911,7 +3919,7 @@ impl ChatComposer {
             .role(Role::Menu)
             .aria_label(SharedString::from(label.clone()))
             .w(px(WIDTH))
-            .max_h(px(picker::menu_height(self.room_above(), 340.)))
+            .max_h(px(picker::menu_height(self.room_over(bottom), 340.)))
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .debug_selector(|| "composer-menu".into())
@@ -4170,10 +4178,11 @@ impl ChatComposer {
             window,
             cx,
         );
+        self.picker_drawn.set(shown.visible);
         if !shown.visible {
             return None;
         }
-        let menu = self.picker_menu(picker::menu_height(room, 460.), t, cx)?;
+        let menu = self.picker_menu(picker::picker_height(room).0, t, window, cx)?;
         let drop = if self.inline_model { 4. } else { -4. };
         Some(
             div()
@@ -4232,7 +4241,9 @@ impl ChatComposer {
         div()
             .id(ElementId::Name(format!("model-{}", model.id).into()))
             .group(group.clone())
-            .when(hot, |d| d.debug_selector(|| "model-menu-lit".into()))
+            .when(hot, |d| {
+                d.debug_selector(|| format!("model-menu-lit-{}", model.id))
+            })
             .role(Role::ListBoxOption)
             .aria_label(SharedString::from(spoken))
             .aria_selected(hot)
@@ -4797,16 +4808,16 @@ impl Render for ChatComposer {
 
         let menu = self.menu_view(&t, cx);
         let picker = if self.inline_model {
-            self.picker_view(self.room_above(), &t, window, cx)
-                .map(|p| {
-                    div()
-                        .absolute()
-                        .bottom(gpui_kit::relative(1.))
-                        .right_0()
-                        .mb(px(6.))
-                        .child(p)
-                        .into_any_element()
-                })
+            let room = self.room_above();
+            self.picker_view(room, &t, window, cx).map(|p| {
+                div()
+                    .absolute()
+                    .bottom(gpui_kit::relative(1.))
+                    .right_0()
+                    .mb(px(6. - picker::picker_height(room).1))
+                    .child(p)
+                    .into_any_element()
+            })
         } else {
             None
         };

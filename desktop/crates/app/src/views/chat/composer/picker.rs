@@ -91,7 +91,24 @@ pub(crate) fn menu_height(room: f32, most: f32) -> f32 {
     (room - MENU_MARGINS).clamp(0., most)
 }
 
+/// The least height of the model picker: its search, a model or two and a footer row. With
+/// less room over a tall draft it covers the message box's upper lines.
+const PICKER_LEAST: f32 = 200.;
+
+/// How high the model picker may be with `room`, and how far that takes it past its place.
+pub(super) fn picker_height(room: f32) -> (f32, f32) {
+    let fits = menu_height(room, 460.);
+    let height = fits.max(PICKER_LEAST);
+    (height, height - fits)
+}
+
 impl ChatComposer {
+    /// The room over what hangs `bottom` above the composer's lower edge, its gap included.
+    pub(super) fn room_over(&self, bottom: f32) -> f32 {
+        let frame = self.frame_bounds.get();
+        frame.map_or(f32::MAX, |frame| f32::from(frame.bottom()) - bottom + 6.)
+    }
+
     /// The room over the message box, as last drawn.
     pub(super) fn room_above(&self) -> f32 {
         let frame = self.frame_bounds.get();

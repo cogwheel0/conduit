@@ -466,3 +466,36 @@ fn a_skill_the_model_of_one_message_cannot_use_is_said(cx: &mut TestAppContext) 
     assert_eq!(goes_to(Some("reef"), cx), ["Tide Tables"], "another time");
     assert_eq!(goes_to(None, cx), ["back"]);
 }
+
+/// In a tall draft the menu hangs from the line of its `$`, and has the room over that line,
+/// not only what is over the box.
+#[gpui_kit::test]
+fn the_menu_of_a_tall_draft_has_the_room_over_its_line(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    daemon.on::<SkillsSearch>(|params| {
+        let count = if params["onTerminalOf"].is_object() {
+            0
+        } else {
+            16
+        };
+        let items: Vec<_> = (0..count)
+            .map(|n| serde_json::json!({"id": format!("tide{n}"), "name": "tide"}))
+            .collect();
+        Ok(serde_json::json!({ "items": items }))
+    });
+    let (view, cx, _) = typed("", &daemon, cx);
+    cx.simulate_resize(gpui_kit::size(px(720.), px(320.)));
+    view.update_in(cx, |c, window, cx| {
+        c.set_text(&"Low tide\n".repeat(9), window, cx)
+    });
+    cx.run_until_parked();
+    cx.simulate_input("$");
+    wait(cx);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let menu = cx.debug_bounds("composer-menu").expect("the menu");
+    let over_the_box = view.read_with(cx, |c, _| c.room_above());
+    assert!(
+        menu.top() >= px(0.) && menu.size.height > px(over_the_box + 40.),
+        "{menu:?}, {over_the_box} over the box"
+    );
+}

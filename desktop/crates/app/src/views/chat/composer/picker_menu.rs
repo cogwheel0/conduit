@@ -10,6 +10,7 @@ impl ChatComposer {
         &self,
         height: f32,
         t: &ConduitTheme,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         use crate::stores::composer::PickerRow;
@@ -72,7 +73,12 @@ impl ChatComposer {
                 }
             })
             .collect();
-        if picker.in_view.replace(Some(picker.highlighted)) != Some(picker.highlighted) {
+        // A list not laid out yet doesn't scroll, and forgets that it was asked to.
+        if picker.scroll.bounds().size.height <= px(0.) {
+            if total > 0 {
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+        } else if picker.in_view.replace(Some(picker.highlighted)) != Some(picker.highlighted) {
             picker.scroll.scroll_to_item(lit);
         }
         // The footer: More Models, then the selected model's extras.
