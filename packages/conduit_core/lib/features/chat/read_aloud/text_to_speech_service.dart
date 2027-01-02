@@ -245,6 +245,9 @@ class TextToSpeechService implements VoiceModeSpeech {
     );
   }
 
+  @override
+  Future<void> sayAside(String text) => TtsManager.instance.sayAside(text);
+
   /// Finalizes the active streaming TTS session with all of the reply.
   @override
   Future<void> finishStreamingTts({required String finalText}) async {

@@ -3724,6 +3724,7 @@
   "voiceCallHoldRelease": "Suelta para enviar",
   "voiceHoldRelease": "Suelta para terminar",
   "voiceHoldBeside": "Suelta para descartar",
+  "voiceCallChatWaits": "Mira el chat, por favor: hay algo que aprobar o responder. Espero.",
   "voiceCallNoticeNothingHeard": "No se oyó ninguna palabra, así que no se envió nada.",
   "voiceCallNoticeHoldTooLong": "No puedes mantenerlo presionado más tiempo.",
   "voiceBargeIn": "Interrumpir",

@@ -11,6 +11,7 @@
   "modelMissedWords": true,
   "canStopWork": true,
   "workRequest": 3,
+  "waitsInChat": false,
   "level": 0.0,
   "muted": false,
   "holdToTalk": false,

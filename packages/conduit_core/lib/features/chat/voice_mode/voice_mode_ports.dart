@@ -133,6 +133,9 @@ abstract interface class VoiceModeSpeech {
   /// back is only said from there. [TtsCompleted] follows once spoken.
   Future<void> finishStreamingTts({required String finalText});
 
+  /// Says [text] after what the reply has so far; it is no part of the reply.
+  Future<void> sayAside(String text);
+
   Future<void> stopStreamingTts();
   Future<void> pause();
   Future<void> resume();
@@ -352,6 +355,8 @@ class SilentVoiceModeSpeech implements VoiceModeSpeech {
   }) async {}
   @override
   Future<void> feedStreamingText(String accumulatedText) async {}
+  @override
+  Future<void> sayAside(String text) async {}
   @override
   Future<void> finishStreamingTts({String? finalText}) async {
     if (!_events.isClosed) _events.add(const TtsCompleted());

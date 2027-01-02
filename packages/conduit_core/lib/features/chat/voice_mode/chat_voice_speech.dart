@@ -48,6 +48,9 @@ final class ChatVoiceSpeech {
   var _given = '';
   var _whole = false;
   var _finished = false;
+  var _aside = '';
+  var _asideGiven = false;
+  var _asideSaid = '';
 
   /// Whether the engine was told to pause, or would have been had it begun;
   /// and how often, or how often the reply changed, to tell after a wait.
@@ -67,6 +70,9 @@ final class ChatVoiceSpeech {
 
   /// Whether a reply is being spoken or waited for.
   bool get isOpen => _open;
+
+  /// What was said beside the reply last, or the engine has to say.
+  String get aside => _asideSaid;
 
   /// Whether the engine has begun to say it.
   bool get begun => _begun;
@@ -98,6 +104,9 @@ final class ChatVoiceSpeech {
     _given = '';
     _whole = false;
     _finished = false;
+    _aside = '';
+    _asideGiven = false;
+    _asideSaid = '';
     _held = false;
     _anew = false;
   }
@@ -125,6 +134,15 @@ final class ChatVoiceSpeech {
     if (!_held && !_anew && _facts.maySpeak) await _give();
   }
 
+  /// Says [words] once, after what the reply has so far; empty when they need
+  /// not be said any more.
+  Future<void> sayAside(String words) async {
+    if (!_open) return;
+    _aside = words;
+    _asideGiven = false;
+    if (!_held && !_anew && _facts.maySpeak) await _give();
+  }
+
   /// The engine begins. One told to pause while it still prepared had nothing
   /// to pause then.
   Future<void> begins() async {
@@ -146,8 +164,11 @@ final class ChatVoiceSpeech {
       _held = true;
       ++_changes;
       // One still prepared has nothing to pause yet, and would be heard.
-      if (_begun || !_finished && _given.isEmpty) return _engine.pause();
+      if (_begun || !_finished && _given.isEmpty && !_asideGiven) {
+        return _engine.pause();
+      }
       _anew = true;
+      _asideGiven = false;
       _given = '';
       _finished = false;
       await _engine.stop();
@@ -201,9 +222,11 @@ final class ChatVoiceSpeech {
   }
 
   Future<void> _give() async {
-    if (_text.isEmpty && !_whole) return;
+    String waiting() => _asideGiven || _whole ? '' : _aside;
+    if (_text.isEmpty && !_whole && waiting().isEmpty) return;
     final named = _nameWriter();
     if (named is bool ? !named : !await named) return;
+    final aside = waiting();
     if (_whole) {
       if (_finished) return;
       _finished = true;
@@ -213,5 +236,9 @@ final class ChatVoiceSpeech {
       _given = _text;
       await _engine.feedStreamingText(_text);
     }
+    if (aside.isEmpty || _asideGiven || _aside != aside || _held) return;
+    _asideGiven = true;
+    _asideSaid = aside;
+    await _engine.sayAside(aside);
   }
 }

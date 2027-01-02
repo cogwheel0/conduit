@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
-    show coreStringsProvider;
+    show coreStringsLocaleProvider, coreStringsProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -17,6 +17,7 @@ import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/chat_bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/realtime_bridge_transport.dart';
@@ -33,12 +34,14 @@ import 'package:conduit_core/features/direct_connections/models/direct_connectio
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show kDirectTransport;
+    show kDirectMcpApprovalMetadataKey, kDirectTransport;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show kHermesApprovalMeta, kHermesTransport;
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
@@ -97,6 +100,7 @@ part 'chat_voice_mode_mute_cases.dart';
 part 'chat_voice_mode_one_answer_cases.dart';
 part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
+part 'chat_voice_mode_waits_cases.dart';
 
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
@@ -2156,6 +2160,7 @@ void main() {
   group('a call that should end', _accountEndCases);
   group('words said to a voice as the account goes', _keptWordsCases);
   _pauseTests();
+  _waitsTests();
 
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
     (bargeIn: false, serverRecorder: false, voiceChat: false),
@@ -4063,6 +4068,7 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   final _events = StreamController<TtsEvent>.broadcast();
   final fedTexts = <String>[];
   final finishedTexts = <String?>[];
+  final asides = <String>[];
   final voiceCallFlags = <bool>[];
   bool startedStreaming = false;
   bool holdCompletion = false;
@@ -4125,6 +4131,9 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
       _events.add(const TtsStarted());
     }
   }
+
+  @override
+  Future<void> sayAside(String text) async => asides.add(text);
 
   @override
   Future<void> finishStreamingTts({String? finalText}) async {
@@ -4520,8 +4529,10 @@ ProviderContainer _callContainer(
   ChatVoiceSend? send,
   AppSettings settings = const AppSettings(),
   VoiceBackgroundPort? background,
+  String language = 'en',
 ]) => ProviderContainer(
   overrides: [
+    coreStringsLocaleProvider.overrideWithValue(language),
     if (send != null) chatVoiceSendProvider.overrideWithValue(send),
     ...openWebUiStorageOpenOverrides(),
     authNavigationStateProvider.overrideWithValue(
@@ -4543,6 +4554,7 @@ ProviderContainer _callContainer(
     voiceAudioSessionProvider.overrideWithValue(
       _FakeChatVoiceAudioSessionCoordinator(),
     ),
+    uiRequestPortProvider.overrideWithValue(_OpenDialogs()),
   ],
 );
 

@@ -3724,6 +3724,7 @@
   "voiceCallHoldRelease": "放開以傳送",
   "voiceHoldRelease": "放開以完成",
   "voiceHoldBeside": "放開以取消",
+  "voiceCallChatWaits": "請查看聊天：那裡有需要核准或回答的內容。我會等待。",
   "voiceCallNoticeNothingHeard": "沒有聽到任何話語，因此未傳送任何內容。",
   "voiceCallNoticeHoldTooLong": "已達最長按住時間。",
   "voiceBargeIn": "插話",

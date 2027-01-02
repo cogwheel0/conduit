@@ -119,6 +119,27 @@ extension _SilentSpeech on TtsManager {
   }
 }
 
+extension TtsAside on TtsManager {
+  /// Says [text] after what the reply being spoken has so far. It is no part
+  /// of the reply, whose chunks count on without it.
+  Future<void> sayAside(String text) async {
+    final session = _activeSession;
+    if (session == null || !_isStreamingSession || _streamingFinalized) return;
+    _watch.held = false;
+    _streamingFeedSerial = _streamingFeedSerial.then((_) async {
+      if (!_owns(session)) return;
+      _asides.add(session.chunks.length);
+      await _appendStreamingChunk(session, text);
+    });
+    await _streamingFeedSerial;
+  }
+
+  /// Where chunk [index] is in the reply; -1 for one that is no part of it.
+  int _inReply(int index) => _asides.contains(index)
+      ? -1
+      : index - _asides.where((aside) => aside < index).length;
+}
+
 extension _DeviceVoices on TtsManager {
   List<Map<String, dynamic>> _mergeDeviceVoices(
     List<List<Map<String, dynamic>>> groups,

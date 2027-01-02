@@ -29,6 +29,9 @@ final class _Engine implements VoiceModeSpeech {
       _tell('finish $finalText');
 
   @override
+  Future<void> sayAside(String text) => _tell('aside $text');
+
+  @override
   Future<void> pause() async {
     told.add('pause');
     sounding = false;
@@ -87,6 +90,49 @@ void main() {
     engine.told.clear();
   }
 
+  group('what is said beside a reply', () {
+    test('comes once, after what there is of it', () async {
+      await speech.sayAside('Look there.');
+      check(engine.told).deepEquals(['aside Look there.']);
+      check(speech.aside).equals('Look there.');
+      await speech.say('The kettle');
+      await speech.say('The kettle is');
+      check(engine.told.skip(1))
+          .deepEquals(['feed The kettle', 'feed The kettle is']);
+    });
+
+    for (final still in [true, false]) {
+      test('waits while the reply is held, and is '
+          '${still ? 'said' : 'left out once it has gone'} then', () async {
+        await speaking();
+        facts.pause();
+        await pumpEventQueue();
+        await speech.sayAside('Look there.');
+        check(engine.told).deepEquals(['pause']);
+        check(speech.aside).isEmpty();
+        if (!still) await speech.sayAside('');
+        facts.comeBack();
+        await pumpEventQueue();
+        check(engine.told.skip(1))
+            .deepEquals([if (still) 'aside Look there.', 'resume']);
+      });
+    }
+
+    test('is said again where the engine gave it up unheard', () async {
+      await speech.sayAside('Look there.');
+      facts.pause();
+      await pumpEventQueue();
+      facts.comeBack();
+      await pumpEventQueue();
+      check(engine.told).deepEquals([
+        'aside Look there.',
+        'stop',
+        'start again',
+        'aside Look there.',
+      ]);
+    });
+  });
+
   group('a reply', () {
     final openWebUi = _Voice(ServerSpeechSource.openWebUi);
     late ReplySpeech writer;
@@ -128,6 +174,19 @@ void main() {
             .deepEquals(['start$who', 'finish The kettle is ready.']);
       });
     }
+
+    test('what is said beside it while its speaker is begun comes after '
+        'it', () async {
+      writer = (known: true, speaker: _Voice(ServerSpeechSource.hermes));
+      final gate = engine.gate = Completer<void>();
+      final said = speech.say('The kettle');
+      await speech.sayAside('Look there.');
+      engine.gate = null;
+      gate.complete();
+      await said;
+      check(engine.told)
+          .deepEquals(['start hermes', 'feed The kettle', 'aside Look there.']);
+    });
 
     test('held while its speaker is begun waits, and is said on the way '
         'back', () async {

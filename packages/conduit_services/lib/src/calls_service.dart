@@ -398,6 +398,7 @@ final class CallsService {
         modelMissedWords: snapshot.modelMissedWords,
         canStopWork: snapshot.canStopWork,
         workRequest: snapshot.canStopWork ? snapshot.workRequest : null,
+        waitsInChat: snapshot.showsWaiting,
         level: (snapshot.intensity / 10).clamp(0, 1).toDouble(),
         muted: snapshot.isMuted,
         holdToTalk: snapshot.holdToTalk,

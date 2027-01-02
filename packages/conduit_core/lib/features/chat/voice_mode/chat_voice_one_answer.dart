@@ -38,6 +38,11 @@ final class _OneAnswer {
   }
 }
 
+Set<String> _answerIds(List<ChatMessage> messages) => {
+  for (final message in messages)
+    if (message.role == 'assistant') message.id,
+};
+
 extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Ends a call for one answer whose reply is over, unless it was heard to
   /// its end and asks the person something. Says whether it does.
@@ -59,6 +64,32 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
           chatId: ref.read(activeConversationProvider)?.id,
           model: message.model,
         );
+  }
+
+  /// Follows what Open WebUI asks over the socket, of which no message tells.
+  /// On the container: a provider's own listening pauses while nobody watches
+  /// it, as with the call's screen closed.
+  void _followAsks(Ref ref) => ref.onDispose(
+    ref.container.listen(
+      openWebUiAsksHereProvider,
+      (_, _) => _handleChatMessagesChanged(ref.read(chatMessagesProvider)),
+    ).close,
+  );
+
+  /// Whether [answer] waits for the person in the chat: the call says so once
+  /// each time it begins to.
+  bool _followWaiting(Ref ref, ChatMessage answer) {
+    final waits =
+        (!_callState.waitsInChat || answerCanStillWait(answer)) &&
+        answerWaitsForPerson(
+          answer,
+          asksHere: ref.read(openWebUiAsksHereProvider),
+        );
+    if (waits == _callState.waitsInChat) return waits;
+    _showWaits(waits);
+    final words = waits ? ref.read(coreStringsProvider).voiceCallChatWaits : '';
+    _inBackground(_speech?.sayAside(words), 'aside');
+    return waits;
   }
 
   /// Nothing more is heard of the reply: its turn is over, and the call

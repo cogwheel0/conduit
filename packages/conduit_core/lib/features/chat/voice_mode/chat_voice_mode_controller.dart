@@ -42,6 +42,8 @@ import 'package:conduit_core/services/socket_service.dart'
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart'
+    show openWebUiAsksHereProvider;
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_engine.dart';
 import 'package:conduit_core/features/chat/realtime_call/bridge_call_host.dart';
 import 'package:conduit_core/features/chat/realtime_call/gpt_live_call_engine.dart';
@@ -55,6 +57,7 @@ import 'package:conduit_core/features/chat/voice_mode/asks_back.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_microphone.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/chat/services/answer_error_words.dart';
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_speech.dart';
 import 'package:conduit_core/features/chat/voice_mode/filler_sounds.dart';
 import 'package:conduit_core/features/chat/voice_mode/reply_echo.dart';
@@ -266,6 +269,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;
   void _showHeld(bool held) => state = state.copyWith(isHeld: held);
+  void _showWaits(bool waits) => state = state.copyWith(waitsInChat: waits);
   void _forgetWords() {
     _currentTranscript = '';
     state = state.copyWith(transcript: '');
@@ -341,6 +345,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   bool _usesOpenWebUiTransport = false;
   List<String> _assistantSpeechChunks = const <String>[];
   int _activeAssistantSpeechChunkIndex = -1;
+  bool _sayingAside = false;
+
+  /// What was said beside the reply last, after which of its chunks, and when.
+  ({String words, int after, DateTime at})? _asidePlayed;
 
   /// The last chunks of a reply the recognizer heard play out, and when they
   /// stop counting as its echo.
@@ -381,6 +389,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     ref.listen<List<ChatMessage>>(chatMessagesProvider, (_, next) {
       _handleChatMessagesChanged(next);
     });
+    _followAsks(ref);
 
     ref.onDispose(() {
       // Invalidate every detached transcript/TTS continuation before tearing
@@ -1048,6 +1057,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       canStopWork: realtime.working,
       workRequest: () => realtime.request,
       stoppingWork: realtime.stopping,
+      waitsInChat: realtime.approval,
       intensity: (level * 40).round().clamp(0, 10),
       isMuted: realtime.muted,
       isSpeaking: speaking,
@@ -1547,7 +1557,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         case TtsStarted():
           if (_awaitingAssistant) {
             if (_activeAssistantSpeechChunkIndex < 0 &&
-                _assistantSpeechChunks.isNotEmpty) {
+                _assistantSpeechChunks.isNotEmpty &&
+                !_sayingAside) {
               _handleTtsChunkStarted(0);
             }
             _inBackground(_speech!.begins(), 'speech');
@@ -1570,9 +1581,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             errorMessage: message,
             errorKind: ChatVoiceModeError.other,
           );
-          // Failed speech still ends the assistant turn. Without this the
-          // recognizer stopped for playback is never restarted, leaving voice
-          // mode active with no way to accept the next utterance.
           if (_awaitingAssistant) _speechIsLost(token);
         case TtsCancelled():
         case TtsPaused():
@@ -1947,6 +1955,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
   /// The person speaks: the reply before is over, held or not.
   void _beginTurn() {
+    _showWaits(false);
     _facts.nextTurn();
     _speech?.drop();
   }
@@ -1968,7 +1977,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       await _microphone!.beginTurn();
       if (!_isCurrent(token)) return;
       final tts = _textToSpeech!;
-      _assistantMessageIdsBeforeTurn = _currentAssistantMessageIds();
+      _assistantMessageIdsBeforeTurn = _answerIds(ref.read(chatMessagesProvider));
+      _sayingAside = false;
+      _asidePlayed = null;
       ref.read(streamingContentProvider.notifier).set(null);
       await _speech!.prepare(openChatSpeech(ref.read));
       if (!_isCurrent(token)) {
@@ -2091,6 +2102,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     _handleAssistantContentChanged(messages);
+    if (_followWaiting(ref, active)) return;
     // The transport marks `responseDone` on a terminal finish reason while
     // `isStreaming` can stay true until a later done event. Finalize on either
     // signal so the trailing TTS chunk is not held until transport close.
@@ -2123,6 +2135,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     }
     if (_endedWithAnswer(ref, heard: playedOut)) return;
 
+    _showWaits(false);
     _awaitingAssistant = false;
     _speech?.drop();
     _facts.bargeInFailed = false;
@@ -2135,7 +2148,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     // from its start, before the microphone counts as open.
     final heardReply = _voiceInput?.isListening ?? false;
     _finishedReplyChunks = heardReply
-        ? _spokenChunks(playedOut: playedOut)
+        ? _asPlayed(_spokenChunks(playedOut: playedOut))
         : const <String>[];
     _finishedReplyAt = heardReply ? clock.now() : null;
     _assistantSpeechChunks = const <String>[];
@@ -2148,14 +2161,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
         state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
       }
     }
-  }
-
-  Set<String> _currentAssistantMessageIds() {
-    final List<ChatMessage> messages = ref.read(chatMessagesProvider);
-    return {
-      for (final message in messages)
-        if (message.role == 'assistant') message.id,
-    };
   }
 
   ChatMessage? _activeAssistantMessage([List<ChatMessage>? messages]) {
@@ -2583,12 +2588,14 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
 
-    _activeAssistantSpeechChunkIndex = chunkIndex;
-    if (chunkIndex < 0) {
+    _sayingAside = chunkIndex < 0;
+    if (_sayingAside) {
+      _noteAside();
       state = state.copyWith(clearSpokenResponse: true);
       return;
     }
 
+    _activeAssistantSpeechChunkIndex = chunkIndex;
     if (chunkIndex >= _assistantSpeechChunks.length) {
       _syncAssistantSpeechChunks(state.assistantPreview);
     }

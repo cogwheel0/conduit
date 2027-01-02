@@ -4484,6 +4484,11 @@ pub struct CallState {
     /// The request `canStopWork` is about (`CallStopWork.request`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_request: Option<i64>,
+    /// Whether the answer waits for an approval or an answer, which the
+    /// person gives in the chat. The state line says so in place of `phase`,
+    /// and opens the chat.
+    #[serde(default)]
+    pub waits_in_chat: bool,
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     #[serde(default)]
@@ -4540,6 +4545,7 @@ impl Default for CallState {
             model_missed_words: Default::default(),
             can_stop_work: Default::default(),
             work_request: None,
+            waits_in_chat: Default::default(),
             level: Default::default(),
             muted: Default::default(),
             hold_to_talk: Default::default(),
@@ -35936,7 +35942,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xae02b424fded, // dto CallEndTalking
     0x15224416dc82, // dto CallReport
     0xc7f9cf7ac020, // dto CallStart
-    0xba344d484eb5, // dto CallState
+    0x0ac48175da3f, // dto CallState
     0x7ba30e87b971, // dto CallStopWork
     0x6229e530c27d, // dto CancelledResult
     0xfebde00ef634, // dto Capabilities

@@ -145,6 +145,11 @@ abstract class CallState with _$CallState {
     /// The request [canStopWork] is about ([CallStopWork.request]).
     int? workRequest,
 
+    /// Whether the answer waits for an approval or an answer, which the
+    /// person gives in the chat. The state line says so in place of [phase],
+    /// and opens the chat.
+    @Default(false) bool waitsInChat,
+
     /// The meter, 0 to 1: the microphone while listening, the voice while
     /// it speaks (realtime).
     @Default(0.0) double level,

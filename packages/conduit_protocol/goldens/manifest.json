@@ -200,6 +200,7 @@
   "callStateListening": "CallState",
   "callStateModelMissedWords": "CallState",
   "callStateRefused": "CallState",
+  "callStateWaitsInChat": "CallState",
   "callStopWork": "CallStopWork",
   "cancelledResult": "CancelledResult",
   "capabilitiesDaemon": "Capabilities",

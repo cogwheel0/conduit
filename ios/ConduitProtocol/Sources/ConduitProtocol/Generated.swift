@@ -9954,6 +9954,10 @@ public struct CallState: Codable, Equatable, Sendable {
   public var canStopWork: Bool
   /// The request [canStopWork] is about ([CallStopWork.request]).
   public var workRequest: Int?
+  /// Whether the answer waits for an approval or an answer, which the
+  /// person gives in the chat. The state line says so in place of [phase],
+  /// and opens the chat.
+  public var waitsInChat: Bool
   /// The meter, 0 to 1: the microphone while listening, the voice while
   /// it speaks (realtime).
   public var level: Double
@@ -9994,6 +9998,7 @@ public struct CallState: Codable, Equatable, Sendable {
     modelMissedWords: Bool = false,
     canStopWork: Bool = false,
     workRequest: Int? = nil,
+    waitsInChat: Bool = false,
     level: Double = 0.0,
     muted: Bool = false,
     holdToTalk: Bool = false,
@@ -10020,6 +10025,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelMissedWords = modelMissedWords
     self.canStopWork = canStopWork
     self.workRequest = workRequest
+    self.waitsInChat = waitsInChat
     self.level = level
     self.muted = muted
     self.holdToTalk = holdToTalk
@@ -10048,6 +10054,7 @@ public struct CallState: Codable, Equatable, Sendable {
     case modelMissedWords
     case canStopWork
     case workRequest
+    case waitsInChat
     case level
     case muted
     case holdToTalk
@@ -10077,6 +10084,7 @@ public struct CallState: Codable, Equatable, Sendable {
     self.modelMissedWords = try container.decodeIfPresent(Bool.self, forKey: .modelMissedWords) ?? false
     self.canStopWork = try container.decodeIfPresent(Bool.self, forKey: .canStopWork) ?? false
     self.workRequest = try container.decodeIfPresent(Int.self, forKey: .workRequest)
+    self.waitsInChat = try container.decodeIfPresent(Bool.self, forKey: .waitsInChat) ?? false
     self.level = try container.decodeIfPresent(Double.self, forKey: .level) ?? 0.0
     self.muted = try container.decodeIfPresent(Bool.self, forKey: .muted) ?? false
     self.holdToTalk = try container.decodeIfPresent(Bool.self, forKey: .holdToTalk) ?? false
@@ -10106,6 +10114,7 @@ public struct CallState: Codable, Equatable, Sendable {
     try container.encode(self.modelMissedWords, forKey: .modelMissedWords)
     try container.encode(self.canStopWork, forKey: .canStopWork)
     try container.encodeIfPresent(self.workRequest, forKey: .workRequest)
+    try container.encode(self.waitsInChat, forKey: .waitsInChat)
     try container.encode(self.level, forKey: .level)
     try container.encode(self.muted, forKey: .muted)
     try container.encode(self.holdToTalk, forKey: .holdToTalk)
@@ -62790,7 +62799,7 @@ let wireEntries: [UInt64] = [
   0xae02b424fded, // dto CallEndTalking
   0x15224416dc82, // dto CallReport
   0xc7f9cf7ac020, // dto CallStart
-  0xba344d484eb5, // dto CallState
+  0x0ac48175da3f, // dto CallState
   0x7ba30e87b971, // dto CallStopWork
   0x6229e530c27d, // dto CancelledResult
   0xfebde00ef634, // dto Capabilities

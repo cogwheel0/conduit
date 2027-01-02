@@ -5430,6 +5430,17 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     workRequest: 3,
     canPause: true,
   ),
+  'callStateWaitsInChat': const CallState(
+    phase: CallPhase.sending,
+    call: 4,
+    mode: CallMode.standard,
+    chatId: 'chat-harbour',
+    modelId: 'fake-model',
+    modelName: 'Kestrel 8B',
+    transcript: 'Move the meeting to noon',
+    waitsInChat: true,
+    canPause: true,
+  ),
   'callStateError': const CallState(
     phase: CallPhase.error,
     call: 3,

@@ -5873,6 +5873,7 @@
   "voiceCallHoldRelease": "Uvolněním odešlete",
   "voiceHoldRelease": "Uvolněním dokončíte",
   "voiceHoldBeside": "Uvolněním zahodíte",
+  "voiceCallChatWaits": "Podívejte se prosím do chatu: je tam něco ke schválení nebo zodpovězení. Počkám.",
   "voiceCallNoticeNothingHeard": "Nebyla slyšet žádná slova, takže se nic neodeslalo.",
   "voiceCallNoticeHoldTooLong": "Déle držet nelze.",
   "voiceBargeIn": "Skákat do řeči",
