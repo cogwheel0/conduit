@@ -178,6 +178,9 @@ final class FakeOwuiAuthServer {
 
   List<Map<String, dynamic>> tools = const [];
 
+  /// The toggle filters of a model of [models], by id.
+  final modelFilters = <String, List<String>>{};
+
   /// What the admin set for a model of [models], by id.
   final modelCapabilities = <String, Map<String, bool>>{};
   final modelRecords = <String, Map<String, dynamic>>{};
@@ -721,6 +724,10 @@ final class FakeOwuiAuthServer {
                   'meta': {'capabilities': set},
                 },
               'owned_by': 'openai',
+              'filters': [
+                for (final id in modelFilters[id] ?? const <String>[])
+                  {'id': id, 'name': id},
+              ],
             },
         ],
       });

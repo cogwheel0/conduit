@@ -9,6 +9,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'package:conduit_services/conduit_services.dart'
+    show CoreSettingsService;
 import 'package:conduit_services/src/models_service.dart' show folderChatsModel;
 import 'package:test/test.dart';
 
@@ -40,6 +42,11 @@ void main() {
     await heard.future;
     watch.close();
     await app.read(defaultModelProvider.future);
+    // Written behind it.
+    final kept = app.read(optimizedStorageServiceProvider);
+    while ((await kept.getLocalDefaultModel())?.id != 'shared-model') {
+      await pumpEventQueue();
+    }
   });
 
   Future<String?> shown() async =>
@@ -144,6 +151,30 @@ void main() {
     await restoreDefaultModel(all.app);
     check(await shown()).equals('shared-model');
     check(knownDefaultModel(all.app.read)?.id).equals('shared-model');
+  });
+
+  test("Quick Actions offer the new default's filters, and nothing is asked or "
+      'selected for them', () async {
+    owui.modelFilters['model-openWebUi'] = ['tide-words'];
+    await all.app.read(modelsProvider.notifier).refresh();
+    // Worked out anew with the list: New Chat asks nothing while it is.
+    await pumpEventQueue();
+    await all.app.read(defaultModelProvider.future);
+    Future<Iterable<String?>> offered() async {
+      final pills = await CoreSettingsService(all.app).quickPills();
+      return pills.options
+          .map((it) => it.targetId)
+          .where((id) => id == 'tide-words');
+    }
+
+    check(await offered()).isEmpty();
+    owui.defaultModels = ['model-openWebUi'];
+    await newChat();
+    await all.services.models.select(all.models[Backend.hermes]!);
+    owui.requests.clear();
+    check(await offered()).deepEquals(['tide-words']);
+    check(owui.requests).not((it) => it.contains('GET /api/config'));
+    check(await shown()).equals(all.models[Backend.hermes]);
   });
 
   test('a model that was added as the default is listed, and a folder of the '

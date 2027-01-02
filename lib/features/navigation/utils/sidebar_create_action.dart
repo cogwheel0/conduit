@@ -205,9 +205,13 @@ Future<NewChatStart> _startNewChat(
       final fallback = candidates.where((m) => m.id == cached?.id).firstOrNull;
       if (hasDefault) model = fallback;
       if (model == null) {
-        final serverDefault = await api?.getDefaultModel().catchError(
-          (Object _) => null,
-        );
+        final serverDefault = api == null
+            ? null
+            : await askDefaultModel(
+                api,
+                listed: candidates,
+                known: fallback != null,
+              ).catchError((Object _) => null);
         if (!context.mounted || !isCurrent()) return NewChatStart.overtaken;
         model =
             candidates

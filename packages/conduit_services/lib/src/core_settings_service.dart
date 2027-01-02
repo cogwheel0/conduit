@@ -808,10 +808,13 @@ final class CoreSettingsService {
         tools = const <Tool>[];
       }
       try {
-        final model = await readSettled(
-          _container,
-          defaultModelProvider.future,
-        ).timeout(const Duration(seconds: 5));
+        // The server can have named another since that was worked out.
+        final model =
+            knownDefaultModel(_container.read) ??
+            await readSettled(
+              _container,
+              defaultModelProvider.future,
+            ).timeout(const Duration(seconds: 5));
         filters.addAll(model?.filters ?? const []);
       } on Object {
         // No default model yet: no filters to offer.
