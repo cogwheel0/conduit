@@ -305,9 +305,10 @@ impl PersonalizationPane {
     pub fn save_system_prompt(&mut self, cx: &mut Context<Self>) {
         let prompt = self.system_prompt.read(cx).value().to_string();
         self.prompt_note = None;
+        let title = cx.l10n().your_system_prompt();
         self.stores
             .prompts
-            .update(cx, |p, cx| p.save(PromptOf::Own, prompt, cx));
+            .update(cx, |p, cx| p.save(PromptOf::Own, title, prompt, cx));
         cx.notify();
     }
 

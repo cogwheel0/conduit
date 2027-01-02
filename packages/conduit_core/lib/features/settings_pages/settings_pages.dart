@@ -31,7 +31,7 @@ export 'chat_model_settings_pages.dart'
     show
         isSettingsModelPromptPageId,
         leftModelPromptPage,
-        modelPromptRefused,
+        refusedModelPrompt,
         settingsDefaultModelPageId,
         settingsImageGenerationModelPageId,
         settingsModelPromptPageId,

@@ -428,9 +428,22 @@ AskedModelPrompt? askedModelPrompt(
       : ref.read(unsavedModelPromptsProvider.notifier).ask(of, text);
 }
 
-/// Whether the account in use has words on the model page [pageId] that its server
-/// refused.
-bool modelPromptRefused(Ref ref, String pageId) => switch (_modelOfPromptPage(
+/// The name [models] give the model [modelId], while they are the account's and have
+/// it.
+String? _nameOf(AsyncValue<List<Model>> models, String modelId) =>
+    settingsLoadOf(models) == SettingsLoad.ready
+    ? models.value?.where((model) => model.id == modelId).firstOrNull?.name
+    : null;
+
+/// The model whose page [pageId] is, by its name, where the account in use has words
+/// for it that its server refused.
+String? refusedModelPrompt(Ref ref, String pageId) {
+  final modelId = _modelOfPromptPage(pageId);
+  if (modelId == null || !_modelPromptRefused(ref, pageId)) return null;
+  return _nameOf(ref.read(modelsProvider), modelId) ?? modelId;
+}
+
+bool _modelPromptRefused(Ref ref, String pageId) => switch (_modelOfPromptPage(
   pageId,
 )) {
   final modelId? =>
@@ -443,7 +456,7 @@ bool modelPromptRefused(Ref ref, String pageId) => switch (_modelOfPromptPage(
 /// refused; a refusal still to come keeps them for its next visit.
 void leftModelPromptPage(Ref ref, String pageId) {
   final modelId = _modelOfPromptPage(pageId);
-  if (modelId == null || !modelPromptRefused(ref, pageId)) return;
+  if (modelId == null || !_modelPromptRefused(ref, pageId)) return;
   ref.read(unsavedModelPromptsProvider.notifier)._drop(_promptOf(ref, modelId));
 }
 
@@ -585,14 +598,7 @@ SettingsPage? chatModelSettingsPage(
   // The name the list gives it, while the list is this account's and has
   // one; its id otherwise, as for a model no longer listed.
   final name = ref.watch(
-    modelsProvider.select(
-      (models) => settingsLoadOf(models) == SettingsLoad.ready
-          ? models.value
-                ?.where((model) => model.id == modelId)
-                .firstOrNull
-                ?.name
-          : null,
-    ),
+    modelsProvider.select((models) => _nameOf(models, modelId)),
   );
   return buildModelPromptPage(
     strings,

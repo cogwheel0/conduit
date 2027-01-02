@@ -1581,6 +1581,7 @@
   "globalSystemPromptEditorDescription": "Enregistré dans vos paramètres utilisateur Open WebUI et utilisé comme prompt système par défaut du chat.",
   "modelNoEditableServerRecord": "Ce modèle n’a aucun enregistrement serveur modifiable.",
   "modelSystemPromptTitle": "Prompt système de {modelName}",
+  "wordsNotSaved": "« {title} » n'a pas été enregistré. Votre texte est toujours là.",
   "modelSystemPromptEditorDescription": "Enregistré dans params.system du modèle Open WebUI.",
   "modelNoWriteAccessDescription": "Vous n’avez pas d’accès en écriture à ce modèle.",
   "unableToLoadFolder": "Impossible de charger ce dossier.",

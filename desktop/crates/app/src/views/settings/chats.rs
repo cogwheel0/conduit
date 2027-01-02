@@ -33,6 +33,7 @@ use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::prompts::PromptOf;
 use crate::stores::session::SessionEvent;
+use crate::views::forms;
 
 use super::controls::{self, Choice, checkbox, popup};
 use tool_sign_ins::ToolSignInsSection;
@@ -407,10 +408,11 @@ impl ChatsPane {
             return;
         };
         let of = PromptOf::Model(editor.model_id);
+        let title = cx.l10n().model_system_prompt_title(&editor.model_name);
         let prompt = self.prompt_input.read(cx).value().to_string();
         self.stores.prompts.update(cx, |p, cx| {
             p.on_page.insert(of.clone());
-            p.save(of, prompt, cx);
+            p.save(of, title, prompt, cx);
         });
         cx.notify();
     }
@@ -792,13 +794,17 @@ impl ChatsPane {
         let t = cx.conduit().clone();
         let writable = editor.prompt.as_ref().is_some_and(|p| p.writable);
         let editable = editor.prompt.as_ref().is_none_or(|p| p.editable);
-        let note: SharedString = match &editor.prompt {
-            None if editor.error => l10n.desktop_action_failed().into(),
-            None => l10n.desktop_loading().into(),
-            Some(p) if !p.editable => l10n.model_no_editable_server_record().into(),
-            Some(p) if !p.writable => l10n.model_no_write_access_description().into(),
-            Some(_) if editor.error => l10n.desktop_action_failed().into(),
-            Some(_) => l10n.model_system_prompt_editor_description().into(),
+        let title = l10n.model_system_prompt_title(&editor.model_name);
+        let error = editor.error.then(|| match &editor.prompt {
+            None => l10n.desktop_action_failed(),
+            Some(_) => l10n.words_not_saved(&title),
+        });
+        let note: Option<SharedString> = match &editor.prompt {
+            _ if error.is_some() => None,
+            None => Some(l10n.desktop_loading().into()),
+            Some(p) if !p.editable => Some(l10n.model_no_editable_server_record().into()),
+            Some(p) if !p.writable => Some(l10n.model_no_write_access_description().into()),
+            Some(_) => Some(l10n.model_system_prompt_editor_description().into()),
         };
         let view = cx.entity().downgrade();
         let cancel = Button::new("model-prompt-cancel", l10n.cancel()).on_click(Rc::new({
@@ -828,9 +834,9 @@ impl ChatsPane {
             );
         }
         let _ = (window, &t);
-        settings_section(
-            l10n.model_system_prompt_title(&editor.model_name),
-            Some(note),
+        let section = settings_section(
+            title,
+            note,
             vec![
                 body.into_any_element(),
                 div()
@@ -843,8 +849,15 @@ impl ChatsPane {
                     .into_any_element(),
             ],
             cx,
-        )
-        .into_any_element()
+        );
+        div()
+            .debug_selector(|| "model-prompt-editor".into())
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(section)
+            .children(error.map(|error| forms::form_error("model-prompt-error", error, cx)))
+            .into_any_element()
     }
 }
 
@@ -1306,7 +1319,13 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(shown(vcx), of("beta", "Old", false));
-        assert_eq!(told(vcx), 1);
+        let told = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts[0].message.clone());
+        assert_eq!(
+            told,
+            "“alpha System Prompt” wasn't saved. Your words are still there."
+        );
         open("alpha", vcx);
         assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
     }

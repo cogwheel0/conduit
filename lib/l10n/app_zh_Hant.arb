@@ -1581,6 +1581,7 @@
   "globalSystemPromptEditorDescription": "儲存到你的 Open WebUI 使用者設定，並用作預設聊天系統提示詞。",
   "modelNoEditableServerRecord": "此模型沒有可編輯的伺服器記錄。",
   "modelSystemPromptTitle": "{modelName} 系統提示詞",
+  "wordsNotSaved": "「{title}」未儲存。你輸入的內容仍在。",
   "modelSystemPromptEditorDescription": "儲存到 Open WebUI 模型 params.system。",
   "modelNoWriteAccessDescription": "你沒有此模型的寫入權限。",
   "unableToLoadFolder": "無法載入此資料夾。",

@@ -3470,6 +3470,7 @@
       }
     }
   },
+  "wordsNotSaved": "「{title}」は保存されませんでした。入力した内容は残っています。",
   "modelSystemPromptEditorDescription": "Open WebUI モデルの params.system に保存されます。",
   "@modelSystemPromptEditorDescription": {
     "description": "Description for editable model system prompts."

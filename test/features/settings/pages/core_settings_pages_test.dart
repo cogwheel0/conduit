@@ -677,7 +677,9 @@ void main() {
     check(rig.said).isEmpty();
     answer.completeError(StateError('refused'));
     await saving;
-    check(rig.said).deepEquals([_l10n.artifactSaveFailed]);
+    check(rig.said).deepEquals([
+      _l10n.wordsNotSaved(_l10n.modelSystemPromptTitle('Model One')),
+    ]);
 
     await rig.pages.hydrate(page, _l10n);
     await pumpEventQueue();

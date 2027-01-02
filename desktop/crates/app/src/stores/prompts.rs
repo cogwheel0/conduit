@@ -36,6 +36,8 @@ pub struct Unsaved {
 pub struct PromptAnswered {
     pub of: PromptOf,
     pub kept: bool,
+    /// What its page calls it.
+    pub title: String,
     /// It is known that the person who asked is still there.
     pub theirs: bool,
 }
@@ -81,8 +83,8 @@ impl PromptsStore {
         })
     }
 
-    /// Saves `text`. The daemon sends one save of a prompt after the other.
-    pub fn save(&mut self, of: PromptOf, text: String, cx: &mut Context<Self>) {
+    /// Saves `text` as the prompt that its page calls `title`. The daemon sends one save of a prompt after the other.
+    pub fn save(&mut self, of: PromptOf, title: String, text: String, cx: &mut Context<Self>) {
         self.last += 1;
         let number = self.last;
         let call = match &of {
@@ -128,7 +130,12 @@ impl PromptsStore {
                     s.unsaved.remove(&of);
                 }
                 let theirs = s.unsaved.get(&of).is_none_or(|u| u.typed_in.lasts(cx));
-                cx.emit(PromptAnswered { of, kept, theirs });
+                cx.emit(PromptAnswered {
+                    of,
+                    kept,
+                    title,
+                    theirs,
+                });
                 cx.notify();
             });
         })
@@ -168,7 +175,7 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         if answered.kept || !answered.theirs || s.read(cx).on_page.contains(&answered.of) {
             return;
         }
-        let text = cx.l10n().desktop_action_failed();
+        let text = cx.l10n().words_not_saved(&answered.title);
         toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
     })
     .detach();
@@ -201,7 +208,9 @@ mod tests {
         };
         let save = |text: &str, cx: &mut TestAppContext| {
             let of = of.clone();
-            store.update(cx, |s, cx| s.save(of, text.into(), cx));
+            store.update(cx, |s, cx| {
+                s.save(of, "m System Prompt".into(), text.into(), cx)
+            });
             cx.run_until_parked();
         };
         let held = daemon.hold::<methods::SettingsSetModelPrompt>();
@@ -247,7 +256,9 @@ mod tests {
         let refused = Some(("Be curt.".to_string(), true));
         let held = daemon.hold::<methods::SettingsSetAccount>();
         daemon.once::<methods::SettingsSetAccount>(Err(refusal()));
-        store.update(cx, |s, cx| s.save(PromptOf::Own, "Be curt.".into(), cx));
+        store.update(cx, |s, cx| {
+            s.save(PromptOf::Own, "System Prompt".into(), "Be curt.".into(), cx)
+        });
         cx.run_until_parked();
         accounts.update(cx, |a, cx| {
             a.on_daemon(None);

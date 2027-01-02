@@ -477,13 +477,13 @@ class CoreSettingsPages extends SettingsPageModule {
   /// Says that the prompt of model page [pageId] was refused, where that page isn't
   /// there to say so.
   Future<void> _sayRefused(String pageId, AppLocalizations l10n) async {
-    if (_watched.containsKey(pageId) ||
-        !core.modelPromptRefused(_ref, pageId)) {
-      return;
-    }
+    if (_watched.containsKey(pageId)) return;
+    final model = core.refusedModelPrompt(_ref, pageId);
+    if (model == null) return;
+    final prompt = l10n.modelSystemPromptTitle(model);
     await _ref
         .read(settingsSurfaceProvider)
-        .say(l10n, l10n.artifactSaveFailed, isError: true);
+        .say(l10n, l10n.wordsNotSaved(prompt), isError: true);
   }
 
   @override
