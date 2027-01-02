@@ -709,6 +709,41 @@ fn a_key_let_go_in_another_window_sends_nothing(cx: &mut TestAppContext) {
     assert_eq!(ends(&daemon), ["discard"]);
 }
 
+/// Nor one let go just after its window was closed: the call goes on without that, and
+/// a dictation is over.
+#[gpui_kit::test]
+fn a_key_let_go_after_its_window_closed_sends_nothing(cx: &mut TestAppContext) {
+    for in_call in [true, false] {
+        let (daemon, _, view, vcx) = match in_call {
+            true => with_a_call(cx),
+            false => in_a_chat(cx),
+        };
+        let _asked = daemon.hold::<methods::DictationStatus>();
+        vcx.update(|window, _| window.activate_window());
+        redraw(vcx);
+        goes_down(L, DICTATE, vcx);
+        wait(900, vcx);
+        vcx.update(|window, _| window.remove_window());
+        // Before anybody looks.
+        let said = keys::hear(KeyEvent::Up { key: L }).says.expect("its hold");
+        let cx = &mut vcx.cx;
+        cx.update(|cx| {
+            assert!(is_held(cx), "in a call: {in_call}");
+            told(said, cx);
+        });
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| is_held(cx)));
+        if in_call {
+            assert_eq!(ends(&daemon), ["discard"]);
+        } else {
+            let composer = view.read_with(cx, |v, cx| v.chat_pane.read(cx).composer.clone());
+            let (listens, taken) =
+                composer.read_with(cx, |c, cx| (c.dictating(cx), c.dictation_taken));
+            assert_eq!((listens, taken), (false, true));
+        }
+    }
+}
+
 /// A dictation that reached its limit still is held while its words are on their way:
 /// taken away then, they aren't sent.
 #[gpui_kit::test]
