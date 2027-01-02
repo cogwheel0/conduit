@@ -58,6 +58,7 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::pressed::Pressed;
 use crate::views::forms;
 use crate::views::model_logo;
+use crate::views::settings::connections::refresh_composer_tools;
 use crate::views::settings::controls::{self, Choice};
 
 /// The pop-ups' menus, routed here by the Settings window.
@@ -284,6 +285,7 @@ impl DirectPane {
         let session = self.stores.session.clone();
         Rc::new(move |cx: &mut App| {
             session.update(cx, |s, cx| s.refresh(cx));
+            refresh_composer_tools(cx);
             let this = this.clone();
             // The sheet is ending: refresh from the Settings window's turn.
             cx.defer(move |cx| {

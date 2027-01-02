@@ -8055,6 +8055,12 @@ pub struct ComposerOptions {
     /// server, and a direct model never reaches it.
     #[serde(default)]
     pub mcp_tools: Vec<ToolSummary>,
+    /// What a message to this model can't have beside `mcpTools`: `webSearch`, where
+    /// its provider does the search, and `imageGeneration`. While one of these is on, the
+    /// servers that were turned on rest: they show as off, with why, and don't go with a
+    /// message. They stay chosen. Turning one on turns these off.
+    #[serde(default)]
+    pub mcp_rests_beside: Vec<String>,
     /// Open WebUI's toggle filters (the server's `toggle` functions), as
     /// mobile's + panel lists them under Filters.
     #[serde(default)]
@@ -8214,6 +8220,7 @@ impl Default for ComposerOptions {
             image_generation: Default::default(),
             tools: Default::default(),
             mcp_tools: Default::default(),
+            mcp_rests_beside: Default::default(),
             filters: Default::default(),
             filter_defaults: Default::default(),
             code_interpreter: Default::default(),
@@ -35950,7 +35957,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x685987307ac5, // dto ComposerOptions
+    0x9d9c53b8f173, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0xdd7e81171b16, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary

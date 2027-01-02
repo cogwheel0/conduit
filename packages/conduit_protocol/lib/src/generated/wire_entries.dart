@@ -272,7 +272,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto ComparisonSlotDto': 0x32dfa6199788,
   'dto ComposerInsertText': 0xee378a06f07e,
   'dto ComposerMentionDto': 0xa0ae96eac036,
-  'dto ComposerOptions': 0x685987307ac5,
+  'dto ComposerOptions': 0x9d9c53b8f173,
   'dto ComposerOptionsQuery': 0x2aa5940f0419,
   'dto ComposerSearch': 0xdd7e81171b16,
   'dto ComposerTemporary': 0x619b50c1d6cb,

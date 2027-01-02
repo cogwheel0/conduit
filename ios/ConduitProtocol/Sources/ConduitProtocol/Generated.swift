@@ -18407,6 +18407,11 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model is a direct connection's: the server's tools run on the
   /// server, and a direct model never reaches it.
   public var mcpTools: [ToolSummary]
+  /// What a message to this model can't have beside [mcpTools]: `webSearch`, where
+  /// its provider does the search, and `imageGeneration`. While one of these is on, the
+  /// servers that were turned on rest: they show as off, with why, and don't go with a
+  /// message. They stay chosen. Turning one on turns these off.
+  public var mcpRestsBeside: [String]
   /// Open WebUI's toggle filters (the server's `toggle` functions), as
   /// mobile's + panel lists them under Filters.
   public var filters: [ToolSummary]
@@ -18535,6 +18540,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     imageGeneration: Bool = false,
     tools: [ToolSummary] = [],
     mcpTools: [ToolSummary] = [],
+    mcpRestsBeside: [String] = [],
     filters: [ToolSummary] = [],
     filterDefaults: [String] = [],
     codeInterpreter: Bool = false,
@@ -18569,6 +18575,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.imageGeneration = imageGeneration
     self.tools = tools
     self.mcpTools = mcpTools
+    self.mcpRestsBeside = mcpRestsBeside
     self.filters = filters
     self.filterDefaults = filterDefaults
     self.codeInterpreter = codeInterpreter
@@ -18605,6 +18612,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case imageGeneration
     case tools
     case mcpTools
+    case mcpRestsBeside
     case filters
     case filterDefaults
     case codeInterpreter
@@ -18642,6 +18650,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.tools = try container.decodeIfPresent([ToolSummary].self, forKey: .tools) ?? []
     self.mcpTools = try container.decodeIfPresent([ToolSummary].self, forKey: .mcpTools) ?? []
+    self.mcpRestsBeside = try container.decodeIfPresent([String].self, forKey: .mcpRestsBeside) ?? []
     self.filters = try container.decodeIfPresent([ToolSummary].self, forKey: .filters) ?? []
     self.filterDefaults = try container.decodeIfPresent([String].self, forKey: .filterDefaults) ?? []
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter) ?? false
@@ -18679,6 +18688,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.tools, forKey: .tools)
     try container.encode(self.mcpTools, forKey: .mcpTools)
+    try container.encode(self.mcpRestsBeside, forKey: .mcpRestsBeside)
     try container.encode(self.filters, forKey: .filters)
     try container.encode(self.filterDefaults, forKey: .filterDefaults)
     try container.encode(self.codeInterpreter, forKey: .codeInterpreter)
@@ -62752,7 +62762,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x685987307ac5, // dto ComposerOptions
+  0x9d9c53b8f173, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary

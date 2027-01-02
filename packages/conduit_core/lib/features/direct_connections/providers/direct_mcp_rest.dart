@@ -17,7 +17,18 @@ enum DirectMcpRest {
   imageGeneration,
 }
 
-/// What is on, of what can't go beside this device's MCP servers.
+/// What a request to [model] can't have beside this device's MCP servers, of what it can
+/// have at all: nothing where it isn't a Direct one.
+Set<DirectMcpRest> directMcpRestsBeside(
+  FeatureAvailabilityReader read,
+  Model? model,
+) => _restsBeside(
+  directWebSearchModeOf(read, model),
+  webSearch: () => webSearchAvailableFor(read, model),
+  imageGeneration: () => imageGenerationAvailableFor(read, model),
+);
+
+/// Of what can't go beside this device's MCP servers, what the two say of it.
 Set<DirectMcpRest> _restsBeside(
   DirectWebSearchMode? search, {
   required bool Function() webSearch,
@@ -30,17 +41,17 @@ Set<DirectMcpRest> _restsBeside(
 
 /// Why this device's MCP servers rest in the Direct chat on screen, or null where they
 /// don't. They stay picked ([selectedToolIdsProvider]), and go again once that is off.
-final directMcpRestProvider = Provider<DirectMcpRest?>(
-  (ref) => _restsBeside(
-    ref.watch(selectedDirectWebSearchModeProvider),
-    webSearch: () =>
-        ref.watch(webSearchEnabledProvider) &&
-        ref.watch(webSearchAvailableProvider),
-    imageGeneration: () =>
-        ref.watch(imageGenerationEnabledProvider) &&
-        ref.watch(imageGenerationAvailableProvider),
-  ).firstOrNull,
-);
+final directMcpRestProvider = Provider<DirectMcpRest?>(_directMcpRest);
+
+DirectMcpRest? _directMcpRest(Ref ref) => _restsBeside(
+  ref.watch(selectedDirectWebSearchModeProvider),
+  webSearch: () =>
+      ref.watch(webSearchEnabledProvider) &&
+      ref.watch(webSearchAvailableProvider),
+  imageGeneration: () =>
+      ref.watch(imageGenerationEnabledProvider) &&
+      ref.watch(imageGenerationAvailableProvider),
+).firstOrNull;
 
 /// The tools that go with a message: the picked ones, without this device's MCP servers
 /// while they rest. What a composer shows as on is this.
@@ -60,28 +71,26 @@ List<String> _withoutResting(List<String> picked, DirectMcpRest? rest) =>
       ];
 
 /// [toolIdsInUseProvider] for a turn that [model] answers, which need not be the one the
-/// composer shows.
-List<String> toolIdsInUseFor(FeatureAvailabilityReader read, Model? model) {
-  final rest = read(_serversRestProvider)
-      ? _restsBeside(
-          directWebSearchModeOf(read, model),
-          webSearch: () =>
-              read(webSearchEnabledProvider) &&
-              webSearchAvailableFor(read, model),
-          imageGeneration: () =>
-              read(imageGenerationEnabledProvider) &&
-              imageGenerationAvailableFor(read, model),
-        ).firstOrNull
-      : null;
-  return _withoutResting(read(selectedToolIdsProvider), rest);
-}
-
-final _serversRestProvider = Provider<bool>((_) => true);
+/// composer shows; of [picked], where the turn names its own.
+List<String> toolIdsInUseFor(
+  FeatureAvailabilityReader read,
+  Model? model, {
+  List<String>? picked,
+}) => _withoutResting(
+  picked ?? read(selectedToolIdsProvider),
+  _restsBeside(
+    directWebSearchModeOf(read, model),
+    webSearch: () =>
+        read(webSearchEnabledProvider) && webSearchAvailableFor(read, model),
+    imageGeneration: () =>
+        read(imageGenerationEnabledProvider) &&
+        imageGenerationAvailableFor(read, model),
+  ).firstOrNull,
+);
 
 /// This library's share of a chat session scope (`ChatSessionScope` in the chat
-/// library). What opens one says itself which tools go: nothing of them rests there.
+/// library): what rests there goes by the scope's own model and switches.
 List<Override> chatSessionScopedMcpOverrides() => [
-  _serversRestProvider.overrideWithValue(false),
-  directMcpRestProvider.overrideWithValue(null),
+  directMcpRestProvider.overrideWith(_directMcpRest),
   toolIdsInUseProvider.overrideWith(_toolIdsInUse),
 ];

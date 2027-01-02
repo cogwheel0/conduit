@@ -54,8 +54,8 @@ void main() {
     });
   }
 
-  test('what goes with a turn goes by the model that answers it, and a chat of '
-      'its own says itself what goes', () {
+  test('what goes with a turn goes by the model that answers it, in a chat of '
+      "its own by that chat's switches", () {
     final registry = DirectModelRegistry();
     final models = registry.replaceProfileModels(
       DirectConnectionProfile(
@@ -98,12 +98,20 @@ void main() {
       parent: container,
       overrides: [
         selectedToolIdsProvider.overrideWith(SelectedToolIds.new),
+        webSearchEnabledProvider.overrideWith(WebSearchEnabledNotifier.new),
         ...chatSessionScopedMcpOverrides(),
       ],
     );
     addTearDown(chat.dispose);
-    chosen(chat);
+    chat.read(selectedToolIdsProvider.notifier).set(picked);
     expect(toolIdsInUseFor(chat.read, models.first), picked);
+    chosen(chat);
+    expect(toolIdsInUseFor(chat.read, models.first), ['calculator']);
+    expect(toolIdsInUseFor(chat.read, models.last), picked);
+    expect(
+      toolIdsInUseFor(chat.read, models.first, picked: ['local_mcp:owls']),
+      isEmpty,
+    );
   });
 
   test('the MCP servers rest, too, as another model is picked whose provider '

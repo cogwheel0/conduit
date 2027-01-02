@@ -1864,9 +1864,11 @@ final class TurnsService implements ChatTurns, AddressReplies {
           request.fileIds;
       // The tools belong to the chat: the app's open chat sends with the
       // ones its composer has chosen, as the app's own send does.
-      final tools = session.root
-          ? toolIdsInUseFor(scope.read, model)
-          : request.toolIds;
+      final tools = toolIdsInUseFor(
+        scope.read,
+        model,
+        picked: session.root ? null : request.toolIds,
+      );
       // No wait without a yes: the app could open another chat in it.
       final agreed = earlier == null ? null : await _yesTo(earlier, session);
       account.require('the settings on their way were saved');

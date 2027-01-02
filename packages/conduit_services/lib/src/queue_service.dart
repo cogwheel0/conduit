@@ -690,7 +690,10 @@ extension TurnsQueue on TurnsService {
                 files?.attachmentIds ?? fileIds,
                 attachmentStates: files?.states ?? attachmentStates,
                 filesModelId: files == null ? null : (shown ?? model).id,
-                toolIds: toolIds,
+                // What rests goes by the model that answers, set since.
+                toolIds: shown == null || session.scope.isDisposed
+                    ? toolIds
+                    : toolIdsInUseFor(scope.read, shown),
                 contextAttachments: contextAttachments,
                 onPlaceholder: onPlaceholder,
                 onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
