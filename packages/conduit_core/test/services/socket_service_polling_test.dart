@@ -68,6 +68,32 @@ void main() {
       check((event['data'] as Map)['type']).equals('chat:completion');
     });
 
+    test('a sign-in asked for once more says whether the server took it', () async {
+      final service = SocketService(
+        serverConfig: _config(server),
+        authToken: 'token-1',
+        allowWebsocketUpgrade: false,
+      );
+      addTearDown(service.dispose);
+      final joins = RegExp(r'^42(\d+)\["user-join"');
+      final first = server.nextReceived(joins.hasMatch);
+      await service.ensureConnected(timeout: const Duration(seconds: 5));
+      await first;
+      for (final (reply, taken) in [
+        ('{"id":"user-ada"}', true),
+        ('null', false),
+        (null, null),
+      ]) {
+        final asked = server.nextReceived(joins.hasMatch);
+        final said = service.confirmSignIn(
+          timeout: reply == null ? Duration.zero : const Duration(seconds: 5),
+        );
+        final id = joins.firstMatch(await asked)!.group(1);
+        if (reply != null) server.push('43$id[$reply]');
+        check(because: '$reply', await said).equals(taken);
+      }
+    });
+
     // The server's function waits for ever for an answer that never leaves.
     for (final (answer, sent) in [
       (null, '[]'),
@@ -77,33 +103,7 @@ void main() {
       (const {'action': 'cancel'}, '[{"action":"cancel"}]'),
       (const ['North', 'South'], '["North","South"]'),
     ]) {
-      test('a sign-in asked for once more says whether the server took it', () async {
-    final service = SocketService(
-      serverConfig: _config(server),
-      authToken: 'token-1',
-      allowWebsocketUpgrade: false,
-    );
-    addTearDown(service.dispose);
-    final joins = RegExp(r'^42(\d+)\["user-join"');
-    final first = server.nextReceived(joins.hasMatch);
-    await service.ensureConnected(timeout: const Duration(seconds: 5));
-    await first;
-    for (final (reply, taken) in [
-      ('{"id":"user-ada"}', true),
-      ('null', false),
-      (null, null),
-    ]) {
-      final asked = server.nextReceived(joins.hasMatch);
-      final said = service.confirmSignIn(
-        timeout: reply == null ? Duration.zero : const Duration(seconds: 5),
-      );
-      final id = joins.firstMatch(await asked)!.group(1);
-      if (reply != null) server.push('43$id[$reply]');
-      check(because: '$reply', await said).equals(taken);
-    }
-  });
-
-  test('gets the answer $answer to what it asked', () async {
+      test('gets the answer $answer to what it asked', () async {
         final service = SocketService(
           serverConfig: _config(server),
           authToken: 'token-1',
