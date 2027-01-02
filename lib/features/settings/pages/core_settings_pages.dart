@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
@@ -263,6 +264,13 @@ class CoreSettingsPages extends SettingsPageModule {
   /// then was made on an earlier visit.
   final Map<String, ({int queuedBefore, int visit})> _visits = {};
 
+  /// When the refusal came that a page on screen says.
+  final Map<String, DateTime> _refusedAt = {};
+
+  /// A page is still watched while it slides away: a refusal it said for no longer
+  /// than this can have gone unseen.
+  static const _seenAfter = Duration(seconds: 1);
+
   ProviderSubscription<bool>? _advanced;
   ProviderSubscription<String?>? _user;
   ProviderSubscription<String?>? _server;
@@ -421,6 +429,27 @@ class CoreSettingsPages extends SettingsPageModule {
     _server = null;
   }
 
+  /// The models' prompts sent by the changes that are not over, by the change's number.
+  final Map<int, core.AskedModelPrompt> _taken = {};
+
+  /// Change [number] of the row [id] joined the Settings controller's queue.
+  void changeQueued(int number, String id, Object? value) {
+    final act = _acts[id];
+    if (act == null || act.kind == null) return;
+    final sent = settingsValueFrom(act.kind!, value);
+    final pages = _ref.read(core.settingsPagesProvider);
+    if (pages.takes(act.pageId, id, sent) case final taken?) {
+      _taken[number] = taken;
+    }
+  }
+
+  /// Change [number] is over, or was dropped.
+  void changeOver(int number) {
+    if (_taken.remove(number) case final taken?) {
+      _ref.read(core.settingsPagesProvider).dropped(taken);
+    }
+  }
+
   @override
   Future<bool> handleChange(
     String id,
@@ -446,7 +475,8 @@ class CoreSettingsPages extends SettingsPageModule {
     // taking over while the page is sent back gets nothing of this.
     final acting = _ref
         .read(core.settingsPagesProvider)
-        .act(act.pageId, id, sent, sentOn);
+        .act(act.pageId, id, sent, sentOn, null, null, _taken[handled])
+        .then((_) => _sayRefused(act.pageId, l10n));
     // Made on an earlier visit: not drawn on this one. Where the core does
     // not keep it either, nothing would take it off the page again.
     if (sentOn != null) {
@@ -473,8 +503,40 @@ class CoreSettingsPages extends SettingsPageModule {
     return true;
   }
 
+  /// Whether the page [pageId] is there and says itself that its prompt was refused.
+  /// One that is loading, failed or can only be read has no place for that.
+  bool _saysRefused(String pageId) => _watched[pageId]?.read()?.edited ?? false;
+
+  /// Says that the prompt of model page [pageId] was refused, where that page doesn't.
+  Future<void> _sayRefused(String pageId, AppLocalizations l10n) async {
+    final model = core.refusedModelPrompt(_ref, pageId);
+    if (model == null) return;
+    if (_saysRefused(pageId)) {
+      _refusedAt[pageId] = clock.now();
+      return;
+    }
+    final prompt = l10n.modelSystemPromptTitle(model);
+    await _ref
+        .read(settingsSurfaceProvider)
+        .say(l10n, l10n.wordsNotSaved(prompt), isError: true);
+  }
+
+  /// The words of a refusal that the page [pageId] said go with it, as it asked
+  /// first. Those nobody saw refused stay.
+  void _leavePrompt(String pageId) {
+    if (!_saysRefused(pageId)) return;
+    final since = _refusedAt.remove(pageId);
+    if (since == null || clock.now().difference(since) >= _seenAfter) {
+      core.leftModelPromptPage(_ref, pageId);
+      return;
+    }
+    final l10n = _l10n!;
+    scheduleMicrotask(() => unawaited(_sayRefused(pageId, l10n)));
+  }
+
   @override
   void pageLeft(String detailId) {
+    _leavePrompt(detailId);
     _watched.remove(detailId)?.close();
     _drawn.remove(detailId);
     if (_watched.isEmpty) _unfollow();
@@ -482,7 +544,8 @@ class CoreSettingsPages extends SettingsPageModule {
 
   @override
   void settingsClosed() {
-    for (final watch in _watched.values) {
+    for (final MapEntry(key: id, value: watch) in _watched.entries) {
+      _leavePrompt(id);
       watch.close();
     }
     _watched.clear();

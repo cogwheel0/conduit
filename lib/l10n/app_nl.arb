@@ -1580,6 +1580,7 @@
   "globalSystemPromptEditorDescription": "Opgeslagen in je Open WebUI-gebruikersinstellingen en gebruikt als standaard systeemprompt voor chats.",
   "modelNoEditableServerRecord": "Dit model heeft geen bewerkbare serverrecord.",
   "modelSystemPromptTitle": "Systeemprompt voor {modelName}",
+  "wordsNotSaved": "“{title}” is niet bewaard. Je tekst staat er nog.",
   "modelSystemPromptEditorDescription": "Opgeslagen in Open WebUI-model params.system.",
   "modelNoWriteAccessDescription": "Je hebt geen schrijftoegang tot dit model.",
   "unableToLoadFolder": "Kan deze map niet laden.",

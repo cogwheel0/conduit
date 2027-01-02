@@ -45,6 +45,7 @@ pub mod hermes_agent;
 pub mod hermes_fallbacks;
 pub mod hermes_model;
 pub mod hermes_tasks;
+mod in_view;
 pub mod interface;
 pub mod librechat_memories;
 pub mod librechat_server;
@@ -723,6 +724,7 @@ impl SettingsView {
                 .hermes_admin
                 .update(cx, |a, cx| a.refresh_connections(cx));
         }
+        in_view::told(&stores, tab, cx);
         let account = stores.accounts.read(cx).scope_key();
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
@@ -873,7 +875,8 @@ impl SettingsView {
         cx.notify();
     }
 
-    fn go_to(&mut self, tab: Tab) {
+    fn go_to(&mut self, tab: Tab, cx: &mut App) {
+        in_view::told(&self.stores, tab, cx);
         if tab != self.tab {
             self.scroll.open(self.tab, tab);
             self.tab = tab;
@@ -909,7 +912,7 @@ impl SettingsView {
             } else {
                 0
             };
-            self.go_to(tab);
+            self.go_to(tab, cx);
             self.switched = Some(cx.background_executor().now());
             // The account's Interface settings, as the web or the phone
             // may have changed them since: read each time a pane showing
@@ -1077,7 +1080,7 @@ impl SettingsView {
 
     /// A saved Open WebUI server's sheet: its accounts and addresses.
     pub fn open_server(&mut self, server_id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.go_to(Tab::Accounts);
+        self.go_to(Tab::Accounts, cx);
         cx.notify();
         // A LibreChat server is known by an account on it.
         if self.stores.accounts.read(cx).is_libre_chat(server_id) {
@@ -3044,7 +3047,7 @@ impl Render for SettingsView {
         // A pane that went away (signed out, Advanced turned off) gives the
         // window back to General.
         if !visible.contains(&self.tab) {
-            self.go_to(Tab::FIRST);
+            self.go_to(Tab::FIRST, cx);
         }
         let query = self.search.read(cx).value().to_string();
         let searching = !query.trim().is_empty();

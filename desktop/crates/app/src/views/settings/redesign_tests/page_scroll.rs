@@ -105,3 +105,47 @@ fn an_answer_on_a_page_comes_into_view(cx: &mut TestAppContext) {
     shows(Tab::Profile, vcx);
     assert!(why(vcx).top() > low, "the page opened scrolled");
 }
+
+/// A model's prompt that was refused has its editor again under the list of models: that
+/// comes into view with why, which VoiceOver hears.
+#[gpui_kit::test]
+fn a_refused_prompts_editor_comes_into_view(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::drawn;
+    let low = px(480.);
+    let (view, vcx) = open_seeded(cx);
+    vcx.simulate_resize(gpui_kit::size(px(800.), low));
+    view.update(vcx, |v, cx| v.show_tab(Tab::Chats, cx));
+    drawn(vcx);
+    let chats = view.update_in(vcx, |v, window, cx| v.chats_pane(window, cx));
+    let models: Vec<_> = (0..12)
+        .map(|i| serde_json::json!({"id": format!("m{i}"), "name": format!("Model {i}")}))
+        .collect();
+    chats.update(vcx, |p, cx| {
+        let models = serde_json::json!({ "models": models });
+        p.models = Some(serde_json::from_value(models).unwrap());
+        cx.notify();
+    });
+    drawn(vcx);
+    chats.update(vcx, |p, cx| {
+        p.editor = Some(chats::PromptEditor {
+            model_id: "m1".into(),
+            model_name: "Model 1".into(),
+            prompt: Some(conduit_protocol::ModelPrompt {
+                model_id: "m1".into(),
+                editable: true,
+                writable: true,
+                prompt: "Be curt.".into(),
+            }),
+            error: true,
+        });
+        cx.notify();
+    });
+    drawn(vcx);
+    let editor = vcx.debug_bounds("model-prompt-editor").expect("the editor");
+    let why = vcx.debug_bounds("model-prompt-error").expect("why");
+    assert!(
+        editor.top() >= px(0.) && editor.bottom() <= low,
+        "{editor:?}"
+    );
+    assert!(why.bottom() <= editor.bottom(), "{why:?}");
+}

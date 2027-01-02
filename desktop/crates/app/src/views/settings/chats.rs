@@ -17,8 +17,8 @@ use conduit_components::assets::IconName;
 use conduit_components::views::kit::{Button, IconButton, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
-    AppSettingsDto, AppSettingsPatch, Event, ModelList, ModelPrompt, ModelPromptEdit,
-    ModelPromptRef, NoParams, QuickPillOptions, events, methods,
+    AppSettingsDto, AppSettingsPatch, Event, ModelList, ModelPrompt, ModelPromptRef, NoParams,
+    QuickPillOptions, events, methods,
 };
 use gpui_kit::component::input::{Textarea, TextareaState};
 use gpui_kit::prelude::*;
@@ -31,7 +31,9 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
+use crate::stores::prompts::{AnotherPerson, PromptOf};
 use crate::stores::session::SessionEvent;
+use crate::views::forms;
 
 use super::controls::{self, Choice, checkbox, popup};
 use tool_sign_ins::ToolSignInsSection;
@@ -69,7 +71,6 @@ pub struct PromptEditor {
     pub model_name: String,
     /// What the server said, once it has.
     pub prompt: Option<ModelPrompt>,
-    pub saving: bool,
     pub error: bool,
 }
 
@@ -137,6 +138,20 @@ impl ChatsPane {
             },
         )
         .detach();
+        cx.observe_in(&stores.prompts, window, |this: &mut Self, _, window, cx| {
+            this.show_refused(window, cx)
+        })
+        .detach();
+        cx.subscribe(
+            &stores.prompts,
+            |this: &mut Self, _, _: &AnotherPerson, cx| {
+                this.editor = None;
+                cx.notify();
+            },
+        )
+        .detach();
+        cx.on_release(|this: &mut Self, cx| this.leaves_prompts(cx))
+            .detach();
         let mut this = Self {
             stores,
             tool_sign_ins,
@@ -337,12 +352,29 @@ impl ChatsPane {
             model_id: model_id.clone(),
             model_name,
             prompt: None,
-            saving: false,
             error: false,
         });
-        self.prompt_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
+        // The words asked for last stand for what the server will have, or didn't take.
+        let of = PromptOf::Model(model_id.clone());
+        let unsaved = self.stores.prompts.read(cx).unsaved(&of, cx).cloned();
+        self.leaves_prompts(cx);
+        let text = unsaved.as_ref().map(|u| u.text.clone());
+        self.prompt_input.update(cx, |s, cx| {
+            s.set_value(text.unwrap_or_default(), window, cx)
+        });
         cx.notify();
+        if let (Some(unsaved), Some(editor)) = (unsaved, self.editor.as_mut()) {
+            // Still on its way, this editor says what becomes of it.
+            self.stores.prompts.update(cx, |p, _| p.on_page.insert(of));
+            editor.error = unsaved.refused;
+            editor.prompt = Some(ModelPrompt {
+                model_id,
+                editable: true,
+                writable: true,
+                prompt: unsaved.text,
+            });
+            return;
+        }
         let call = self
             .stores
             .connection
@@ -379,48 +411,61 @@ impl ChatsPane {
         .detach();
     }
 
-    pub fn save_prompt(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.editor.as_mut() else {
+    /// Saves the prompt typed. Its editor goes at once, and is there again with the words
+    /// where the server refuses them.
+    pub fn save_prompt(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.editor.take() else {
             return;
         };
-        editor.saving = true;
-        editor.error = false;
-        let edit = ModelPromptEdit {
-            model_id: editor.model_id.clone(),
-            prompt: self.prompt_input.read(cx).value().to_string(),
-        };
-        let model_id = edit.model_id.clone();
-        let call = self
-            .stores
-            .connection
-            .read(cx)
-            .rpc()
-            .call::<methods::SettingsSetModelPrompt>(&edit);
+        let of = PromptOf::Model(editor.model_id);
+        let title = cx.l10n().model_system_prompt_title(&editor.model_name);
+        let prompt = self.prompt_input.read(cx).value().to_string();
+        self.stores.prompts.update(cx, |p, cx| {
+            p.on_page.insert(of.clone());
+            p.save(of, title, prompt, cx);
+        });
         cx.notify();
-        cx.spawn_in(
-            window,
-            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
-                let result = call.await;
-                let _ = this.update(cx, |s, cx| {
-                    // Only the editor this save came from closes or says so.
-                    if s.editor.as_ref().is_none_or(|e| e.model_id != model_id) {
-                        return;
-                    }
-                    match result {
-                        Ok(_) => s.editor = None,
-                        Err(e) => {
-                            log::warn!("settings.setModelPrompt: {e}");
-                            if let Some(editor) = s.editor.as_mut() {
-                                editor.saving = false;
-                                editor.error = true;
-                            }
-                        }
-                    }
-                    cx.notify();
-                });
-            },
-        )
-        .detach();
+    }
+
+    /// Refused words are in their editor again, unless another one is open. Where theirs
+    /// is, it says so and keeps what was typed since.
+    fn show_refused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(editor) = &mut self.editor {
+            let of = PromptOf::Model(editor.model_id.clone());
+            let prompts = self.stores.prompts.read(cx);
+            let read = editor.prompt.as_ref().map(|p| p.prompt.as_str());
+            // Opened before it was known whose the words are that wait, and nothing typed.
+            if !prompts.on_page.contains(&of)
+                && prompts.unsaved(&of, cx).is_some()
+                && read == Some(self.prompt_input.read(cx).value().as_ref())
+            {
+                let (id, name) = (editor.model_id.clone(), editor.model_name.clone());
+                self.edit_prompt(id, name, window, cx);
+                return;
+            }
+            if prompts.on_page.contains(&of)
+                && prompts.unsaved(&of, cx).is_some_and(|u| u.refused)
+                && !editor.error
+            {
+                editor.error = true;
+                cx.notify();
+            }
+            return;
+        }
+        if let Some(id) = self.stores.prompts.read(cx).refused_on_page(cx) {
+            let named = self.models.as_ref().and_then(|list| {
+                let model = list.models.iter().find(|m| m.id == id)?;
+                Some(model.name.clone())
+            });
+            self.edit_prompt(id.clone(), named.unwrap_or(id), window, cx);
+        }
+    }
+
+    /// No page says any more what becomes of a model's prompt.
+    fn leaves_prompts(&self, cx: &mut App) {
+        self.stores.prompts.update(cx, |p, _| {
+            p.on_page.retain(|of| *of == PromptOf::Own);
+        });
     }
 
     /// New Chats Go To, for an account that has folders.
@@ -779,29 +824,36 @@ impl ChatsPane {
         let t = cx.conduit().clone();
         let writable = editor.prompt.as_ref().is_some_and(|p| p.writable);
         let editable = editor.prompt.as_ref().is_none_or(|p| p.editable);
-        let note: SharedString = match &editor.prompt {
-            None if editor.error => l10n.desktop_action_failed().into(),
-            None => l10n.desktop_loading().into(),
-            Some(p) if !p.editable => l10n.model_no_editable_server_record().into(),
-            Some(p) if !p.writable => l10n.model_no_write_access_description().into(),
-            Some(_) if editor.error => l10n.desktop_action_failed().into(),
-            Some(_) => l10n.model_system_prompt_editor_description().into(),
+        let title = l10n.model_system_prompt_title(&editor.model_name);
+        let error = editor.error.then(|| match &editor.prompt {
+            None => l10n.desktop_action_failed(),
+            Some(_) => l10n.words_not_saved(&title),
+        });
+        let note: Option<SharedString> = match &editor.prompt {
+            _ if error.is_some() => None,
+            None => Some(l10n.desktop_loading().into()),
+            Some(p) if !p.editable => Some(l10n.model_no_editable_server_record().into()),
+            Some(p) if !p.writable => Some(l10n.model_no_write_access_description().into()),
+            Some(_) => Some(l10n.model_system_prompt_editor_description().into()),
         };
         let view = cx.entity().downgrade();
         let cancel = Button::new("model-prompt-cancel", l10n.cancel()).on_click(Rc::new({
             let view = view.clone();
             move |_, _, cx| {
                 let _ = view.update(cx, |v, cx| {
-                    v.editor = None;
+                    if let Some(editor) = v.editor.take() {
+                        let of = PromptOf::Model(editor.model_id);
+                        v.stores.prompts.update(cx, |p, cx| p.let_go(&of, cx));
+                    }
                     cx.notify();
                 });
             }
         }));
         let save = Button::new("model-prompt-save", l10n.save())
             .primary()
-            .disabled(!writable || editor.saving)
-            .on_click(Rc::new(move |_, window, cx| {
-                let _ = view.update(cx, |v, cx| v.save_prompt(window, cx));
+            .disabled(!writable)
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = view.update(cx, |v, cx| v.save_prompt(cx));
             }));
         let mut body = div().p(px(12.)).flex().flex_col().gap(px(10.));
         if editable {
@@ -812,9 +864,9 @@ impl ChatsPane {
             );
         }
         let _ = (window, &t);
-        settings_section(
-            l10n.model_system_prompt_title(&editor.model_name),
-            Some(note),
+        let section = settings_section(
+            title,
+            note,
             vec![
                 body.into_any_element(),
                 div()
@@ -827,8 +879,15 @@ impl ChatsPane {
                     .into_any_element(),
             ],
             cx,
-        )
-        .into_any_element()
+        );
+        div()
+            .debug_selector(|| "model-prompt-editor".into())
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(section)
+            .children(error.map(|error| forms::form_error("model-prompt-error", error, cx)))
+            .into_any_element()
     }
 }
 
@@ -1219,6 +1278,112 @@ mod tests {
             );
             assert_eq!(p.prompt_input.read(cx).value(), "Prompt of beta");
         });
+    }
+
+    /// A model's prompt is saved at the press, its editor gone. Refused, the editor is
+    /// there again with the words, or that is said where another one is open, and the
+    /// words wait for that model's.
+    #[gpui_kit::test]
+    fn a_refused_prompt_is_in_its_editor_again(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.on::<methods::SettingsModelPrompt>(|p| {
+            Ok(serde_json::json!({
+                "modelId": p["modelId"], "editable": true, "writable": true, "prompt": "Old",
+            }))
+        });
+        daemon.on::<methods::SettingsSetModelPrompt>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "no"))
+        });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            let stores = Stores::for_test(daemon.rpc(), &scratch, cx);
+            crate::stores::prompts::wire(&stores, cx);
+            stores
+        });
+        let s = stores.clone();
+        let (view, vcx) = cx.add_window_view(move |window, cx| ChatsPane::new(s, window, cx));
+        vcx.run_until_parked();
+        let open = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            view.update_in(vcx, |p, window, cx| {
+                p.edit_prompt(id.into(), id.into(), window, cx)
+            });
+            vcx.run_until_parked();
+        };
+        let save = |text: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            view.update_in(vcx, |p, window, cx| {
+                p.prompt_input
+                    .update(cx, |i, cx| i.set_value(text.to_string(), window, cx));
+                p.save_prompt(cx);
+            });
+            vcx.run_until_parked();
+        };
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |p, cx| {
+                let editor = p.editor.as_ref()?;
+                let text = p.prompt_input.read(cx).value().to_string();
+                Some((editor.model_id.clone(), text, editor.error))
+            })
+        };
+        let told = |vcx: &mut gpui_kit::VisualTestContext| {
+            stores.toasts.read_with(vcx, |t, _| t.toasts.len())
+        };
+        let of = |id: &str, text: &str, error| Some((id.to_string(), text.to_string(), error));
+        let sign_in = |vcx: &mut gpui_kit::VisualTestContext| {
+            use crate::stores::accounts::tests::{account, list};
+            let list = list(vec![account("a", "Avery", true, true)]);
+            (stores.accounts).update(vcx, |a, cx| a.adopt(list, cx));
+            vcx.run_until_parked();
+        };
+        sign_in(vcx);
+        open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Old", false));
+        let held = daemon.hold::<methods::SettingsSetModelPrompt>();
+        save("Be curt.", vcx);
+        assert_eq!(shown(vcx), None);
+        // Opened again meanwhile, it has the words on their way.
+        open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Be curt.", false));
+        save("Be curt.", vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), of("alpha", "Be curt.", true));
+        assert_eq!(told(vcx), 0);
+
+        // Refused with its editor open again: that says it.
+        let held = daemon.hold::<methods::SettingsSetModelPrompt>();
+        save("Be brief.", vcx);
+        open("alpha", vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), of("alpha", "Be brief.", true));
+        assert_eq!(told(vcx), 0);
+
+        let held = daemon.hold::<methods::SettingsSetModelPrompt>();
+        save("Be kind.", vcx);
+        open("beta", vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), of("beta", "Old", false));
+        let told = stores
+            .toasts
+            .read_with(vcx, |t, _| t.toasts[0].message.clone());
+        assert_eq!(
+            told,
+            "“alpha System Prompt” wasn't saved. Your words are still there."
+        );
+        open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
+
+        // Opened while it isn't known whose they are, the editor has them once it is.
+        stores.accounts.update(vcx, |a, cx| {
+            a.on_daemon(None);
+            a.reset(cx);
+        });
+        open("alpha", vcx);
+        assert_eq!(shown(vcx), of("alpha", "Old", false));
+        sign_in(vcx);
+        assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
     }
 
     /// New Chats Go To follows the sidebar's folders. One that is gone, or takes

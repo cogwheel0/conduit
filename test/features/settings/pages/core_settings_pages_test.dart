@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
@@ -30,7 +31,7 @@ import 'package:conduit_core/services/settings_service.dart'
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show Locale;
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -83,6 +84,7 @@ User _user(String id) =>
   CoreSettingsPages pages,
   _Api api,
   List<PlatformNativeSheetApplyDetailPatchRequest> patches,
+  List<String> said,
 })
 _rig({
   Completer<void>? hold,
@@ -90,6 +92,7 @@ _rig({
   SettingsController? controller,
 }) {
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+  final said = <String>[];
   NativeSheetBridge.instance.debugIsIOSOverride = true;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
@@ -120,6 +123,9 @@ _rig({
       appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
       tailscaleRuntimePortProvider.overrideWithValue(_runtime),
       secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+      flutter.settingsSurfaceProvider.overrideWith(
+        (ref) => _Surface(ref, said),
+      ),
       if (controller != null)
         settingsControllerProvider.overrideWithValue(controller),
     ],
@@ -129,7 +135,50 @@ _rig({
       .read(settingsPageModulesProvider)
       .whereType<CoreSettingsPages>()
       .single;
-  return (container: container, pages: pages, api: api, patches: patches);
+  return (
+    container: container,
+    pages: pages,
+    api: api,
+    patches: patches,
+    said: said,
+  );
+}
+
+/// Notes what is said.
+final class _Surface extends flutter.SettingsSurface {
+  _Surface(super.ref, this.said);
+
+  final List<String> said;
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async => said.add(message);
+}
+
+/// Attaches the Settings controller, as the app does.
+final class _Attached extends ConsumerStatefulWidget {
+  const _Attached(this.controller);
+
+  final SettingsController controller;
+
+  @override
+  ConsumerState<_Attached> createState() => _AttachedState();
+}
+
+final class _AttachedState extends ConsumerState<_Attached> {
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.attach(ref);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 /// The Settings controller's queue as a test sets it: how many changes have
@@ -618,6 +667,214 @@ void main() {
     check(reads).equals(3);
     check(shown()).equals('Answer in rhyme 3');
   });
+
+  test("a model's prompt refused once its page is left is told once, and is "
+      'there again on the next visit', () async {
+    final rig = _rig();
+    when(() => rig.api.getModelRecord('m1')).thenAnswer(
+      (_) async => {
+        'write_access': true,
+        'params': {'system': 'Be brief.'},
+      },
+    );
+    final answer = Completer<Map<String, dynamic>?>();
+    when(() => rig.api.updateModelSystemPrompt('m1', any()))
+        .thenAnswer((_) => answer.future);
+    final page = settingsModelPromptPageId('m1');
+    List<Object?> shown() => [
+      for (final row in _rows(
+        rig.patches.lastWhere((patch) => patch.detailId == page),
+      ))
+        row.value,
+    ];
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    final saving = rig.pages.handleChange(
+      'model-system-prompt:m1',
+      'Be curt.',
+      _l10n,
+    );
+    await pumpEventQueue();
+    rig.pages.pageLeft(page);
+    check(rig.said).isEmpty();
+    answer.completeError(StateError('refused'));
+    await saving;
+    check(rig.said).deepEquals([
+      _l10n.wordsNotSaved(_l10n.modelSystemPromptTitle('Model One')),
+    ]);
+
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(shown()).deepEquals([null, null, 'Be curt.']);
+    // Left again, which asks first: the words are let go of.
+    rig.pages.pageLeft(page);
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(shown()).deepEquals(['Be brief.']);
+    check(rig.said).length.equals(1);
+  });
+
+  for (final closes in [false, true]) {
+    test(
+      "a model's prompt refused as its page goes is told, and is there on the "
+      'next visit${closes ? ', Settings closed' : ''}',
+      () async {
+        var now = DateTime(2030);
+        await withClock(Clock(() => now), () async {
+          final rig = _rig();
+          when(() => rig.api.getModelRecord('m1')).thenAnswer(
+            (_) async => {
+              'write_access': true,
+              'params': {'system': 'Be brief.'},
+            },
+          );
+          when(() => rig.api.updateModelSystemPrompt('m1', any()))
+              .thenAnswer((_) async => throw StateError('refused'));
+          final page = settingsModelPromptPageId('m1');
+          List<Object?> shown() => [
+            for (final row in _rows(
+              rig.patches.lastWhere((patch) => patch.detailId == page),
+            ))
+              row.value,
+          ];
+          Future<void> visit() async {
+            await rig.pages.hydrate(page, _l10n);
+            await pumpEventQueue();
+          }
+
+          Future<void> save() async {
+            await rig.pages.handleChange(
+              'model-system-prompt:m1',
+              'Be curt.',
+              _l10n,
+            );
+            await pumpEventQueue();
+          }
+
+          void leave() =>
+              closes ? rig.pages.settingsClosed() : rig.pages.pageLeft(page);
+          await visit();
+          await save();
+          check(rig.said).isEmpty();
+          now = now.add(const Duration(milliseconds: 300));
+          leave();
+          await pumpEventQueue();
+          check(rig.said).deepEquals([
+            _l10n.wordsNotSaved(_l10n.modelSystemPromptTitle('Model One')),
+          ]);
+          await visit();
+          check(shown()).deepEquals([null, null, 'Be curt.']);
+
+          // There long enough to be seen, it goes with the page.
+          await save();
+          now = now.add(const Duration(seconds: 5));
+          leave();
+          await visit();
+          check(shown()).deepEquals(['Be brief.']);
+          check(rig.said).length.equals(1);
+        });
+      },
+    );
+  }
+
+  for (final kept in [true, false]) {
+    testWidgets("a model's prompt sent while one before it waits is the last word from the "
+        'press on${kept ? '' : ', refused too'}', (tester) async {
+      final rig = _rig();
+      when(() => rig.api.getModelRecord('m1')).thenAnswer(
+        (_) async => {
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      );
+      final answers = <String, Completer<Map<String, dynamic>?>>{};
+      when(() => rig.api.updateModelSystemPrompt('m1', any())).thenAnswer(
+        (call) => (answers[call.positionalArguments[1] as String] = Completer())
+            .future,
+      );
+      final controller = rig.container.read(settingsControllerProvider);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: rig.container,
+          child: _Attached(controller),
+        ),
+      );
+      final page = settingsModelPromptPageId('m1');
+      Object? shown() =>
+          _rows(rig.patches.lastWhere((patch) => patch.detailId == page))
+              .last
+              .value;
+      void send(String text) => controller.handle(
+        NativeSheetControlChanged(id: 'model-system-prompt:m1', value: text),
+      );
+      unawaited(rig.pages.hydrate(page, _l10n));
+      await tester.pumpAndSettle();
+      send('First.');
+      await tester.pumpAndSettle();
+      send('Second.');
+      await tester.pumpAndSettle();
+      check(shown()).equals('Second.');
+      rig.pages.pageLeft(page);
+      answers['First.']!.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+      check(rig.said).isEmpty();
+      kept
+          ? answers['Second.']!.complete({'id': 'm1'})
+          : answers['Second.']!.completeError(StateError('refused'));
+      await tester.pumpAndSettle();
+      check(rig.said).length.equals(kept ? 0 : 1);
+      if (kept) return;
+      unawaited(rig.pages.hydrate(page, _l10n));
+      await tester.pumpAndSettle();
+      check(shown()).equals('Second.');
+    });
+  }
+
+  test(
+    "a model's prompt refused on a page that has no field for it is told, and "
+    'kept',
+    () async {
+      final rig = _rig();
+      var writable = true;
+      when(() => rig.api.getModelRecord('m1')).thenAnswer(
+        (_) async => {
+          'write_access': writable,
+          'params': {'system': 'Be brief.'},
+        },
+      );
+      final answer = Completer<Map<String, dynamic>?>();
+      when(() => rig.api.updateModelSystemPrompt('m1', any()))
+          .thenAnswer((_) => answer.future);
+      final page = settingsModelPromptPageId('m1');
+      Future<void> visit() async {
+        await rig.pages.hydrate(page, _l10n);
+        await pumpEventQueue();
+      }
+
+      await visit();
+      final saving = rig.pages.handleChange(
+        'model-system-prompt:m1',
+        'Be curt.',
+        _l10n,
+      );
+      await pumpEventQueue();
+      rig.pages.pageLeft(page);
+      writable = false;
+      await visit();
+      answer.completeError(StateError('refused'));
+      await saving;
+      await pumpEventQueue();
+      check(rig.said).length.equals(1);
+      rig.pages.pageLeft(page);
+      writable = true;
+      await visit();
+      final rows = _rows(
+        rig.patches.lastWhere((patch) => patch.detailId == page),
+      );
+      check(rows.last.value).equals('Be curt.');
+      check(rig.said).length.equals(1);
+    },
+  );
 
   test(
     "a page holding a text field is taken off the sheet when another "

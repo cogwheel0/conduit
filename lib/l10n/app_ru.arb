@@ -1594,6 +1594,7 @@
   "globalSystemPromptEditorDescription": "Сохраняется в настройках пользователя Open WebUI и используется как системный промпт чата по умолчанию.",
   "modelNoEditableServerRecord": "У этой модели нет редактируемой записи на сервере.",
   "modelSystemPromptTitle": "Системный промпт {modelName}",
+  "wordsNotSaved": "«{title}»: изменение не сохранено. Ваш текст остался на месте.",
   "modelSystemPromptEditorDescription": "Сохраняется в Open WebUI в params.system модели.",
   "modelNoWriteAccessDescription": "У вас нет доступа на запись к этой модели.",
   "unableToLoadFolder": "Не удалось загрузить эту папку.",

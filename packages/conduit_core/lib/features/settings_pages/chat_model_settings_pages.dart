@@ -29,6 +29,7 @@ const _serverChoiceId = 'server-choice';
 const _modelOptionPrefix = 'model:';
 const _modelPromptPagePrefix = 'model-prompt:';
 const _modelPromptRowPrefix = 'model-system-prompt:';
+const _modelPromptRetryPrefix = 'model-prompt-retry:';
 
 /// The page of [modelId]'s own prompt, which Prompt Overrides leads to.
 String settingsModelPromptPageId(String modelId) =>
@@ -346,16 +347,131 @@ final class ModelOwnPromptNotifier extends AsyncNotifier<ModelOwnPrompt?> {
   }
 }
 
+/// Whose prompt: the user, the server and the model.
+typedef ModelPromptOf = (String?, String?, String);
+
+/// The prompt asked for a model last, until the server has it: on its way, or
+/// [refused].
+typedef UnsavedModelPrompt = ({int number, String text, bool refused});
+
+/// A prompt as it was asked for ([UnsavedModelPrompts.ask]).
+typedef AskedModelPrompt = ({ModelPromptOf of, int number, String text});
+
+/// What was typed for each model and is not saved. It outlives the page: a refusal
+/// can come once that was left.
+final unsavedModelPromptsProvider =
+    NotifierProvider<
+      UnsavedModelPrompts,
+      Map<ModelPromptOf, UnsavedModelPrompt>
+    >(UnsavedModelPrompts.new);
+
+final class UnsavedModelPrompts
+    extends Notifier<Map<ModelPromptOf, UnsavedModelPrompt>> {
+  int _asked = 0;
+
+  @override
+  Map<ModelPromptOf, UnsavedModelPrompt> build() => const {};
+
+  AskedModelPrompt ask(ModelPromptOf of, String text) {
+    final number = ++_asked;
+    state = {...state, of: (number: number, text: text, refused: false)};
+    return (of: of, number: number, text: text);
+  }
+
+  /// [asked] was answered. Where something newer was asked since, that one says how
+  /// it ended.
+  void answered(AskedModelPrompt asked, {required bool kept}) {
+    final unsaved = state[asked.of];
+    if (unsaved == null || unsaved.number != asked.number) return;
+    state = {
+      for (final MapEntry(:key, :value) in state.entries)
+        if (key != asked.of) key: value,
+      if (!kept)
+        asked.of: (number: asked.number, text: asked.text, refused: true),
+    };
+  }
+
+  void _drop(ModelPromptOf of) => state = {
+    for (final MapEntry(:key, :value) in state.entries)
+      if (key != of) key: value,
+  };
+}
+
+ModelPromptOf _promptOf(Ref ref, String modelId) => (
+  ref.read(currentUserProvider2)?.id,
+  ref.read(apiServiceProvider)?.serverConfig.id,
+  modelId,
+);
+
+/// What the row [rowId] of the page [pageId] asks to be saved as a model's prompt:
+/// the text committed, or again the one that was refused. Shown from now on, before
+/// its turn comes. Null for any other row.
+AskedModelPrompt? askedModelPrompt(
+  Ref ref,
+  String pageId,
+  String rowId,
+  SettingsValue? value,
+) {
+  final modelId = _modelOfPromptPage(pageId);
+  if (modelId == null) return null;
+  final of = _promptOf(ref, modelId);
+  final encoded = Uri.encodeComponent(modelId);
+  final text = switch (value) {
+    SettingsText(:final text) when rowId == '$_modelPromptRowPrefix$encoded' =>
+      text,
+    _ when rowId == '$_modelPromptRetryPrefix$encoded' =>
+      ref.read(unsavedModelPromptsProvider)[of]?.text,
+    _ => null,
+  };
+  return text == null || of.$2 == null
+      ? null
+      : ref.read(unsavedModelPromptsProvider.notifier).ask(of, text);
+}
+
+/// The name [models] give the model [modelId], while they are the account's and have
+/// it.
+String? _nameOf(AsyncValue<List<Model>> models, String modelId) =>
+    settingsLoadOf(models) == SettingsLoad.ready
+    ? models.value?.where((model) => model.id == modelId).firstOrNull?.name
+    : null;
+
+/// The model whose page [pageId] is, by its name, where the account in use has words
+/// for it that its server refused.
+String? refusedModelPrompt(Ref ref, String pageId) {
+  final modelId = _modelOfPromptPage(pageId);
+  if (modelId == null || !_modelPromptRefused(ref, pageId)) return null;
+  return _nameOf(ref.read(modelsProvider), modelId) ?? modelId;
+}
+
+bool _modelPromptRefused(Ref ref, String pageId) => switch (_modelOfPromptPage(
+  pageId,
+)) {
+  final modelId? =>
+    ref.read(unsavedModelPromptsProvider)[_promptOf(ref, modelId)]?.refused ??
+        false,
+  null => false,
+};
+
+/// The model page [pageId] is left. It asked before it let go of words it said were
+/// refused; a refusal still to come keeps them for its next visit.
+void leftModelPromptPage(Ref ref, String pageId) {
+  final modelId = _modelOfPromptPage(pageId);
+  if (modelId == null || !_modelPromptRefused(ref, pageId)) return;
+  ref.read(unsavedModelPromptsProvider.notifier)._drop(_promptOf(ref, modelId));
+}
+
 /// The page of one model's own prompt: a field when the account may change
 /// it, the prompt to read when it may not, and a line when there is nothing
 /// to edit. [load] is where the model's record stands, and [prompt] what it
-/// holds; null is no server to ask.
+/// holds; null is no server to ask. The field has what is [unsaved] instead, and
+/// says where that was refused.
 SettingsPage buildModelPromptPage(
   CoreStrings strings, {
   required String modelId,
   required String modelName,
   required SettingsLoad load,
   ModelOwnPrompt? prompt,
+  UnsavedModelPrompt? unsaved,
 }) {
   final encoded = Uri.encodeComponent(modelId);
   SettingsPage page(SettingsRow row, {String? footer}) => settingsListPage(
@@ -388,24 +504,52 @@ SettingsPage buildModelPromptPage(
   if (!prompt.editable) {
     return page(problem(strings.modelNoEditableServerRecord));
   }
+  if (prompt.writable) {
+    final field = page(
+      footer: strings.modelSystemPromptEditorDescription,
+      SettingsRow(
+        id: '$_modelPromptRowPrefix$encoded',
+        title: strings.enterSystemPrompt,
+        symbol: SettingsSymbol.textBubble,
+        kind: SettingsRowKind.multilineTextField,
+        value: SettingsValue.text(unsaved?.text.trim() ?? prompt.prompt),
+        placeholder: strings.enterSystemPrompt,
+      ),
+    );
+    if (unsaved == null || !unsaved.refused) return field;
+    final section = field.sections.single;
+    return field.copyWith(
+      edited: true,
+      sections: [
+        section.copyWith(
+          rows: [
+            SettingsRow(
+              id: 'model-prompt-notice:$encoded',
+              title: strings.errorMessage,
+              symbol: SettingsSymbol.exclamationmarkTriangle,
+              kind: SettingsRowKind.info,
+            ),
+            SettingsRow(
+              id: '$_modelPromptRetryPrefix$encoded',
+              title: strings.retry,
+              symbol: SettingsSymbol.arrowClockwise,
+              accent: true,
+            ),
+            ...section.rows,
+          ],
+        ),
+      ],
+    );
+  }
   return page(
     footer: strings.modelSystemPromptEditorDescription,
-    prompt.writable
-        ? SettingsRow(
-            id: '$_modelPromptRowPrefix$encoded',
-            title: strings.enterSystemPrompt,
-            symbol: SettingsSymbol.textBubble,
-            kind: SettingsRowKind.multilineTextField,
-            value: SettingsValue.text(prompt.prompt),
-            placeholder: strings.enterSystemPrompt,
-          )
-        : SettingsRow(
-            id: 'model-prompt-readonly:$encoded',
-            title: strings.modelNoWriteAccessDescription,
-            subtitle: prompt.prompt.isEmpty ? '—' : prompt.prompt,
-            symbol: SettingsSymbol.lock,
-            kind: SettingsRowKind.info,
-          ),
+    SettingsRow(
+      id: 'model-prompt-readonly:$encoded',
+      title: strings.modelNoWriteAccessDescription,
+      subtitle: prompt.prompt.isEmpty ? '—' : prompt.prompt,
+      symbol: SettingsSymbol.lock,
+      kind: SettingsRowKind.info,
+    ),
   );
 }
 
@@ -446,17 +590,15 @@ SettingsPage? chatModelSettingsPage(
   final modelId = _modelOfPromptPage(pageId);
   if (modelId == null) return null;
   final prompt = ref.watch(modelOwnPromptProvider(modelId));
+  final of = (
+    ref.watch(currentUserProvider2.select((user) => user?.id)),
+    ref.watch(apiServiceProvider.select((api) => api?.serverConfig.id)),
+    modelId,
+  );
   // The name the list gives it, while the list is this account's and has
   // one; its id otherwise, as for a model no longer listed.
   final name = ref.watch(
-    modelsProvider.select(
-      (models) => settingsLoadOf(models) == SettingsLoad.ready
-          ? models.value
-                ?.where((model) => model.id == modelId)
-                .firstOrNull
-                ?.name
-          : null,
-    ),
+    modelsProvider.select((models) => _nameOf(models, modelId)),
   );
   return buildModelPromptPage(
     strings,
@@ -464,6 +606,9 @@ SettingsPage? chatModelSettingsPage(
     modelName: name ?? modelId,
     load: settingsLoadOf(prompt),
     prompt: prompt.value,
+    unsaved: ref.watch(
+      unsavedModelPromptsProvider.select((unsaved) => unsaved[of]),
+    ),
   );
 }
 
@@ -474,8 +619,9 @@ Future<bool> actOnChatModelSettingsPage(
   Ref ref,
   String pageId,
   String rowId,
-  SettingsValue? value,
-) async {
+  SettingsValue? value, [
+  AskedModelPrompt? asked,
+]) async {
   final text = value is SettingsText ? value.text : null;
   switch (pageId) {
     case settingsDefaultModelPageId:
@@ -507,17 +653,19 @@ Future<bool> actOnChatModelSettingsPage(
   }
   final modelId = _modelOfPromptPage(pageId);
   if (modelId == null) return false;
-  if (text != null &&
-      rowId == '$_modelPromptRowPrefix${Uri.encodeComponent(modelId)}') {
-    await _saveModelPrompt(ref, modelId, text);
-  }
+  if (asked != null) await _saveModelPrompt(ref, modelId, asked);
   return true;
 }
 
-/// Saves [prompt] as [modelId]'s own, for the account that asked: another
-/// one taking over while the record is read, or as it is written, gets
+/// Saves what was [asked] as [modelId]'s own prompt, for the account that asked:
+/// another one taking over while the record is read, or as it is written, gets
 /// nothing of it.
-Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
+Future<void> _saveModelPrompt(
+  Ref ref,
+  String modelId,
+  AskedModelPrompt asked,
+) async {
+  final prompt = asked.text;
   final owner = (
     ref.read(currentUserProvider2)?.id,
     ref.read(apiServiceProvider)?.serverConfig.id,
@@ -552,6 +700,9 @@ Future<void> _saveModelPrompt(Ref ref, String modelId, String prompt) async {
       }
       rethrow;
     }
+    // Written: whoever has the account now, these words are not refused.
+    if (!ref.mounted) return;
+    ref.read(unsavedModelPromptsProvider.notifier).answered(asked, kept: true);
     if (!sameAccount()) return;
     // The page holds what the server answered, not a read after it, which
     // could fail. The answer does not say what the account may do, which

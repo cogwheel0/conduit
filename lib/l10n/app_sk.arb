@@ -3470,6 +3470,7 @@
       }
     }
   },
+  "wordsNotSaved": "„{title}“: zmena sa neuložila. Váš text tam stále je.",
   "modelSystemPromptEditorDescription": "Uložené do Open WebUI model params.system.",
   "@modelSystemPromptEditorDescription": {
     "description": "Description for editable model system prompts."

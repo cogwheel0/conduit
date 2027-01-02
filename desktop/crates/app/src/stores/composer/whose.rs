@@ -71,6 +71,13 @@ impl DraftsRead {
         now.unsure
     }
 
+    /// The stored drafts that whoever signed in to `account` last has, as they were read
+    /// in that sign-in, `word`.
+    pub fn read_in(account: &str, word: &str, cx: &App) -> Option<String> {
+        let known = (cx.try_global::<Self>()).and_then(|read| read.of.get(account));
+        (known.filter(|a| a.signed_in == word && !a.unsure)).and_then(|a| a.kept_in.clone())
+    }
+
     /// Another person has `account`.
     pub fn another_person(account: &str, cx: &mut App) {
         let of = &mut cx.default_global::<Self>().of;
@@ -81,7 +88,7 @@ impl DraftsRead {
     /// one of those `now`. It counts once a list asked for after that says so too: the
     /// daemon can have been on the next account, or sign-in, before the app heard. Whether
     /// it counts; None where no list came.
-    async fn say(
+    pub(in crate::stores) async fn say(
         account: &str,
         word: &str,
         now: &str,

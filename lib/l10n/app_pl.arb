@@ -3971,6 +3971,13 @@
       }
     }
   },
+  "wordsNotSaved": "„{title}”: zmiana nie została zapisana. Twój tekst nadal tam jest.",
+  "@wordsNotSaved": {
+    "description": "The server refused what was typed on a page of Settings. Said there, or as a notice where that was left: the words are in their field again. {title} is the page's title, such as “GPT-4 System Prompt”, “System Prompt” for one's own, or “Profile”.",
+    "placeholders": {
+      "title": {"type": "String"}
+    }
+  },
   "modelSystemPromptEditorDescription": "Zapisywane w parametrze params.system modelu Open WebUI.",
   "@modelSystemPromptEditorDescription": {
     "description": "Description for editable model system prompts."
