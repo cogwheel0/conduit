@@ -62,9 +62,11 @@ final class OidcAuthorizationRequest {
   /// Starts a sign-in with the provider [metadata] describes, for the public
   /// client [clientId].
   ///
-  /// Asks for `openid email profile`, and `offline_access` when the provider
-  /// lists it, so the sign-in comes with a refresh token; Google is asked
-  /// with `access_type=offline` instead. [audience] is passed on as Open
+  /// Asks for `openid email profile`, plus `groups` when the provider lists
+  /// it, so Open WebUI's role and group management can read the user's
+  /// groups, and `offline_access` when the provider lists it, so the sign-in
+  /// comes with a refresh token; Google is asked with `access_type=offline`
+  /// instead. [audience] is passed on as Open
   /// WebUI's own sign-in passes it. [prompt] (`login`, `select_account`) and
   /// [loginHint] are sent only when given.
   factory OidcAuthorizationRequest.create({
@@ -82,6 +84,7 @@ final class OidcAuthorizationRequest {
       'openid',
       'email',
       'profile',
+      if (metadata.supportsGroups) 'groups',
       if (!isGoogle && metadata.supportsOfflineAccess) 'offline_access',
     ].join(' ');
     final state = oidcRandomToken(random: random);
