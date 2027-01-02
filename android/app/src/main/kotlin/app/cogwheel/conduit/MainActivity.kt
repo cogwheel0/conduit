@@ -246,6 +246,7 @@ internal fun cleanupInterruptedShareImportFiles(
 class MainActivity : FlutterFragmentActivity() {
     private lateinit var backgroundStreamingHandler: BackgroundStreamingHandler
     private lateinit var nativeSttBridge: NativeSttBridge
+    private lateinit var voiceRouteBridge: VoiceRouteBridge
     private lateinit var nativeTtsBridge: NativeTtsBridge
     private lateinit var realtimeAudioBridge: RealtimeAudioBridge
     private lateinit var imageGalleryBridge: ImageGalleryBridge
@@ -377,6 +378,8 @@ class MainActivity : FlutterFragmentActivity() {
         backgroundStreamingHandler.setup(flutterEngine.dartExecutor.binaryMessenger)
         nativeSttBridge = NativeSttBridge(this)
         nativeSttBridge.setup(flutterEngine)
+        voiceRouteBridge = VoiceRouteBridge(this)
+        voiceRouteBridge.setup(flutterEngine.dartExecutor.binaryMessenger)
         nativeTtsBridge = NativeTtsBridge(this)
         nativeTtsBridge.setup(flutterEngine)
         realtimeAudioBridge = RealtimeAudioBridge()
@@ -1579,6 +1582,9 @@ class MainActivity : FlutterFragmentActivity() {
             .removeTouchExplorationStateChangeListener(touchExplorationListener)
         if (::nativeSttBridge.isInitialized) {
             nativeSttBridge.dispose()
+        }
+        if (::voiceRouteBridge.isInitialized) {
+            voiceRouteBridge.dispose()
         }
         if (::nativeTtsBridge.isInitialized) {
             nativeTtsBridge.dispose()

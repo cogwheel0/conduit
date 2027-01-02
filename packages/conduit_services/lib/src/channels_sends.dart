@@ -20,16 +20,24 @@ extension _Sending on ChannelsService {
       replyToId: replyToId,
       files: files,
     );
+    // One the windows don't hold can be gone: words that were kept answer it.
+    final held = replyToId == null ? null : _held(channelId, replyToId);
+    final replyTo = replyToId == null
+        ? null
+        : held ?? ChannelMessage(id: replyToId, channelId: channelId);
     final sending = unsent != null
         ? (id: unsent, sent: _sends.again(unsent))
         : _sends.send(
             channelId,
             content: content,
             parentId: parentId,
-            replyTo: replyToId == null
+            replyTo: replyTo,
+            replyToIsThere: replyTo == null || held != null
                 ? null
-                : _held(channelId, replyToId) ??
-                      ChannelMessage(id: replyToId, channelId: channelId),
+                : _container
+                      .read(channelDraftsProvider)
+                      .stillThere(channelId, replyTo)
+                      .then((message) => message != null),
             files: files,
           );
     _answering[sending.id] = null;

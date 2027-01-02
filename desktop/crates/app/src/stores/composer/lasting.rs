@@ -537,6 +537,7 @@ impl ComposerStore {
             model,
             account: self.accounts.in_charge.clone(),
             returned: returned.clone(),
+            ..Default::default()
         });
         let (scope, hermes) = (self.scope, self.hermes_of(&key));
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -660,6 +661,7 @@ impl ComposerStore {
                 model: None,
                 account: account.clone(),
                 returned: returned.clone(),
+                ..Default::default()
             });
             async move {
                 match saved.await?.stored {

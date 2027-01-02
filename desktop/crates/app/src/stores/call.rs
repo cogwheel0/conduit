@@ -53,6 +53,7 @@ use crate::voice::peer::{self, PeerHost, PeerStats, Said};
 use crate::voice::realtime::{self, AudioCommand, AudioOut};
 
 mod start;
+mod talk;
 
 /// The events this store follows.
 pub const EVENTS: &[&str] = &[events::CALLS_CHANGED, events::CALLS_COMMAND];
@@ -602,6 +603,8 @@ impl CallStore {
                     account: (self.accounts.as_ref()).and_then(|a| a.read(cx).in_charge_id()),
                 });
                 self.failure = None;
+                let held = command.through_pauses;
+                self.ears.update(cx, |e, _| e.set_through_pauses(held));
                 self.hear_on_call_engine();
                 self.listen_again(cx);
             }
@@ -637,9 +640,14 @@ impl CallStore {
                 // is not kept when it lands.
                 self.end_peer(path.map_or(PeerOwner::Any, PeerOwner::Path));
             }
-            // This window has no Hold to Talk yet, or a newer daemon's: nothing it
-            // can do.
-            CallCommandKind::ListenThrough | CallCommandKind::Unknown => {}
+            CallCommandKind::ListenThrough => {
+                if (self.listen.as_ref()).is_some_and(|l| l.listen == command.listen) {
+                    let held = command.through_pauses;
+                    self.ears.update(cx, |e, _| e.set_through_pauses(held));
+                }
+            }
+            // A newer daemon's: nothing this window can do.
+            CallCommandKind::Unknown => {}
         }
     }
 

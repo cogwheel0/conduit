@@ -632,6 +632,7 @@ fn a_reply_that_comes_back_leaves_new_chats_model(cx: &mut TestAppContext) {
         model: None,
         mentions: None,
         kept_in: None,
+        ..Default::default()
     }));
     for _ in 0..2 {
         store.update(cx, |s, cx| {

@@ -67,7 +67,7 @@ impl DraftWords {
     }
 
     /// `below` under these, a blank line between them.
-    pub(super) fn above(self, below: Self) -> Self {
+    pub fn above(self, below: Self) -> Self {
         match (self.trim().is_empty(), below.trim().is_empty()) {
             (true, _) => below,
             (_, true) => self,

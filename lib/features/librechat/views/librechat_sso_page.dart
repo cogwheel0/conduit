@@ -1,4 +1,5 @@
 import 'dart:collection';
+
 export 'package:conduit_core/features/librechat/services/librechat_sso.dart';
 
 import 'dart:async';
@@ -295,32 +296,34 @@ class _LibreChatSsoWindowState extends State<_LibreChatSsoWindow>
       child: Padding(
         padding: const EdgeInsets.all(Spacing.pagePadding),
         child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                why,
-                textAlign: TextAlign.center,
-                style: AppTypography.bodyMediumStyle.copyWith(
-                  color: theme.textPrimary,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  why,
+                  textAlign: TextAlign.center,
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: theme.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: Spacing.lg),
-              ConduitButton(
-                key: const Key('librechat-sso-retry'),
-                text: l10n.retry,
-                isFullWidth: true,
-                onPressed: window.startOver,
-              ),
-              const SizedBox(height: Spacing.sm),
-              ConduitButton(
-                text: l10n.cancel,
-                isSecondary: true,
-                isFullWidth: true,
-                onPressed: () => _close(null),
-              ),
-            ],
+                const SizedBox(height: Spacing.lg),
+                ConduitButton(
+                  key: const Key('librechat-sso-retry'),
+                  text: l10n.retry,
+                  isFullWidth: true,
+                  onPressed: window.startOver,
+                ),
+                const SizedBox(height: Spacing.sm),
+                ConduitButton(
+                  text: l10n.cancel,
+                  isSecondary: true,
+                  isFullWidth: true,
+                  onPressed: () => _close(null),
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -153,6 +153,20 @@ impl NotePane {
                         ai_menu,
                     ))
                 })
+                // In the place of the button that started it.
+                .when(self.ai == Some(AiAction::Enhance), |d| {
+                    d.child(
+                        IconButton::new(
+                            "note-ai",
+                            IconName::CircleStop,
+                            l.desktop_stop_generating(),
+                        )
+                        .size(28., 16.)
+                        .active(true)
+                        .shortcut(conduit_components::views::focus::hints(cx).stop.clone())
+                        .on_click(act(Command::StopEnhancing)),
+                    )
+                })
                 .when(can_share, |d| {
                     d.child(
                         IconButton::new(
@@ -191,7 +205,8 @@ impl NotePane {
         }
         let editable = self.editable();
         let can_share = self.detail.as_ref().is_some_and(|d| d.summary.can_share);
-        let buttons = 1 + if editable { 4 } else { 0 } + usize::from(can_share);
+        let stops = self.ai == Some(AiAction::Enhance);
+        let buttons = 1 + if editable { 4 } else { usize::from(stops) } + usize::from(can_share);
         let pages = (!self.pages().is_empty()).then(|| {
             let l = self.l(cx);
             let label = self
@@ -264,6 +279,9 @@ impl NotePane {
                         .menu(l.generate_title(), command(Command::GenerateTitle))
                         .menu(l.enhance_note(), command(Command::Enhance)),
                 );
+        }
+        if self.ai == Some(AiAction::Enhance) {
+            menu = menu.menu(l.desktop_stop_generating(), command(Command::StopEnhancing));
         }
         if let Some(d) = self.detail.as_ref() {
             if d.summary.can_share {

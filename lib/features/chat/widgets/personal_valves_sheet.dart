@@ -192,11 +192,9 @@ class _PersonalValvesSheetState extends ConsumerState<PersonalValvesSheet> {
                             : Icons.arrow_back,
                       ),
                     Expanded(
-                      child: Text(
+                      child: SheetTitle(
                         _target?.label ?? l10n.personalToolSettings,
                         style: theme.headingSmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     SheetCloseButton(

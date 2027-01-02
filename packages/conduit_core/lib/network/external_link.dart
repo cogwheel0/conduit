@@ -20,7 +20,13 @@ const Set<String> kAllowedExternalLinkSchemes = {'http', 'https', 'mailto'};
 Uri? parseAllowedExternalLink(String url) {
   final trimmed = url.trim();
   if (trimmed.isEmpty) return null;
-  final uri = Uri.tryParse(trimmed);
+  final Uri? uri;
+  try {
+    uri = Uri.tryParse(trimmed);
+  } on RangeError {
+    // Dart's, for a host such as `[v1.。]`.
+    return null;
+  }
   if (uri == null) return null;
   if (!kAllowedExternalLinkSchemes.contains(uri.scheme.toLowerCase())) {
     return null;

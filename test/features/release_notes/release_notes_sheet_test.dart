@@ -283,22 +283,41 @@ void main() {
     );
   });
 
-  testWidgets('supports large accessibility text without overflow', (
-    tester,
-  ) async {
-    await _pumpReleaseNotesSheet(
+  for (final textScale in [2.0, 3.1]) {
+    testWidgets('leaves the notes most of the sheet with text at $textScale', (
       tester,
-      textScaler: const TextScaler.linear(2),
-      disableAnimations: true,
-    );
-    await tester.pump();
+    ) async {
+      await _pumpReleaseNotesSheet(
+        tester,
+        size: const Size(402, 874),
+        textScaler: TextScaler.linear(textScale),
+        disableAnimations: true,
+      );
+      await tester.pump();
 
-    expect(tester.takeException(), isNull);
-    expect(find.text('Done'), findsOneWidget);
-    expect(find.text('Enjoying Conduit?'), findsOneWidget);
-    expect(find.text('Review Conduit').hitTestable(), findsOneWidget);
-    expect(find.text('Buy Me a Coffee').hitTestable(), findsOneWidget);
-  });
+      expect(tester.takeException(), isNull);
+      expect(find.text('Done').hitTestable(), findsOneWidget);
+      final scroll = find.byKey(const ValueKey('release-notes-summary-scroll'));
+      expect(
+        tester.getSize(scroll).height,
+        greaterThan(tester.getSize(find.byType(ReleaseNotesSheet)).height / 2),
+      );
+
+      final review = find.text('Review Conduit');
+      final support = find.text('Buy Me a Coffee');
+      await tester.ensureVisible(support);
+      await tester.pump();
+      expect(support.hitTestable(), findsOneWidget);
+      expect(
+        tester.getTopLeft(support).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(review).dy),
+      );
+      await tester.ensureVisible(review);
+      await tester.pump();
+      expect(review.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('keeps the release hierarchy intact in RTL', (tester) async {
     await _pumpReleaseNotesSheet(

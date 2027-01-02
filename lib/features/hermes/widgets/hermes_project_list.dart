@@ -86,7 +86,9 @@ class _ProjectHeader extends ConsumerWidget {
     final project = group.project;
     final name = project?.name ?? l10n.hermesNoProject;
     final color = _color(project);
-    final unread = !open && group.sessions.any((s) => s.unread ?? false);
+    final unread =
+        !open &&
+        group.sessions.any((s) => s.unread == true && watchHermesSessionUnread(ref, s));
     void toggle() {
       ConduitHaptics.selectionClick();
       ref.read(hermesClosedProjectsProvider.notifier).toggle(project);

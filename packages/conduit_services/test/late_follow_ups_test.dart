@@ -10,6 +10,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/providers/app_providers.dart'
     show activeChatIdsProvider, apiServiceProvider;
 import 'package:conduit_core/sync/chat_locks.dart' show chatLocksProvider;
+import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
 import 'package:test/test.dart';
@@ -195,6 +196,11 @@ void main() {
       if (linger > Duration.zero) {
         await shown.future;
         shown = Completer<void>();
+        // They stay as the chat is read again before the server has saved them.
+        await container
+            .read(syncEngineProvider.notifier)
+            .pullChatNow(open.chatId);
+        check(await open.suggested()).deepEquals(_asked);
       }
       // Then it saves them, with no new date for the chat.
       final history =

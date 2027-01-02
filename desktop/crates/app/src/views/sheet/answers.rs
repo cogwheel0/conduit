@@ -99,7 +99,18 @@ pub(super) fn refresh_after_paint(window: &Window) {
 /// and moves nothing where it shows already. For each render of what scrolls the form.
 /// What the form opens with is no answer.
 pub(crate) fn show_answers(scroll: &ScrollHandle, window: &mut Window, cx: &mut App) {
-    let renders = window.use_keyed_state("answers-renders", cx, |_, _| 0u8);
+    show_answers_of("answers-renders", scroll, window, cx)
+}
+
+/// [`show_answers`] where one scroll holds several pages in turn: `page` is the one shown,
+/// and what it opens with is no answer either.
+pub(crate) fn show_answers_of(
+    page: impl Into<ElementId>,
+    scroll: &ScrollHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let renders = window.use_keyed_state(page, cx, |_, _| 0u8);
     let before = *renders.read(cx);
     if before < 2 {
         renders.update(cx, |renders, _| *renders += 1);

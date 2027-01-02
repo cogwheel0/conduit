@@ -44,6 +44,7 @@ use crate::actions::{
     ChooseModel, CopyLastCodeBlock, CopyLastResponse, FocusComposer, FocusModelPicker,
     StopGenerating, ToggleSidebar,
 };
+use crate::hold;
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::accounts::{AccountsEvent, UploadAccounts, greets::Greets};
@@ -781,6 +782,11 @@ impl ChatPane {
             |this: &mut Self, window, cx| {
                 if this.composer_drawn(cx) {
                     this.composer.update(cx, |c, cx| c.focus_input(window, cx));
+                } else if let Some(home) = &this.home
+                    && this.composer_place(cx) == ComposerPlace::CallStrip
+                {
+                    // Where Space talks.
+                    window.focus(home, cx);
                 }
             },
             window,
@@ -5089,8 +5095,15 @@ pub fn register_actions(cx: &mut App) {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
     });
     cx.on_action(|_: &crate::actions::Dictate, cx| {
-        with_pane(cx, |p, w, cx| {
-            p.composer.update(cx, |c, cx| c.toggle_dictation(w, cx))
+        let press = hold::press();
+        if let hold::Press::Down(by) = press {
+            hold::goes_down(by, cx);
+        }
+        with_pane(cx, move |p, w, cx| {
+            let call = p.stores.call.clone();
+            if !hold::press_shortcut(&call, press, w, cx) {
+                p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
+            }
         })
     });
     cx.on_action(|_: &crate::actions::ExpandEditor, cx| {

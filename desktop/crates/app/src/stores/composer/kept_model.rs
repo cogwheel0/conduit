@@ -549,6 +549,7 @@ impl ComposerStore {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: None,
             folder_id: key.folder_id.clone(),
+            ..Default::default()
         });
         let scope = self.scope;
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -741,6 +742,7 @@ impl ComposerStore {
             model: Some(id),
             account: self.accounts.in_charge.clone(),
             returned: None,
+            ..Default::default()
         })
     }
 }

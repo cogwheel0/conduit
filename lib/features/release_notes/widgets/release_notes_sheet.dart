@@ -64,8 +64,8 @@ class ReleaseNotesSheet extends StatelessWidget {
         : 0.0;
     final sheetHeight =
         (viewportHeight * 0.84).clamp(0.0, 720.0) + composerBottomInset;
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final useCompactSupport = viewportHeight < 600 || textScale > 1.3;
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final useCompactSupport = viewportHeight < 600 || large;
     final highlights = <_ReleaseHighlight>[
       for (final note in notes)
         for (var i = 0; i < note.bullets.length; i++)
@@ -77,6 +77,20 @@ class ReleaseNotesSheet extends StatelessWidget {
     ];
     final intro = notes.isEmpty ? null : notes.first.intro;
     var revealIndex = 0;
+    Widget support() => _StaggeredReveal(
+      index: revealIndex++,
+      child: _ReleaseSupportSection(
+        heading: l10n.releaseNotesSupportPromptHeading,
+        message: l10n.releaseNotesSupportPromptMessage,
+        reviewLabel: l10n.releaseNotesReviewButton,
+        supportLabel: supportLabel,
+        supportIcon: supportIcon,
+        onReview: onReview,
+        onSupport: onOpenSupport,
+        compact: useCompactSupport,
+        stacked: large,
+      ),
+    );
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -101,6 +115,8 @@ class ReleaseNotesSheet extends StatelessWidget {
             if (i != highlights.length - 1) const SizedBox(height: Spacing.md),
           ],
         ],
+        // Under large notes it would leave them only a few lines.
+        if (large) ...[const SizedBox(height: Spacing.lg), support()],
       ],
     );
 
@@ -130,20 +146,12 @@ class ReleaseNotesSheet extends StatelessWidget {
                       child: summary,
                     ),
                   ),
-                  SizedBox(height: useCompactSupport ? Spacing.sm : Spacing.md),
-                  _StaggeredReveal(
-                    index: revealIndex++,
-                    child: _ReleaseSupportSection(
-                      heading: l10n.releaseNotesSupportPromptHeading,
-                      message: l10n.releaseNotesSupportPromptMessage,
-                      reviewLabel: l10n.releaseNotesReviewButton,
-                      supportLabel: supportLabel,
-                      supportIcon: supportIcon,
-                      onReview: onReview,
-                      onSupport: onOpenSupport,
-                      compact: useCompactSupport,
+                  if (!large) ...[
+                    SizedBox(
+                      height: useCompactSupport ? Spacing.sm : Spacing.md,
                     ),
-                  ),
+                    support(),
+                  ],
                   _StaggeredReveal(
                     index: revealIndex,
                     child: _ReleaseFooter(
@@ -175,31 +183,35 @@ class _ReleaseHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    final heading = Semantics(
+      headingLevel: 1,
+      child: Text(
+        title,
+        style: AppTypography.headlineMediumStyle.copyWith(
+          color: theme.textPrimary,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.5,
+          height: 1.08,
+        ),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Expanded(
-              child: Semantics(
-                headingLevel: 1,
-                child: Text(
-                  title,
-                  style: AppTypography.headlineMediumStyle.copyWith(
-                    color: theme.textPrimary,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.5,
-                    height: 1.08,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: Spacing.md),
-            _VersionBadge(version: version),
-          ],
-        ),
+        if (MediaQuery.textScalerOf(context).scale(1) > 1.3) ...[
+          heading,
+          const SizedBox(height: Spacing.sm),
+          _VersionBadge(version: version),
+        ] else
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: heading),
+              const SizedBox(width: Spacing.md),
+              _VersionBadge(version: version),
+            ],
+          ),
         if (intro != null && intro!.isNotEmpty) ...[
           const SizedBox(height: Spacing.md),
           Text(
@@ -338,6 +350,7 @@ class _ReleaseSupportSection extends StatelessWidget {
     required this.onReview,
     required this.onSupport,
     required this.compact,
+    required this.stacked,
   });
 
   final String heading;
@@ -349,9 +362,24 @@ class _ReleaseSupportSection extends StatelessWidget {
   final VoidCallback onSupport;
   final bool compact;
 
+  /// The two links one under the other.
+  final bool stacked;
+
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    final review = _ReleaseActionRow(
+      label: reviewLabel,
+      icon: Icons.rate_review_rounded,
+      color: theme.accentText,
+      onPressed: onReview,
+    );
+    final support = _ReleaseActionRow(
+      label: supportLabel,
+      icon: supportIcon,
+      color: theme.warning,
+      onPressed: onSupport,
+    );
 
     return DecoratedBox(
       key: const ValueKey<String>('release-notes-support-card'),
@@ -390,27 +418,17 @@ class _ReleaseSupportSection extends StatelessWidget {
               ),
             ],
             const SizedBox(height: Spacing.sm),
-            Row(
-              children: [
-                Expanded(
-                  child: _ReleaseActionRow(
-                    label: reviewLabel,
-                    icon: Icons.rate_review_rounded,
-                    color: theme.accentText,
-                    onPressed: onReview,
-                  ),
-                ),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: _ReleaseActionRow(
-                    label: supportLabel,
-                    icon: supportIcon,
-                    color: theme.warning,
-                    onPressed: onSupport,
-                  ),
-                ),
-              ],
-            ),
+            if (stacked) ...[
+              review,
+              support,
+            ] else
+              Row(
+                children: [
+                  Expanded(child: review),
+                  const SizedBox(width: Spacing.sm),
+                  Expanded(child: support),
+                ],
+              ),
           ],
         ),
       ),
@@ -458,7 +476,9 @@ class _ReleaseActionRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     label,
-                    maxLines: 2,
+                    maxLines: MediaQuery.textScalerOf(context).scale(1) > 1.3
+                        ? null
+                        : 2,
                     overflow: TextOverflow.fade,
                     style: theme.bodyMedium?.copyWith(
                       color: theme.textPrimary,

@@ -765,6 +765,86 @@ void main() {
         await end(tester);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+      testWidgets('iOS 26\'s bar keeps Stop when the right to edit goes', (
+        tester,
+      ) async {
+        showsNativeBar();
+        final l10n = await openStored(tester);
+        api.written = Completer<String>();
+        item<CNToolbarMenu>(tester, 'enhance').onSelected!([0]);
+        await settle(tester);
+        api.writeAccess = false;
+        await answer(tester);
+        final ids = [
+          for (final item in tester.widget<CNToolbar>(find.byType(CNToolbar)).items)
+            item.id,
+        ];
+        expect(ids, contains('enhance'));
+        expect(ids, isNot(contains('voice')));
+        final stop = item<CNToolbarButton>(tester, 'enhance');
+        expect(stop.label, l10n.stopGenerating);
+        stop.onPressed!();
+        await settle(tester);
+        expect(
+          tester
+              .widget<CNToolbar>(find.byType(CNToolbar))
+              .items
+              .where((item) => item.id == 'enhance'),
+          isEmpty,
+        );
+        await end(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('Stop stays when the right to edit goes', (tester) async {
+        final l10n = await openStored(tester);
+        await enhance(tester);
+        api.writeAccess = false;
+        await answer(tester);
+        final stop = find.bySemanticsLabel(l10n.stopGenerating);
+        expect(stop, findsOneWidget);
+        await tester.tap(stop);
+        await settle(tester);
+        expect(find.byType(NoteFloatingActions), findsNothing);
+        expect(readOnly(tester), isTrue);
+        await writes(tester, 'High at noon');
+        expect(shown(tester), 'High at six');
+        expect(find.text(l10n.failedToEnhanceNote), findsNothing);
+        await end(tester);
+      });
+
+      testWidgets('its files can\'t be taken out', (tester) async {
+        api.text = 'High at six\n\n[tide.wav](/api/v1/files/f1/content)';
+        final l10n = await open(tester);
+        final remove = find.byIcon(Icons.cancel_rounded);
+        expect(remove, findsOneWidget);
+        await enhance(tester);
+        expect(remove, findsNothing);
+        await tester.tap(find.bySemanticsLabel(l10n.stopGenerating));
+        await settle(tester);
+        expect(remove, findsOneWidget);
+        await end(tester);
+      });
+
+      testWidgets('what was written just before stays until it has rested, '
+          'also after Stop', (tester) async {
+        final l10n = await openStored(tester);
+        type(tester, 11, ' sharp');
+        await tester.pump(const Duration(seconds: 1));
+        await settle(tester);
+        await enhance(tester);
+        api
+          ..text = 'High at seven'
+          ..updatedAt += 60000000000;
+        await answer(tester);
+        await tester.tap(find.bySemanticsLabel(l10n.stopGenerating));
+        await settle(tester);
+        expect(shown(tester), 'High at six sharp');
+        await tester.pump(kNoteRest);
+        await settle(tester);
+        expect(shown(tester), 'High at seven');
+        await end(tester);
+      });
+
       for (final title in [false, true]) {
         testWidgets('closing it drops the ${title ? 'title' : 'text'}', (
           tester,

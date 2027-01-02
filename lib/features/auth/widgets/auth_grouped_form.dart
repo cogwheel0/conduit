@@ -1089,7 +1089,6 @@ class AuthPrimaryButton extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) => SizedBox(
           width: double.infinity,
-          height: height,
           child: AdaptiveButton(
             onPressed: enabled ? onPressed : (busy ? () {} : null),
             enabled: filled,

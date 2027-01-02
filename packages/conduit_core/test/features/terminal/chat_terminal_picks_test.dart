@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/terminal/models/terminal_models.dart';
+import 'package:conduit_core/features/terminal/providers/chat_terminals.dart';
 import 'package:conduit_core/features/terminal/providers/terminal_providers.dart';
 import 'package:conduit_core/features/terminal/services/terminal_service.dart';
 import 'package:conduit_core/models/backend_config.dart';
@@ -13,6 +16,13 @@ import 'package:conduit_core/services/worker_manager.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/fake.dart';
 import 'package:test/test.dart';
+
+class _Config extends BackendConfigNotifier {
+  var answer = Completer<BackendConfig>();
+
+  @override
+  Future<BackendConfig?> build() => answer.future;
+}
 
 /// The account's own terminals alone where the server's [fail].
 final class _Terminals extends Fake implements TerminalService {
@@ -103,6 +113,48 @@ void main() {
       check(now()).deepEquals({'tides': ?after});
     });
   }
+
+  test('what the server keeps with its chats stays known while its settings are read '
+      'again', () async {
+    final api = ApiService(
+      serverConfig: const ServerConfig(
+        id: 'harbour',
+        name: 'Harbour',
+        url: 'https://chat.example.test',
+      ),
+      workerManager: WorkerManager(),
+    );
+    addTearDown(api.dispose);
+    final config = _Config();
+    final container = ProviderContainer(
+      overrides: [
+        isAuthenticatedProvider2.overrideWithValue(true),
+        apiServiceProvider.overrideWithValue(api),
+        backendConfigProvider.overrideWith(() => config),
+      ],
+    );
+    addTearDown(container.dispose);
+    List<bool> known() => [
+      container.read(chatsHaveTheirOwnTerminalProvider),
+      container.read(ownConnectionsRemovedProvider),
+    ];
+    check(known()).deepEquals([false, false]);
+    config.answer.complete(
+      const BackendConfig(serverId: 'harbour', version: '0.14.3'),
+    );
+    await container.read(backendConfigProvider.future);
+    check(known()).deepEquals([true, true]);
+    config.answer = Completer();
+    container.invalidate(backendConfigProvider);
+    check(container.read(backendConfigProvider).isLoading).isTrue();
+    check(known()).deepEquals([true, true]);
+    // Another server's says nothing of this one.
+    config.answer.complete(
+      const BackendConfig(serverId: 'island', version: '0.14.3'),
+    );
+    await container.read(backendConfigProvider.future);
+    check(known()).deepEquals([false, false]);
+  });
 
   test('each chat has its own terminal by the version of the server alone', () {
     final api = ApiService(

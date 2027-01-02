@@ -10,6 +10,8 @@ import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
+import 'package:conduit_core/features/channels/providers/channel_drafts.dart'
+    show channelDraftsProvider;
 import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/providers/channel_socket_handler.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';

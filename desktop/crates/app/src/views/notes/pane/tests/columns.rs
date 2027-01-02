@@ -150,3 +150,35 @@ fn no_note_open_no_row_selected(cx: &mut gpui_kit::TestAppContext) {
     let selected = area.read_with(vcx, |a, cx| a.list.read(cx).selected().map(str::to_string));
     assert_eq!(selected, None, "a row stayed selected beside no note");
 }
+
+/// Beside the list the note has no toolbar: while it is enhanced its last line has Stop,
+/// and nothing on that line or above it moves. Alone, the toolbar's button is the one.
+#[gpui_kit::test]
+fn a_note_beside_the_list_shows_stop(cx: &mut gpui_kit::TestAppContext) {
+    for beside in [true, false] {
+        let (daemon, _, area, vcx) = bench::open(cx);
+        let width = if beside { 1000. } else { 700. };
+        vcx.update(|_, cx| cx.set_global(PaneWidth(width)));
+        let pane = bench::pane(&area, vcx);
+        let drawn = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.update(vcx, |_, cx| cx.notify());
+            vcx.run_until_parked();
+            let all = ["note-footer", "note-save-status", "note-title"];
+            let at = all.map(|name| vcx.debug_bounds(name).expect(name));
+            (at, vcx.debug_bounds("note-footer-stop"))
+        };
+        let (before, none) = drawn(vcx);
+        assert!(none.is_none());
+        let _model = daemon.hold::<methods::NotesEnhance>();
+        pane.update_in(vcx, |p, window, cx| p.enhance(window, cx));
+        let (during, stop) = drawn(vcx);
+        assert_eq!(during, before, "beside the list: {beside}");
+        assert_eq!(stop.is_some(), beside);
+        if let Some(stop) = stop {
+            vcx.simulate_click(stop.center(), gpui_kit::Modifiers::default());
+            vcx.run_until_parked();
+            assert!(pane.read_with(vcx, |p, _| p.ai.is_none() && p.editable()));
+            assert_eq!(drawn(vcx), (before, None));
+        }
+    }
+}

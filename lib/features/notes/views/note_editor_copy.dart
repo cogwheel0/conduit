@@ -9,8 +9,9 @@ extension _NoteCopies on _NoteEditorPageState {
 
   bool get _tellsCopy => _copy.shown || _copy.holdsShown;
 
-  void _wroteNow() {
+  void _wroteNow({bool forWork = false}) {
     _rest?.cancel();
+    _restsForWork = forWork;
     _rest = Timer(kNoteRest, () {
       _rest = null;
       if (_awaitsRest) unawaited(_takeRested());
@@ -36,7 +37,7 @@ extension _NoteCopies on _NoteEditorPageState {
             NoteWriteAccess.allowed) {
       _awaitsRest = true;
       _copy.namedWhileWritten(copy, apart: apart);
-      if (_rest == null) _wroteNow();
+      if (_rest == null) _wroteNow(forWork: true);
       return;
     }
     _takeAnswer(note);

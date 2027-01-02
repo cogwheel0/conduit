@@ -7,6 +7,8 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
     show OpenWebUiAccountChangedException;
 import 'package:conduit_core/models/folder.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../../../shared/utils/not_reached_message.dart';
@@ -20,19 +22,21 @@ class CreateFolderDialog {
   /// the folder via the API and updates the local cache.
   ///
   /// [context] is used for dialog presentation and localization.
-  /// [ref] is used for reading providers (API service, folders).
   /// [onError] is called with an error message if creation fails.
   /// [parentId] optionally nests the new folder beneath an existing folder.
   ///
   /// Returns the created folder, or null when the user cancels or creation
-  /// fails.
+  /// fails. It is made for whoever is in charge as this opens: once that is
+  /// another account, nothing is made and nothing said.
   static Future<Folder?> show(
-    BuildContext context,
-    WidgetRef ref, {
+    BuildContext context, {
     required Future<void> Function(String message) onError,
     String? parentId,
   }) async {
     final l10n = AppLocalizations.of(context)!;
+    // What asked can be gone once the name is typed.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final openedFor = container.read(chatRefusalOwnerProvider);
     final name = await ThemedDialogs.promptTextInput(
       context,
       title: l10n.newFolder,
@@ -43,9 +47,12 @@ class CreateFolderDialog {
 
     if (name == null) return null;
     final trimmedName = name.trim();
-    if (trimmedName.isEmpty) return null;
+    if (trimmedName.isEmpty ||
+        container.read(chatRefusalOwnerProvider) != openedFor) {
+      return null;
+    }
     try {
-      final folder = await ref
+      final folder = await container
           .read(foldersProvider.notifier)
           .createFolder(trimmedName, parentId: parentId);
       ConduitHaptics.lightImpact();

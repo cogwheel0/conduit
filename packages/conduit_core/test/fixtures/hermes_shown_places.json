@@ -1,0 +1,575 @@
+{
+  "about": "Shared cases for where an address is that a Hermes agent wanted to show (the core's hermesShownPlace), judged as a browser reads it: target is the address; elsewhere is its place while Hermes runs on another computer, and here while it runs on this one. web: a press opens it. hermesComputer: it is on Hermes's computer. other: it can't be judged, or nothing opens it. Only web is ever opened. The Mac holds its own parser against them: what is web elsewhere must not be this computer for it, and have no name or password.",
+  "cases": [
+    {
+      "name": "a web page",
+      "target": "https://tides.example.com/a?b=c#d",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "capitals",
+      "target": "HTTPS://Tides.example.com",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a port",
+      "target": "http://tides.example.com:8080/",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a local network's address",
+      "target": "http://192.168.1.20:8080/",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a local network's name",
+      "target": "http://harbour.local",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "localhost as a part of another name",
+      "target": "http://localhost.example.com",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name as a part of another",
+      "target": "http://ip6-localhost.example.com",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a name with a dot at its end",
+      "target": "http://tides.example.com.:3000",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a name that only begins with 127",
+      "target": "http://127.example.com",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "an international name as it is sent",
+      "target": "http://xn--bcher-kva.example/",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "another IPv6 address",
+      "target": "http://[2001:db8::1]:8080/",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "another number",
+      "target": "http://3232235796/",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "an `@` in the path",
+      "target": "https://tides.example.com/@keeper",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "localhost",
+      "target": "http://localhost:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "localhost in capitals",
+      "target": "http://LOCALHOST:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "localhost with a dot",
+      "target": "http://localhost.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "localhost percent-encoded",
+      "target": "http://%6cocalhost:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a name under localhost",
+      "target": "http://app.localhost:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a name under localhost with a dot",
+      "target": "http://app.localhost.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "127.0.0.1",
+      "target": "http://127.0.0.1:5173/x",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another of 127.x",
+      "target": "http://127.8.8.8",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "127.0.0.1 with a dot",
+      "target": "http://127.0.0.1.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "three parts",
+      "target": "http://127.0.1",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "two parts",
+      "target": "http://127.1:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "decimal",
+      "target": "http://2130706433",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "hex",
+      "target": "http://0x7f000001",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "hex and two parts",
+      "target": "http://0x7f.1",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "octal",
+      "target": "http://0177.0.0.1",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "leading zeros",
+      "target": "http://127.0.0.01",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "percent-encoded dots",
+      "target": "http://127%2e0.0.1",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "0.0.0.0",
+      "target": "http://0.0.0.0:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "0",
+      "target": "http://0:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "0x0",
+      "target": "http://0x0",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "::1",
+      "target": "http://[::1]:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "::1 in full",
+      "target": "http://[0:0:0:0:0:0:0:1]:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "::",
+      "target": "http://[::]:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "127.0.0.1 mapped",
+      "target": "http://[::ffff:127.0.0.1]:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "127.0.0.1 mapped, in hex",
+      "target": "http://[::ffff:7f00:1]",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "0.0.0.0 mapped",
+      "target": "http://[::ffff:0.0.0.0]",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "127.0.0.1 in the old form",
+      "target": "http://[::127.0.0.1]",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name",
+      "target": "http://localhost.localdomain:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name for ::1",
+      "target": "http://ip6-localhost:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with a dot",
+      "target": "http://localhost.localdomain.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with an encoded dot",
+      "target": "http://localhost%2elocaldomain:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with an encoded dot at its end",
+      "target": "http://localhost.localdomain%2e:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name in capitals",
+      "target": "http://LOCALHOST.LocalDomain",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name for ::1 with a dot",
+      "target": "http://ip6-localhost.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name for ::1 with an encoded dot",
+      "target": "http://ip6-localhost%2e:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1 with a dot",
+      "target": "http://ip6-loopback.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1 with an encoded dot",
+      "target": "http://ip6-loopback%2E:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1, percent-encoded",
+      "target": "http://ip6-%6coopback",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Fedora's name",
+      "target": "http://localhost4.localdomain4.",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Fedora's name for ::1",
+      "target": "http://localhost6",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Docker's name for its computer",
+      "target": "http://host.docker.internal:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "full-width digits",
+      "target": "http://\uff11\uff12\uff17.0.0.1",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a circled letter",
+      "target": "http://\u24dbocalhost:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "an ideographic full stop",
+      "target": "http://localhost\u3002:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "ideographic full stops in an address",
+      "target": "http://127\u30020\u30020\u30021",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a soft hyphen",
+      "target": "http://local\u00adhost:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a name in letters a browser maps first",
+      "target": "http://b\u00fccher.example",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a number too large",
+      "target": "http://4294967296",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "five parts",
+      "target": "http://127.0.0.0.1",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a part too large",
+      "target": "http://127.0.0.256",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a name that ends in a number",
+      "target": "http://tides.1",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a zone",
+      "target": "http://[::1%25lo0]",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a space in the host",
+      "target": "https://ti des.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a backslash",
+      "target": "https://tides.example.com\\@harbour.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a backslash in the host's place",
+      "target": "http:\\\\localhost:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a name before the host",
+      "target": "https://tides.example.com@harbour.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a name and a password",
+      "target": "https://keeper:low@harbour.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "an empty name",
+      "target": "https://@harbour.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "blanks before the host",
+      "target": "https://tides.example.com\u2800\u2800@harbour.example.com/",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a direction mark",
+      "target": "https://tides.example.com/\u202egnp.exe",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a character of no width",
+      "target": "https://tides.example.com/a\u200bb",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "an empty name before this computer",
+      "target": "http://@localhost:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "two dots",
+      "target": "http://localhost..:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a dot first",
+      "target": "http://.localhost:3000",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "an address of a later kind",
+      "target": "http://[v1.a]",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "an address of a later kind that is no ASCII",
+      "target": "http://[v1.\u3002]",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "no host",
+      "target": "https:///tides",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "no slashes",
+      "target": "https:tides.example.com",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a port too large",
+      "target": "http://localhost:99999999999",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a secret taken out",
+      "target": "https://tides.example.com/?at=[REDACTED]",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a script",
+      "target": "javascript:alert(1)",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "another app",
+      "target": "intent://tides#Intent;end",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "mail",
+      "target": "mailto:keeper@example.com",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "data",
+      "target": "data:text/html,tides",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "another protocol",
+      "target": "ftp://tides.example.com/a",
+      "elsewhere": "other",
+      "here": "other"
+    },
+    {
+      "name": "a path",
+      "target": "/srv/demo/tides.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a path with a space",
+      "target": "/srv/demo/tide table.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a path in the home folder",
+      "target": "~/tides.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a file's name",
+      "target": "tides.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a path on Windows",
+      "target": "C:\\demo\\tides.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a file address",
+      "target": "file:///srv/demo/tides.html",
+      "elsewhere": "hermesComputer",
+      "here": "hermesComputer"
+    },
+    {
+      "name": "a path with a direction mark",
+      "target": "/srv/demo/\u202elmth.exe",
+      "elsewhere": "other",
+      "here": "other"
+    }
+  ]
+}

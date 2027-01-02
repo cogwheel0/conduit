@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_project.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -15,6 +16,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/app_lifecycle.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/log_sink.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/host_ports.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/testing/fake_app_lifecycle.dart';
@@ -759,6 +761,177 @@ void main() {
           .equals(!placesRefused);
       check(HermesProjectPlacesStore.of('stays')).isNotNull();
       check(HermesProjectPlacesStore.closed('stays')).isNotEmpty();
+    });
+  }
+
+  test('back on a connection before its closed projects are written, they are as they '
+      'were left', () async {
+    final written = Completer<void>();
+    final kept = InMemoryKeyValueStore();
+    PreferencesStore.debugOverride(
+      kept,
+      writeInterceptor: (_, _, _) => written.future.then((_) => null),
+    );
+    addTearDown(PreferencesStore.debugReset);
+    Future<void> close(String scope, Set<String> ids) =>
+        HermesProjectPlacesStore.keepClosed(scope, ids);
+    final writes = [
+      HermesProjectPlacesStore.keep('home', {'tides': null}),
+      close('home', {'p1'}),
+      close('away', {'p9'}),
+      close('home', {'p1', ''}),
+    ];
+    check(HermesProjectPlacesStore.closed('home')).deepEquals({'p1', ''});
+    check(HermesProjectPlacesStore.closed('away')).deepEquals({'p9'});
+    check(HermesProjectPlacesStore.of('home')).isNotNull();
+    writes.add(
+      HermesProjectPlacesStore.clearScopes((scope) => scope == 'away'),
+    );
+    check(HermesProjectPlacesStore.closed('away')).isEmpty();
+    check(kept.getStringList(PreferenceKeys.hermesClosedProjects)).isNull();
+    written.complete();
+    await Future.wait(writes);
+    check(HermesProjectPlacesStore.closed('home')).deepEquals({'p1', ''});
+    check(HermesProjectPlacesStore.closed('away')).isEmpty();
+    check(kept.getStringList(PreferenceKeys.hermesClosedProjects)!)
+        .length
+        .equals(1);
+  });
+
+  test('a closed project opens for the chat on screen as that turns out to be in it, '
+      'and once', () {
+    var inHarbour = ['a'];
+    var inNone = ['b'];
+    shown(
+      tree: () => {
+        'projects': [
+          _project('p1', inHarbour, name: 'Harbour'),
+          _home(inNone),
+        ],
+      },
+      (async, gateway, rest, container) {
+        container.listen(hermesClosedProjectsProvider, (_, _) {});
+        final closed = container.read(hermesClosedProjectsProvider.notifier);
+        Set<String> shut() => container.read(hermesClosedProjectsProvider);
+        final harbour = HermesProject.of('p1', 'Harbour', null);
+        closed
+          ..toggle(harbour)
+          ..toggle(null);
+        void open(String id) {
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                Conversation(
+                  id: 'local:hermes_$id',
+                  title: id,
+                  createdAt: DateTime(2026),
+                  updatedAt: DateTime(2026),
+                ),
+              );
+          async.flushMicrotasks();
+        }
+
+        void listAgain() {
+          container.invalidate(hermesSessionsProvider);
+          async.elapse(const Duration(seconds: 12));
+        }
+
+        // A new chat, which has no place yet.
+        rest.ids = ['new', 'a', 'b', 'c'];
+        container.invalidate(hermesSessionsProvider);
+        async.flushMicrotasks();
+        open('new');
+        check(shut()).deepEquals({'p1', ''});
+        inHarbour = ['new', 'a'];
+        listAgain();
+        check(shut()).deepEquals({''});
+        check(
+          HermesProjectPlacesStore.closed(hermesSetAsideScope(config)),
+        ).deepEquals({''});
+
+        // Closed over it, it stays so, whatever else moves.
+        closed.toggle(harbour);
+        inNone = ['b', 'c'];
+        tell(gateway, 'projects.changed');
+        async.elapse(const Duration(seconds: 12));
+        check(shut()).deepEquals({'', 'p1'});
+        rest.ids = ['a', 'b', 'c'];
+        listAgain();
+        rest.ids = ['new', 'a', 'b', 'c'];
+        listAgain();
+        check(shut()).deepEquals({'', 'p1'});
+
+        // Moved by Hermes, it opens the other.
+        inHarbour = ['a'];
+        inNone = ['new', 'b', 'c'];
+        tell(gateway, 'projects.changed');
+        async.elapse(const Duration(seconds: 12));
+        check(shut()).deepEquals({'p1'});
+
+        // And so does one that is opened.
+        open('a');
+        check(shut()).isEmpty();
+      },
+    );
+  });
+
+  for (final onScreen in [true, false]) {
+    test('a project closed over the chat on screen opens for it again once that was left '
+        'and is opened again${onScreen ? '' : ', though the list is away meanwhile'}, and '
+        'not as the list is missing for a moment', () {
+      shown(
+        tree: () => {
+          'projects': [
+            _project('p1', ['a'], name: 'Harbour'),
+          ],
+        },
+        (async, gateway, rest, container) {
+          var list = container.listen(hermesClosedProjectsProvider, (_, _) {});
+          void away() => list.close();
+          void back() {
+            list = container.listen(hermesClosedProjectsProvider, (_, _) {});
+            async.flushMicrotasks();
+          }
+
+          final chats = container.read(activeConversationProvider.notifier);
+          void open(String id) {
+            chats.set(
+              Conversation(
+                id: id,
+                title: id,
+                createdAt: DateTime(2026),
+                updatedAt: DateTime(2026),
+              ),
+            );
+            async.flushMicrotasks();
+          }
+
+          final harbour = HermesProject.of('p1', 'Harbour', null);
+          for (final leave in [chats.clear, () => open('saved-chat')]) {
+            open('local:hermes_a');
+            check(list.read()).isEmpty();
+            container.read(hermesClosedProjectsProvider.notifier).toggle(harbour);
+
+            // Read again, or opened as it is: it isn't left.
+            rest.ids = ['b'];
+            container.invalidate(hermesSessionsProvider);
+            async.elapse(const Duration(seconds: 12));
+            rest.ids = ['a', 'b'];
+            container.invalidate(hermesSessionsProvider);
+            async.elapse(const Duration(seconds: 12));
+            open('local:hermes_a');
+            check(list.read()).deepEquals({'p1'});
+
+            if (!onScreen) away();
+            leave();
+            async.flushMicrotasks();
+            if (onScreen) check(list.read()).deepEquals({'p1'});
+            open('local:hermes_a');
+            if (!onScreen) back();
+            check(list.read()).isEmpty();
+          }
+        },
+      );
     });
   }
 

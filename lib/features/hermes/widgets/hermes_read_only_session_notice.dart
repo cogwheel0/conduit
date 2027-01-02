@@ -189,73 +189,75 @@ class _HermesReadOnlySessionNoticeState
         borderRadius: BorderRadius.circular(AppBorderRadius.card),
         border: Border.all(color: theme.cardBorder, width: BorderWidth.thin),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(
-                context.usesCupertinoChrome
-                    ? CupertinoIcons.eye
-                    : Icons.visibility_outlined,
-                size: IconSize.sm,
-                color: theme.iconSecondary,
-              ),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      source.isEmpty
-                          ? l10n.hermesReadOnlySessionNotice
-                          : l10n.hermesReadOnlySessionNoticeFrom(
-                              hermesSessionSourceName(source),
-                            ),
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: Spacing.xs),
-                    Text(
-                      l10n.hermesContinueChoiceExplanation,
-                      style: AppTypography.captionStyle.copyWith(
-                        color: theme.textTertiary,
-                      ),
-                    ),
-                  ],
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  context.usesCupertinoChrome
+                      ? CupertinoIcons.eye
+                      : Icons.visibility_outlined,
+                  size: IconSize.sm,
+                  color: theme.iconSecondary,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: Spacing.sm),
-          Wrap(
-            alignment: WrapAlignment.end,
-            spacing: Spacing.sm,
-            runSpacing: Spacing.xs,
-            children: [
-              AdaptiveButton(
-                key: const ValueKey<String>('hermes-continue-here'),
-                onPressed: _busy ? null : _continueHere,
-                enabled: !_busy,
-                label: l10n.hermesContinueHere,
-                style: AdaptiveButtonStyle.plain,
-                size: AdaptiveButtonSize.small,
-              ),
-              AdaptiveButton(
-                key: const ValueKey<String>('hermes-continue-in-copy'),
-                onPressed: _busy ? null : _continueInCopy,
-                enabled: !_busy,
-                label: l10n.hermesContinueInCopy,
-                style: AdaptiveButtonStyle.tinted,
-                size: AdaptiveButtonSize.small,
-              ),
-            ],
-          ),
-        ],
+                const SizedBox(width: Spacing.sm),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        source.isEmpty
+                            ? l10n.hermesReadOnlySessionNotice
+                            : l10n.hermesReadOnlySessionNoticeFrom(
+                                hermesSessionSourceName(source),
+                              ),
+                        style: AppTypography.bodySmallStyle.copyWith(
+                          color: theme.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: Spacing.xs),
+                      Text(
+                        l10n.hermesContinueChoiceExplanation,
+                        style: AppTypography.captionStyle.copyWith(
+                          color: theme.textTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: Spacing.sm),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: Spacing.sm,
+              runSpacing: Spacing.xs,
+              children: [
+                AdaptiveButton(
+                  key: const ValueKey<String>('hermes-continue-here'),
+                  onPressed: _busy ? null : _continueHere,
+                  enabled: !_busy,
+                  label: l10n.hermesContinueHere,
+                  style: AdaptiveButtonStyle.plain,
+                  size: AdaptiveButtonSize.small,
+                ),
+                AdaptiveButton(
+                  key: const ValueKey<String>('hermes-continue-in-copy'),
+                  onPressed: _busy ? null : _continueInCopy,
+                  enabled: !_busy,
+                  label: l10n.hermesContinueInCopy,
+                  style: AdaptiveButtonStyle.tinted,
+                  size: AdaptiveButtonSize.small,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

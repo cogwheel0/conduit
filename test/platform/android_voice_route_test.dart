@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:audio_session/audio_session.dart';
 import 'package:checks/checks.dart';
 import 'package:conduit/platform/android_voice_route.dart';
 import 'package:fake_async/fake_async.dart';
@@ -10,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Type numbers are Android's `AudioDeviceInfo.TYPE_*`.
 const _builtInSpeaker = 2;
 const _bluetoothSco = 7;
+const _bleHeadset = 26;
 
 const _normal = 0;
 const _inCall = 2;
@@ -17,7 +17,7 @@ const _inCommunication = 3;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  const channel = MethodChannel('com.ryanheise.android_audio_manager');
+  const route = MethodChannel('app.cogwheel.conduit/voice_route');
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
@@ -32,6 +32,10 @@ void main() {
   late List<String> changes;
   Completer<void>? modeGate;
 
+  /// Android takes its time for what is chosen, or given back.
+  Completer<void>? chooseGate;
+  Completer<void>? giveBackGate;
+
   /// What reads back as the communication device, and how often it was asked.
   late int? active;
   late int reads;
@@ -44,62 +48,91 @@ void main() {
     devices = [_builtInSpeaker, _bluetoothSco];
     android12 = true;
     changes = [];
-    modeGate = null;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      final args = call.arguments as List<dynamic>? ?? const [];
+    modeGate = chooseGate = giveBackGate = null;
+    messenger.setMockMethodCallHandler(route, (call) async {
       switch (call.method) {
-        // Every Android lists the headset here.
-        case 'getDevices':
-          return [for (final type in devices) _device(type)];
-        case 'getAvailableCommunicationDevices':
-          if (!android12) throw PlatformException(code: 'api');
-          return [for (final type in devices) _device(type)];
-        case 'getMode':
+        case 'audioMode':
           return mode;
-        case 'setMode':
+        case 'setCommunicationMode':
+          final next = call.arguments as bool ? _inCommunication : _normal;
           await modeGate?.future;
-          if (refusesNormal && args.single == _normal) {
+          if (refusesNormal && next == _normal) {
             throw PlatformException(code: 'refused');
           }
-          mode = args.single as int;
+          mode = next;
           changes.add('mode $mode');
-        case 'setCommunicationDevice':
-          changes.add('device ${args.single}');
-          return true;
-        case 'getCommunicationDevice':
+        case 'communicationDeviceTypes':
+          return android12 ? devices : const <int>[];
+        case 'communicationDeviceType':
           reads++;
-          return active == null ? null : _device(active!);
-        case 'startBluetoothSco' ||
-            'stopBluetoothSco' ||
-            'clearCommunicationDevice':
-          changes.add(call.method);
+          return active;
+        case 'chooseCommunicationDevice':
+          await chooseGate?.future;
+          final wanted = (call.arguments as List<dynamic>).cast<int>();
+          final chosen = wanted.where(devices.contains).firstOrNull;
+          if (chosen != null) changes.add('device $chosen');
+          return chosen;
+        case 'giveBackCommunicationDevice':
+          await giveBackGate?.future;
+          changes.add('given back');
       }
       return null;
     });
   });
-  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  tearDown(() => messenger.setMockMethodCallHandler(route, null));
 
-  test(
-    'dictation takes a connected Bluetooth microphone and gives it back',
-    () async {
+  for (final (name, there, taken) in [
+    ('Bluetooth', [_builtInSpeaker, _bluetoothSco], _bluetoothSco),
+    ('LE Audio', [_builtInSpeaker, _bleHeadset], _bleHeadset),
+    ('both, by LE Audio', [_bluetoothSco, _bleHeadset], _bleHeadset),
+  ]) {
+    test('dictation takes a headset over $name and gives it back', () async {
+      devices = there;
+      active = taken;
       final route = AndroidDictationRoute(isAndroid: true);
 
       check(await route.take()).isTrue();
-      check(changes)
-          .deepEquals(['mode $_inCommunication', 'device $_bluetoothSco']);
+      check(changes).deepEquals(['mode $_inCommunication', 'device $taken']);
 
       changes.clear();
       await route.release();
-      check(changes).deepEquals([
-        'clearCommunicationDevice',
-        'mode $_normal',
-      ]);
+      check(changes).deepEquals(['given back', 'mode $_normal']);
 
       changes.clear();
       await route.release();
       check(changes).isEmpty();
-    },
-  );
+    });
+  }
+
+  test('a stop while Android still chooses gives back after it, and the next '
+      'dictation waits for that', () async {
+    final choosing = chooseGate = Completer<void>();
+    final route = AndroidDictationRoute(isAndroid: true);
+    final taking = route.take();
+    await pumpEventQueue();
+    final givingBack = giveBackGate = Completer<void>();
+    final releasing = route.release();
+    final next = route.take();
+    await pumpEventQueue();
+    check(changes).deepEquals(['mode $_inCommunication']);
+
+    choosing.complete();
+    await pumpEventQueue();
+    // The mode isn't set before the device is back.
+    check(changes)
+        .deepEquals(['mode $_inCommunication', 'device $_bluetoothSco']);
+
+    givingBack.complete();
+    check(await taking).isFalse();
+    await releasing;
+    check(await next).isTrue();
+    check(changes.skip(2)).deepEquals([
+      'given back',
+      'mode $_normal',
+      'mode $_inCommunication',
+      'device $_bluetoothSco',
+    ]);
+  });
 
   /// Begins to take the route, and gives what became of it.
   bool? Function() taking(FakeAsync async, AndroidDictationRoute route) {
@@ -135,7 +168,7 @@ void main() {
       check(taken()).equals(false);
       check(route.linkFailed).isTrue();
       check(changes.sublist(changes.length - 2))
-          .deepEquals(['clearCommunicationDevice', 'mode $_normal']);
+          .deepEquals(['given back', 'mode $_normal']);
       changes.clear();
       unawaited(route.release());
       async.elapse(const Duration(seconds: 5));
@@ -190,14 +223,14 @@ void main() {
     final next = route.take();
     await pumpEventQueue();
     check(released).isFalse();
-    check(changes).deepEquals(['clearCommunicationDevice']);
+    check(changes).deepEquals(['given back']);
 
     gate.complete();
     await first;
     await second;
     check(await next).isTrue();
     check(changes).deepEquals([
-      'clearCommunicationDevice',
+      'given back',
       'mode $_normal',
       'mode $_inCommunication',
       'device $_bluetoothSco',
@@ -241,17 +274,3 @@ void main() {
     check(changes).not((it) => it.contains('device $_bluetoothSco'));
   });
 }
-
-Map<String, Object?> _device(int type) => {
-  'id': type,
-  'productName': 'device-$type',
-  'address': null,
-  'isSource': true,
-  'isSink': true,
-  'sampleRates': <int>[],
-  'channelMasks': <int>[],
-  'channelIndexMasks': <int>[],
-  'channelCounts': <int>[],
-  'encodings': <int>[],
-  'type': type,
-};

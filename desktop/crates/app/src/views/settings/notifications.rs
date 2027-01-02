@@ -16,7 +16,8 @@ use std::rc::Rc;
 use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_protocol::{
-    NoParams, NotificationSettingsDto, NotificationSettingsPatch, WebhookDto, WebhookList, methods,
+    NoParams, NoticeLevel, NotificationSettingsDto, NotificationSettingsPatch, WebhookDto,
+    WebhookList, WebhookRef, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -26,11 +27,14 @@ use gpui_kit::{
 use crate::desktop::Desktop;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::leaving::Leaving;
 use crate::stores::shell::NotificationAccess;
+use crate::views::chat::error_words::refusal_text;
 use crate::views::forms;
+use crate::views::workspace::active_account;
 
 use super::controls;
-use super::webhook_editor::WebhookEditorSheet;
+use super::webhook_editor::{Change, WebhookEditorSheet};
 
 pub struct NotificationsPane {
     stores: Stores,
@@ -41,6 +45,9 @@ pub struct NotificationsPane {
     /// landing after it, is not shown (a retry can overlap a reconnect's
     /// read, and either can overlap an editor's change).
     webhooks_ticket: u64,
+    leaving: Leaving<WebhookDto>,
+    /// Why the last delete was refused.
+    refused: Option<String>,
     advanced: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -67,6 +74,8 @@ impl NotificationsPane {
             webhooks: None,
             loading_webhooks: false,
             webhooks_ticket: 0,
+            leaving: Leaving::default(),
+            refused: None,
             advanced: advanced_on,
             _subscriptions: subscriptions,
         };
@@ -115,7 +124,7 @@ impl NotificationsPane {
                 }
                 s.loading_webhooks = false;
                 match result {
-                    Ok(list) => s.webhooks = Some(list),
+                    Ok(list) => s.take(list),
                     Err(e) => {
                         log::warn!("webhooks.list: {e}");
                         s.webhooks = Some(WebhookList {
@@ -136,8 +145,83 @@ impl NotificationsPane {
         // Newer than any read still out.
         self.webhooks_ticket += 1;
         self.loading_webhooks = false;
-        self.webhooks = Some(list);
+        self.take(list);
         cx.notify();
+    }
+
+    /// `list` as it is shown: without what is being deleted.
+    fn take(&mut self, mut list: WebhookList) {
+        self.leaving.hide(&mut list.items, |hook| &hook.id);
+        self.webhooks = Some(list);
+    }
+
+    /// Deletes `hook`: gone from the list at once, and back in its place where that is
+    /// refused, which the pane says, or a notice once it is gone.
+    fn delete(
+        pane: &WeakEntity<Self>,
+        stores: Stores,
+        owner: String,
+        hook: WebhookDto,
+        cx: &mut App,
+    ) {
+        let first = pane.update(cx, |p, cx| {
+            p.refused = None;
+            let first = p.leaving.leave(&hook.id);
+            if let Some(list) = &mut p.webhooks {
+                p.leaving.hide(&mut list.items, |hook| &hook.id);
+            }
+            cx.notify();
+            first
+        });
+        if !first.unwrap_or(true) {
+            return;
+        }
+        let id = hook.id.clone();
+        let call = (stores.connection.read(cx).rpc())
+            .call::<methods::WebhooksDelete>(&WebhookRef { owner, id });
+        let account = active_account(&stores, cx);
+        let pane = pane.clone();
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let result = call.await;
+            let refused = result.as_ref().err().map(|e| {
+                log::warn!("webhooks.delete: {e}");
+                e.clone()
+            });
+            let _ = pane.update(cx, |p, cx| match result {
+                Ok(list) => {
+                    p.leaving.gone(&hook.id);
+                    p.adopt(list, cx);
+                }
+                Err(_) => {
+                    if let Some(list) = &mut p.webhooks {
+                        p.leaving.back(&hook.id, &mut list.items, |hook| &hook.id);
+                    }
+                    p.leaving.gone(&hook.id);
+                    cx.notify();
+                }
+            });
+            let Some(e) = refused else {
+                return;
+            };
+            cx.update(|cx| {
+                if active_account(&stores, cx) != account {
+                    return;
+                }
+                let l10n = cx.l10n().clone();
+                let text = match e.args.get("reason").map(String::as_str) {
+                    Some("unavailable") => l10n.notification_targets_unavailable(),
+                    _ => refusal_text(l10n.delete_refused(&hook.id), &e, &l10n),
+                };
+                let said = pane.update(cx, |p, cx| {
+                    p.refused = Some(text.clone());
+                    cx.notify();
+                });
+                if said.is_err() {
+                    (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                }
+            });
+        })
+        .detach();
     }
 
     fn set(&self, patch: NotificationSettingsPatch, cx: &mut App) {
@@ -158,8 +242,12 @@ impl NotificationsPane {
             return;
         };
         let pane = cx.entity().downgrade();
-        let on_change: super::webhook_editor::OnChange = Rc::new(move |list, cx| {
-            let _ = pane.update(cx, |p, cx| p.adopt(list, cx));
+        let (stores, owner) = (self.stores.clone(), list.owner.clone());
+        let on_change: super::webhook_editor::OnChange = Rc::new(move |change, cx| match change {
+            Change::List(list) => {
+                let _ = pane.update(cx, |p, cx| p.adopt(list, cx));
+            }
+            Change::Delete(hook) => Self::delete(&pane, stores.clone(), owner.clone(), hook, cx),
         });
         WebhookEditorSheet::open(
             self.stores.clone(),
@@ -556,6 +644,10 @@ impl Render for NotificationsPane {
         if let Some(hooks) = self.webhooks(&l10n, window, cx) {
             sections.push(hooks);
         }
+        if let Some(refused) = &self.refused {
+            sections
+                .push(forms::form_error("webhooks-error", refused.clone(), cx).into_any_element());
+        }
         let unread = {
             let store = self.stores.notifications.read(cx);
             !store.loaded && store.load_failed
@@ -634,6 +726,59 @@ mod tests {
         pane.update(vcx, |p, cx| p.shown(cx));
         vcx.run_until_parked();
         assert_eq!(daemon.calls::<methods::WebhooksList>().len(), calls);
+    }
+
+    /// A destination deleted is out of the list at once, over one read meanwhile too, and
+    /// back in its place where that is refused, which the page says. Without the page, a
+    /// notice does.
+    #[gpui_kit::test]
+    fn a_destination_deleted_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let list: WebhookList = serde_json::from_value(serde_json::json!({
+            "available": true, "owner": "w1", "items": [{"id": "desk"}, {"id": "shed"}],
+        }))
+        .unwrap();
+        daemon.returns::<methods::WebhooksList>(list.clone());
+        daemon.once::<methods::WebhooksDelete>(Err(conduit_daemon::RpcError::internal("no")));
+        let s = stores.clone();
+        let (pane, vcx) =
+            vcx.add_window_view(move |window, cx| NotificationsPane::new(s, window, cx));
+        pane.update(vcx, |p, cx| p.adopt(list.clone(), cx));
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.read_with(vcx, |p, _| {
+                let ids: Vec<_> = (p.webhooks.iter().flat_map(|l| &l.items))
+                    .map(|h| h.id.clone())
+                    .collect();
+                ids.join(" ")
+            })
+        };
+        let held = daemon.hold::<methods::WebhooksDelete>();
+        vcx.update(|_, cx| {
+            let (weak, hook) = (pane.downgrade(), list.items[0].clone());
+            NotificationsPane::delete(&weak, stores.clone(), "w1".into(), hook, cx)
+        });
+        assert_eq!(shown(vcx), "shed");
+        pane.update_in(vcx, |p, window, cx| p.refresh_webhooks(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "shed", "a list read meanwhile");
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), "desk shed", "refused");
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(vcx.debug_bounds("webhooks-error").is_some());
+        stores
+            .toasts
+            .read_with(vcx, |t, _| assert!(t.toasts.is_empty(), "told twice"));
+
+        daemon.once::<methods::WebhooksDelete>(Err(conduit_daemon::RpcError::internal("no")));
+        vcx.update(|_, cx| {
+            let (gone, hook) = (gpui_kit::WeakEntity::new_invalid(), list.items[1].clone());
+            NotificationsPane::delete(&gone, stores.clone(), "w1".into(), hook, cx)
+        });
+        vcx.run_until_parked();
+        let told =
+            (stores.toasts).read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
+        assert!(told.is_some_and(|t| t.contains("shed")));
     }
 
     /// A destinations read that lands after a newer one (a retry beside a

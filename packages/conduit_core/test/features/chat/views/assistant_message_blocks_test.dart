@@ -128,6 +128,7 @@ void main() {
         AssistantMarkdownBlock(:final block) => block.kind.name,
         AssistantArtifactsBlock() => 'artifacts',
         AssistantMadeItemsBlock() => 'items',
+        AssistantHermesShownBlock() => 'hermesShown',
         AssistantErrorBlock() => 'error',
         AssistantCodeExecutionBlock() => 'codeExecution',
         AssistantChangedFilesBlock() => 'changedFiles',

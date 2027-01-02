@@ -1,0 +1,10 @@
+{
+  "text": "Yes, at six",
+  "account": "account-1",
+  "channelId": "channel-1",
+  "answers": {
+    "id": "message-1",
+    "name": "Robin",
+    "text": "When is low tide?"
+  }
+}

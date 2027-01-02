@@ -482,7 +482,6 @@ List<ConduitContextMenuAction> buildConversationActionsWithFolders({
   Future<void> moveConversation() async {
     await _moveConversation(
       context,
-      ref,
       selectionId,
       currentFolderId: currentFolderId,
       folders: folders,
@@ -622,43 +621,43 @@ class _ConversationMoveTarget {
 
 Future<void> _moveConversation(
   BuildContext context,
-  WidgetRef ref,
   String conversationId, {
   required String? currentFolderId,
   required List<Folder> folders,
 }) async {
+  // The row can go at any time, as the list scrolls or is read again: the move
+  // goes on, and is told of on the screen there is then.
+  final l10n = AppLocalizations.of(context)!;
+  final container = ProviderScope.containerOf(context, listen: false);
+  final startedFor = container.read(chatRefusalOwnerProvider);
+  bool isTheirs() => container.read(chatRefusalOwnerProvider) == startedFor;
+  BuildContext? page() => context.mounted ? context : NavigationService.context;
+  Future<void> tell(String message, [Object? error]) async {
+    final screen = page();
+    if (screen == null || !isTheirs()) return;
+    await _showConversationError(screen, message, error);
+  }
+
   final target = await _showConversationMoveSheet(
     context,
     folders: folders,
     currentFolderId: currentFolderId,
   );
-  if (!context.mounted || target == null) return;
+  if (target == null || !isTheirs()) return;
   var folderId = target.folderId;
   if (target.createsFolder) {
-    final created = await CreateFolderDialog.show(
-      context,
-      ref,
-      onError: (message) => _showConversationError(context, message),
-    );
-    if (!context.mounted || created == null) return;
+    final screen = page();
+    if (screen == null || !screen.mounted) return;
+    final created = await CreateFolderDialog.show(screen, onError: tell);
+    if (created == null) return;
     folderId = created.id;
   }
-  if (folderId == currentFolderId) return;
-  final destination = folderId;
-
-  final l10n = AppLocalizations.of(context)!;
+  if (folderId == currentFolderId || !isTheirs()) return;
   try {
-    // The page can close while the move waits for the chat.
-    await chat.moveOpenWebUiConversation(
-      ProviderScope.containerOf(context, listen: false),
-      conversationId,
-      destination,
-    );
-    if (!context.mounted) return;
+    await chat.moveOpenWebUiConversation(container, conversationId, folderId);
     ConduitHaptics.selectionClick();
   } catch (error) {
-    if (!context.mounted) return;
-    await _showConversationError(context, l10n.failedToMoveChat, error);
+    await tell(l10n.failedToMoveChat, error);
   }
 }
 

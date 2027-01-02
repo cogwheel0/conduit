@@ -292,6 +292,30 @@ void main() {
       ],
     };
 
+    test('keeps the follow-ups told of it here for its words alone', () {
+      ChatRows copy(String content, [String? asks, String? inBlocks]) => pull({
+        'content': content,
+        'done': true,
+        'more': {
+          if (asks != null) 'followUps': [asks],
+          if (inBlocks != null) ...blocks(inBlocks),
+        },
+      }).merged;
+      Object? after(ChatRows server, [ChatRows? local]) =>
+          withAnswersFinishedHere(
+            server,
+            (local ?? copy('The top one', 'Why?')).messages,
+          ).messages.singleWhere((m) => m.id == 'a').payload['followUps'];
+      check('${after(copy('The top one'))}').equals('[Why?]');
+      check('${after(copy('The top one', 'Who?'))}').equals('[Who?]');
+      check(after(copy('The cellar'))).isNull();
+      final inBlocks = copy('', 'Why?', 'The top one');
+      check(after(copy('', null, 'The cellar'), inBlocks)).isNull();
+      final thought = copy('<details type="reasoning" done="true" duration="3">'
+          '\n<summary>Thought</summary>\n> Hm\n</details>\nThe top one', 'Why?');
+      check('${after(copy('', null, 'The top one'), thought)}').equals('[Why?]');
+    });
+
     // The words of one can be in its blocks alone, or it is a picture.
     const picture = {
       'files': [

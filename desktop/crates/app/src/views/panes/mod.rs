@@ -145,6 +145,13 @@ impl AreaPane {
             cx.observe(&layout, |_, _, cx| cx.notify()),
             cx.observe(&notes, |_, _, cx| cx.notify()),
         ];
+        let this = cx.weak_entity();
+        stores.accounts.update(cx, |accounts, _| {
+            accounts.before_change(move |cx| match this.upgrade() {
+                Some(pane) => channels::keep_before_leaving(&pane, cx),
+                None => vec![],
+            });
+        });
         let terminals_account = stores.accounts.read(cx).active().map(|a| a.id.clone());
         let terminals_session = InSession::now(&stores.accounts, cx);
         Self {

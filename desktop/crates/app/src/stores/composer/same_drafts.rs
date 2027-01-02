@@ -37,6 +37,7 @@ impl ComposerStore {
                         s.rpc.call::<methods::DraftsGet>(&DraftRef {
                             chat_id: None,
                             folder_id: None,
+                            ..Default::default()
                         })
                     });
                     let Ok(call) = asked else {

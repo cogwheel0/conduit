@@ -187,6 +187,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   /// Runs while somebody writes here, or did a moment ago ([kNoteRest]).
   Timer? _rest;
 
+  /// Whether [_rest] runs for the work on the text alone, and ends with it.
+  bool _restsForWork = false;
+
   /// The note has another text, which shows once the writing rests.
   bool _awaitsRest = false;
 
@@ -1542,7 +1545,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             if (!_usesNativeToolbar &&
                 !_isLoading &&
                 _note != null &&
-                !_readOnly &&
+                (!_readOnly || _isEnhancing) &&
                 !_contentFocusNode.hasFocus)
               _docked(
                 _besideNotch(
@@ -2217,7 +2220,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       Spacing.sm +
       math.max(
         MediaQuery.paddingOf(context).bottom,
-        _usesNativeToolbar || !_readOnly ? _bottomBarsHeight : 0,
+        _usesNativeToolbar || !_readOnly || _isEnhancing
+            ? _bottomBarsHeight
+            : 0,
       );
 
   double _noticeRoom(BuildContext context) => _noticeHeight == 0
@@ -2370,6 +2375,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
               file: file,
               onTap: () => _openNoteFile(file),
               onDelete: () => _removeFile(file),
+              showDelete: !_isEnhancing,
             ),
           ),
         ),
@@ -2675,7 +2681,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         file: attachment,
         onTap: () => _openNoteFile(attachment),
         onDelete: _readOnly ? null : () => _removeFileCard(file),
-        showDelete: !_readOnly,
+        showDelete: !_readOnly && !_isEnhancing,
       ),
     );
   }

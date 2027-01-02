@@ -387,7 +387,15 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        ConduitButtonRow(children: [below]),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Spacing.md,
+            0,
+            Spacing.md,
+            Spacing.sm,
+          ),
+          child: ConduitButtonRow(children: [below]),
+        ),
       ],
     );
   }

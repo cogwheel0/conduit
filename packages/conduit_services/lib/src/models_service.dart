@@ -1200,7 +1200,7 @@ final class ModelsService {
         if (!holds && own == null) {
           final selection =
               (chatId == null && _windowsPickModels
-                  ? newChatsDefault(_container, models)
+                  ? newChatsDefault(_container.read, models)
                   : null) ??
               await currentModel(_container, forChat: (chatId,));
           if (selection != null &&
@@ -1247,15 +1247,6 @@ final class ModelsService {
     retryable: true,
     debugMessage: "the chat's model kept changing while it was read",
   );
-
-  /// The account's default model id, or null when it cannot be read.
-  String? _defaultIdOrNull() {
-    try {
-      return _defaultModelId();
-    } on Object {
-      return null;
-    }
-  }
 
   /// A terminal offers its own agents. A server can still offer a model
   /// it hides from the picker.

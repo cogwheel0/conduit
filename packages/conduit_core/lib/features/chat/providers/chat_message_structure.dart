@@ -443,28 +443,40 @@ List<ChatMessage> withAnswerServerWrites(
   List<ChatMessage> messages, {
   required String? ownerId,
 }) {
-  final tail = messages.lastOrNull;
-  final transport = tail?.metadata?['transport'];
-  if (tail == null ||
-      tail.role != 'assistant' ||
-      tail.isStreaming ||
-      transport == kDirectTransport ||
-      transport == kHermesTransport ||
-      !_ChatMessagesDoneRecovery._serverReportsRunning(tail) ||
-      !(ref.read(activeChatIdsProvider) as Set<String>).contains(chatId) ||
-      (ref.read(onlyTasksChatIdsProvider) as Set<String>).contains(chatId) ||
-      (ref.read(activeChatIdsProvider.notifier) as ActiveChatIds).endedHere
-          .contains(chatId) ||
-      !_ChatMessagesDoneRecovery._isThisAccounts(
-        tail.authorUserId ?? ownerId,
-        (ref.read(currentUserProvider2) as User?)?.id,
-      )) {
+  if (!serverWritesAnswerIn(ref, chatId, messages, ownerId: ownerId) ||
+      messages.last.isStreaming) {
     return messages;
   }
   return [
     ...messages.take(messages.length - 1),
-    tail.copyWith(isStreaming: true),
+    messages.last.copyWith(isStreaming: true),
   ];
+}
+
+/// Whether the server of Open WebUI chat [chatId] is writing the answer that ends
+/// [messages], a stored copy, for this account: the copy has it as not done, as one that
+/// a crash left running is too, and the server says that it answers there.
+bool serverWritesAnswerIn(
+  dynamic ref,
+  String chatId,
+  List<ChatMessage> messages, {
+  required String? ownerId,
+}) {
+  final tail = messages.lastOrNull;
+  final transport = tail?.metadata?['transport'];
+  return tail != null &&
+      tail.role == 'assistant' &&
+      transport != kDirectTransport &&
+      transport != kHermesTransport &&
+      _ChatMessagesDoneRecovery._serverReportsRunning(tail) &&
+      (ref.read(activeChatIdsProvider) as Set<String>).contains(chatId) &&
+      !(ref.read(onlyTasksChatIdsProvider) as Set<String>).contains(chatId) &&
+      !(ref.read(activeChatIdsProvider.notifier) as ActiveChatIds).endedHere
+          .contains(chatId) &&
+      _ChatMessagesDoneRecovery._isThisAccounts(
+        tail.authorUserId ?? ownerId,
+        (ref.read(currentUserProvider2) as User?)?.id,
+      );
 }
 
 /// Of a stored chat open nowhere: whether a reply runs in [messages], and

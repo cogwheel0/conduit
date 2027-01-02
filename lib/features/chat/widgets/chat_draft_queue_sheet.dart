@@ -646,11 +646,9 @@ class _ChatDraftQueueSheetState extends ConsumerState<ChatDraftQueueSheet>
             Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: SheetTitle(
                     l10n.queuedDraftsTitle,
                     style: theme.headingSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 SheetCloseButton(

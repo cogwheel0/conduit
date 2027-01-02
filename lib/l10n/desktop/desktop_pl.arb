@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Zostanie usunięty u wszystkich, którym jest udostępniony, razem ze wszystkim, co w nim zapisano. Tej czynności nie można cofnąć.",
   "desktopArtifactNotDeleted": "Artefakt nie został usunięty.",
   "desktopArtifactDeleteOffline": "Twój serwer jest nieosiągalny, więc artefakt mógł nie zostać usunięty.",
-  "desktopArtifactOpen": "Otwórz"
+  "desktopArtifactOpen": "Otwórz",
+  "desktopHoldToTalkKey": "Możesz też przytrzymać {keys}.",
+  "desktopCallHoldToTalk": "Przytrzymaj mikrofon lub {keys}, aby mówić"
 }

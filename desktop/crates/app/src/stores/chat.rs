@@ -339,6 +339,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         changed_files: None,
         made_artifacts: None,
         made_items: None,
+        hermes_shown: None,
         hermes_error: None,
         group: None,
     }
@@ -346,7 +347,8 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
 
 /// Whether `blocks` draw anything in the answer's body: a text with more
 /// than white space, a status with a line to show, files, or any other
-/// section. Sources and suggestions are drawn under the answer, not in it.
+/// section. Sources and suggestions are drawn under the answer, not in it, and
+/// what Hermes wanted to show is no words of it.
 pub fn shows_anything(blocks: &[MessageBlockDto]) -> bool {
     blocks.iter().any(shows)
 }
@@ -357,9 +359,10 @@ pub fn shows(block: &MessageBlockDto) -> bool {
     let words = |s: Option<&str>| s.is_some_and(|s| !s.trim().is_empty());
     match block.kind {
         MessageBlockKind::Text => words(block.markdown.as_deref()),
-        MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
-            false
-        }
+        MessageBlockKind::Sources
+        | MessageBlockKind::FollowUps
+        | MessageBlockKind::HermesShown
+        | MessageBlockKind::Unknown => false,
         MessageBlockKind::Files => block.files.as_ref().is_some_and(|f| !f.is_empty()),
         MessageBlockKind::Status => {
             words(block.summary.as_deref())
@@ -7614,6 +7617,7 @@ mod tests {
         assert!(!shows_anything(&[
             empty_block(MessageBlockKind::Sources),
             empty_block(MessageBlockKind::FollowUps),
+            empty_block(MessageBlockKind::HermesShown),
             empty_block(MessageBlockKind::Status),
             empty_block(MessageBlockKind::Files),
             text(""),

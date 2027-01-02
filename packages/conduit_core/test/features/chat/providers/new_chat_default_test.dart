@@ -144,8 +144,10 @@ final class _Discovery extends DirectModelDiscoveryController {
 }
 
 final class _Settings extends AppSettingsNotifier {
+  _Settings(this.chosen);
+  final String? chosen;
   @override
-  AppSettings build() => const AppSettings();
+  AppSettings build() => AppSettings(defaultModel: chosen);
   void choose(String? id) => state = AppSettings(defaultModel: id);
 }
 
@@ -165,7 +167,7 @@ void main() {
     addTearDown(() => _Storage.kept = null);
   });
 
-  Future<ProviderContainer> app() async {
+  Future<ProviderContainer> app({String? chosen}) async {
     final workers = WorkerManager();
     final registry = DirectModelRegistry();
     final reef = registry.replaceProfileModels(
@@ -191,7 +193,7 @@ void main() {
         authTokenProvider3.overrideWithValue('token'),
         activeServerProvider.overrideWith((ref) async => _account),
         apiServiceProvider.overrideWithValue(api),
-        appSettingsProvider.overrideWith(_Settings.new),
+        appSettingsProvider.overrideWith(() => _Settings(chosen)),
         optimizedStorageServiceProvider.overrideWithValue(_Storage()),
         ...openWebUiStorageOpenOverrides(database: database),
         hermesConfigProvider.overrideWith(_NoHermes.new),
@@ -326,6 +328,16 @@ void main() {
       check(shown(c)).equals('Harbour desk');
       await answered();
       check(shown(c)).equals('Night desk');
+    },
+  );
+
+  test(
+    "a Default Model of Settings that is gone gives way to the server's",
+    () async {
+      final c = await app(chosen: 'retired-desk');
+      startNewChat(c);
+      await pumpEventQueue();
+      check(shown(c)).equals('Harbour desk');
     },
   );
 

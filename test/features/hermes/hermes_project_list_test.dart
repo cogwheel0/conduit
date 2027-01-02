@@ -12,8 +12,10 @@ import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
+import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
+import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -208,6 +210,35 @@ void main() {
     } finally {
       spoken.dispose();
     }
+  });
+
+  testWidgets('a closed project has no dot for a chat whose own row has none', (
+    tester,
+  ) async {
+    final container = await pump(tester, chats, places);
+    await tester.tap(find.text('Harbour'));
+    await tester.pumpAndSettle();
+    final dot = find.byType(SidebarUnreadDot);
+    check(dot.evaluate()).length.equals(1);
+
+    final now = DateTime(2026);
+    container
+        .read(activeConversationProvider.notifier)
+        .set(
+          Conversation(
+            id: 'local:hermes_ferry-times',
+            title: 'Ferry times',
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    await tester.pumpAndSettle();
+    // It opened for the chat, and is closed over it.
+    check(find.text('Ferry times').evaluate()).isNotEmpty();
+    await tester.tap(find.text('Harbour'));
+    await tester.pumpAndSettle();
+    check(find.text('Ferry times').evaluate()).isEmpty();
+    check(dot.evaluate()).isEmpty();
   });
 
   testWidgets('the menu over the chats switches it on and off', (tester) async {

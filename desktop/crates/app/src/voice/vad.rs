@@ -52,6 +52,10 @@ pub struct Endpointer {
     quiet_ms: u32,
     elapsed_ms: u32,
     last_db: f32,
+    /// Held to talk: only the limit ends it.
+    through_pauses: bool,
+    /// From when on it waits for speech.
+    waits_from_ms: u32,
 }
 
 impl Endpointer {
@@ -69,7 +73,19 @@ impl Endpointer {
             quiet_ms: 0,
             elapsed_ms: 0,
             last_db: -120.0,
+            through_pauses: false,
+            waits_from_ms: 0,
         }
+    }
+
+    /// Whether it goes on through pauses, and without a word, as long as the
+    /// microphone is held. Let go, a pause and the wait count from there.
+    pub fn set_through_pauses(&mut self, on: bool) {
+        if self.through_pauses && !on {
+            self.quiet_ms = 0;
+            self.waits_from_ms = self.elapsed_ms;
+        }
+        self.through_pauses = on;
     }
 
     /// Whether speech has been heard yet.
@@ -134,9 +150,11 @@ impl Endpointer {
         }
         if self.elapsed_ms >= self.limit_ms {
             Verdict::Limit
+        } else if self.through_pauses {
+            Verdict::Listening
         } else if self.heard && self.quiet_ms >= self.pause_ms {
             Verdict::EndOfSpeech
-        } else if !self.heard && self.elapsed_ms >= self.no_speech_ms {
+        } else if !self.heard && self.elapsed_ms - self.waits_from_ms >= self.no_speech_ms {
             Verdict::NothingHeard
         } else {
             Verdict::Listening
@@ -185,6 +203,36 @@ mod tests {
         assert_eq!(verdict, Verdict::EndOfSpeech);
         // 0.5 s room + 1.5 s speech + the 1 s pause, within a chunk.
         assert!((3_000..=3_100).contains(&at), "ended at {at} ms");
+    }
+
+    #[test]
+    fn held_to_talk_no_pause_ends_it_until_it_is_let_go() {
+        let mut e = Endpointer::new(1_000, 3_000, 600_000);
+        e.set_through_pauses(true);
+        // Not a word for longer than the wait, then speech and a long pause.
+        assert!(feed(&mut e, &audio(5_000, 0.0)).is_empty());
+        assert!(feed(&mut e, &audio(1_500, 0.3)).is_empty());
+        assert!(feed(&mut e, &audio(4_000, 0.0)).is_empty());
+        // The pause before it was let go doesn't count.
+        e.set_through_pauses(false);
+        assert!(feed(&mut e, &audio(800, 0.0)).is_empty());
+        let ended = feed(&mut e, &audio(600, 0.0));
+        assert_eq!(ended.first().map(|(_, v)| *v), Some(Verdict::EndOfSpeech));
+
+        // Nor does the wait for a first word.
+        let mut e = Endpointer::new(1_000, 3_000, 600_000);
+        e.set_through_pauses(true);
+        assert!(feed(&mut e, &audio(5_000, 0.0)).is_empty());
+        e.set_through_pauses(false);
+        assert!(feed(&mut e, &audio(2_500, 0.0)).is_empty());
+        let ended = feed(&mut e, &audio(1_000, 0.0));
+        assert_eq!(ended.first().map(|(_, v)| *v), Some(Verdict::NothingHeard));
+
+        // The longest dictation ends it all the same.
+        let mut e = Endpointer::new(1_000, 3_000, 2_000);
+        e.set_through_pauses(true);
+        let ended = feed(&mut e, &audio(2_500, 0.3));
+        assert_eq!(ended.first().map(|(_, v)| *v), Some(Verdict::Limit));
     }
 
     #[test]

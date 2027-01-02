@@ -399,6 +399,9 @@ void main() {
         }
         final listed = await models.list(ModelListQuery(temporary: temporary));
         if (named == null) check(listed.selectedId).equals(then);
+        // The picker has the same one at hand.
+        check(listed.defaultId)
+            .equals(offered.contains(conduits) ? conduits : accounts);
         final sending = await models.sending(null, temporary: temporary);
         check(await models.modelOf(sending, named)).equals(then);
         // The chat it was picked in stays on it.

@@ -35,6 +35,7 @@ use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, Task, WeakEntity};
 
 mod call_words;
 mod failures;
+mod held;
 mod target;
 mod voice_provider;
 
@@ -197,6 +198,7 @@ pub struct DictationStore {
     /// What the message that nothing was heard is about, where its owner
     /// takes it back ([`crate::stores::toasts::ToastStore::dismiss_about`]).
     pub silence_about: Option<String>,
+    through_pauses: bool,
     _run: Option<Task<()>>,
     _list: Option<Task<()>>,
     _busy: Option<Task<()>>,
@@ -232,6 +234,7 @@ impl DictationStore {
             last_end: None,
             call: false,
             silence_about: None,
+            through_pauses: false,
             _run: None,
             _list: None,
             _busy: None,
@@ -421,6 +424,7 @@ impl DictationStore {
         }
         self.generation += 1;
         let generation = self.generation;
+        self.through_pauses &= self.call;
         self.phase = Phase::Starting;
         self.notice = None;
         self.level = 0.0;
@@ -525,7 +529,8 @@ impl DictationStore {
         }
         let (tx, rx) = futures::channel::mpsc::unbounded();
         let recognizer = (engine == "device").then(|| recognizer(language));
-        let config = voice::SessionConfig::new(pause, engine != "device");
+        let mut config = voice::SessionConfig::new(pause, engine != "device");
+        config.through_pauses = self.through_pauses;
         self.session = Some(voice::Session::spawn(
             config,
             voice::input_with(self.input.as_ref(), self.call),

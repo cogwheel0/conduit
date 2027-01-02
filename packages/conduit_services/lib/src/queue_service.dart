@@ -54,6 +54,16 @@ extension TurnsQueue on TurnsService {
         chatId: chatId,
         answering: facts.answering,
         stop: facts.stop,
+        // Not beside the Stop of one that a crash left running: nothing would send
+        // what is queued behind it.
+        offer:
+            facts.stop &&
+            serverWritesAnswerIn(
+              _container,
+              chatId,
+              stored.messages,
+              ownerId: stored.userId,
+            ),
       ),
     );
   }

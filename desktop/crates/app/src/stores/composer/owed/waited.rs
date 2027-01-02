@@ -63,7 +63,7 @@ impl Owed {
 const TO_STORE: Duration = Duration::from_millis(500);
 
 enum Waited {
-    Asked(Task<Result<conduit_protocol::Draft, RpcError>>),
+    Asked(Box<Task<Result<conduit_protocol::Draft, RpcError>>>),
     /// The draft is being stored.
     Later,
     Nothing,
@@ -99,7 +99,7 @@ impl ComposerStore {
                     }
                     again = true;
                     let call = match this.update(cx, |s, cx| s.ask_what_waited(owes, cx)) {
-                        Ok(Waited::Asked(call)) => call,
+                        Ok(Waited::Asked(call)) => *call,
                         Ok(Waited::Later) => continue,
                         _ => return,
                     };
@@ -143,6 +143,7 @@ impl ComposerStore {
             model: None,
             account: self.accounts.in_charge.clone(),
             returned: Some(ids.clone()),
+            ..Default::default()
         });
         let key = key.clone();
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
@@ -181,13 +182,14 @@ impl ComposerStore {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
+            ..Default::default()
         });
         self.owed.waited = Some(AskedDraft {
             key,
             models: self.models_now(),
             saved: self.draft_saved.clone(),
         });
-        Waited::Asked(cx.background_spawn(call))
+        Waited::Asked(Box::new(cx.background_spawn(call)))
     }
 
     /// Whether that settles it. If not, it is to be asked for again.

@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "它会对所有共享对象一并删除，其中保存的全部内容也会删除。此操作无法撤销。",
   "desktopArtifactNotDeleted": "工件未被删除。",
   "desktopArtifactDeleteOffline": "无法连接你的服务器，工件可能未被删除。",
-  "desktopArtifactOpen": "打开"
+  "desktopArtifactOpen": "打开",
+  "desktopHoldToTalkKey": "你也可以按住 {keys}。",
+  "desktopCallHoldToTalk": "按住麦克风或 {keys} 说话"
 }

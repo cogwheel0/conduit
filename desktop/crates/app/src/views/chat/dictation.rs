@@ -23,6 +23,7 @@ use gpui_kit::{
 
 use super::composer::ChatComposer;
 use super::rows::queued::https_in_use;
+use crate::hold;
 use crate::keymap::{KeyStroke, describe};
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::dictation::{DictationStore, Notice, Phase, clock, recording_length};
@@ -48,16 +49,34 @@ pub fn mic_button(composer: &Entity<ChatComposer>, enabled: bool, cx: &App) -> A
     let r = cx.conduit().roles;
     let weak = composer.downgrade();
     // SPEC: a 32 round icon button with a 16 glyph.
-    IconButton::new("dictate", IconName::Mic, l10n.start_dictation())
+    let button = IconButton::new("dictate", IconName::Mic, l10n.start_dictation())
         .size(32., 16.)
         .round()
         .color(r.text_subtle)
         .disabled(!enabled)
         .shortcut(conduit_components::views::focus::hints(cx).dictate)
         .on_click(Rc::new(move |_, window, cx| {
-            let _ = weak.update(cx, |c, cx| c.toggle_dictation(window, cx));
-        }))
-        .into_any_element()
+            if !hold::took_click(cx) {
+                let _ = weak.update(cx, |c, cx| c.toggle_dictation(window, cx));
+            }
+        }));
+    held_to_dictate(button, composer, enabled, cx)
+}
+
+/// `button`, held to dictate where Hold to Talk is on.
+fn held_to_dictate(
+    button: IconButton,
+    composer: &Entity<ChatComposer>,
+    enabled: bool,
+    cx: &App,
+) -> AnyElement {
+    if !enabled || !hold::is_on(cx) {
+        return button.into_any_element();
+    }
+    let weak = composer.downgrade();
+    hold::holdable(button, move |by, window, cx| {
+        let _ = weak.update(cx, |c, cx| c.press_to_dictate(by, window, cx));
+    })
 }
 
 /// Where + was, while listening: a mic that breathes (still under Reduce
@@ -170,9 +189,12 @@ pub fn listening_controls(
         .filled(r.primary, r.primary_foreground)
         .shortcut(conduit_components::views::focus::hints(cx).dictate)
         .on_click(Rc::new(move |_, window, cx| {
-            let _ = weak.update(cx, |c, cx| c.stop_dictation(window, cx));
+            if !hold::took_click(cx) {
+                let _ = weak.update(cx, |c, cx| c.stop_dictation(window, cx));
+            }
         }))
     };
+    let stop = held_to_dictate(stop, composer, true, cx);
     div()
         .flex()
         .items_center()

@@ -82,11 +82,12 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
 
   AudioSession? _session;
   AndroidAudioManager? _androidAudioManager;
-  AndroidAudioHardwareMode? _previousAndroidMode;
-  bool? _previousAndroidSpeakerphone;
   bool _speakerphoneEnabled = false;
   bool _speakerphoneChosenByUser = false;
   bool? _accessoryAttached;
+
+  /// Counts what was heard of the devices.
+  int _deviceEvents = 0;
 
   /// The flutter_callkit_incoming call this call runs under on Android, which
   /// the plugin hosts in Telecom (see [_routeAndroidTelecomCall]).
@@ -690,6 +691,16 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       // The call is over. The hardware no longer gets a vote.
       return;
     }
+    final generation = _callGeneration;
+    final event = ++_deviceEvents;
+    final attached =
+        devices.any(_isPlayableAccessory) || await _hasLeAudioHeadset();
+    // What came meanwhile knows better, and the call can be over by now.
+    if (_routeChangesStopped ||
+        generation != _callGeneration ||
+        event != _deviceEvents) {
+      return;
+    }
     if (_manualRouteHeld) {
       // Someone pressed the speaker button, so the hardware no longer gets a
       // vote. It can still have moved the call, though.
@@ -697,7 +708,6 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       return;
     }
 
-    final attached = devices.any(_isPlayableAccessory);
     if (attached == _accessoryAttached) {
       await _syncAndroidRouteAfterDeviceChange();
       return;
@@ -774,6 +784,14 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     return queued;
   }
 
+  /// Whether a headset over LE Audio is there, which audio_session lists without a
+  /// type that it knows.
+  Future<bool> _hasLeAudioHeadset() async {
+    if (!_isAndroid) return false;
+    final types = await readAndroidCommunicationDevices(phase: 'devices');
+    return types?.contains(AndroidVoiceDevice.bleHeadset) ?? false;
+  }
+
   /// Whether an audio accessory is attached, or null when the scan failed.
   Future<bool?> _hasExternalAudioAccessory() async {
     try {
@@ -791,7 +809,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
           'deviceCount': devices.length,
         },
       );
-      return accessories.isNotEmpty;
+      return accessories.isNotEmpty || await _hasLeAudioHeadset();
     } catch (error, stackTrace) {
       DebugLogger.error(
         'audio-accessory-scan-failed',
@@ -868,11 +886,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       // Release the currently selected communication device before re-routing:
       // setCommunicationDevice replaces the route, but leaving SCO running
       // keeps the headset owning playback after switching to the speaker.
-      await safeAndroidRouteCall(
-        () => manager.clearCommunicationDevice(),
-        operation: 'clear-communication-device',
-        phase: phase,
-      );
+      await giveBackAndroidCommunicationDevice(phase: phase);
       await safeAndroidRouteCall(
         () async {
           await manager.setBluetoothScoOn(false);
@@ -911,22 +925,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     final manager = _androidAudioManager ??= AndroidAudioManager();
 
     _claimAndroidRoute();
-    _previousAndroidMode ??= await safeAndroidRouteCall(
-      () => manager.getMode(),
-      operation: 'get-mode',
-      phase: phase,
-    );
-    _previousAndroidSpeakerphone ??= await safeAndroidRouteCall(
-      () => manager.isSpeakerphoneOn(),
-      operation: 'get-speakerphone',
-      phase: phase,
-    );
-
-    final modeSet = await safeAndroidRouteAction(
-      () => manager.setMode(AndroidAudioHardwareMode.inCommunication),
-      operation: 'set-in-communication',
-      phase: phase,
-    );
+    final modeSet = await setAndroidCommunicationMode(true, phase: phase);
     await _routeAndroidTelecomCall(phase: phase);
     if (_speakerphoneEnabled) {
       final loudspeaker = await _routeAndroidToLoudspeaker(
@@ -949,12 +948,11 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     // so the system is sending the call to the headset or earpiece on its own.
     // Grabbing SCO is a preference on top of that, and failing to get it (a
     // wired headset, no Bluetooth at all) is not a failed reroute.
-    final selected = await selectAndroidCommunicationDevice(
-      manager,
-      AndroidAudioDeviceType.bluetoothSco,
+    final selected = await chooseAndroidCommunicationDevice(
+      AndroidVoiceDevice.headsets,
       phase: phase,
     );
-    if (!selected) {
+    if (selected == null) {
       await safeAndroidRouteCall(
         () async {
           await manager.startBluetoothSco();
@@ -976,7 +974,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       DebugLogger.warning(
         'android-earpiece-route-refused',
         scope: 'voice/audio-route',
-        data: {'phase': phase, 'bluetoothSco': selected},
+        data: {'phase': phase, 'bluetoothSco': selected != null},
       );
     }
     return (applied: modeSet && loudspeaker != true, loudspeaker: loudspeaker);
@@ -1021,14 +1019,9 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     AndroidAudioManager manager, {
     required String phase,
   }) async {
-    final selected = await safeAndroidRouteCall(
-      () async => (device: await manager.getCommunicationDevice()),
-      operation: 'get-communication-device',
-      phase: phase,
-    );
-    final device = selected?.device;
-    if (device != null) {
-      return device.type == AndroidAudioDeviceType.builtInSpeaker;
+    final selected = await readAndroidCommunicationDevice(phase: phase);
+    if (selected?.type case final type?) {
+      return type == AndroidVoiceDevice.builtInSpeaker;
     }
     // No communication device to go on (Android 11 and older, or nothing
     // selected), so fall back to the legacy flag.
@@ -1053,29 +1046,24 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     // setSpeakerphoneOn is deprecated and is a no-op on Android 12+ once a
     // communication device is selected, so route to the built-in speaker
     // explicitly and keep the legacy call as the pre-31 fallback.
-    final routed = await selectAndroidCommunicationDevice(
-      manager,
-      AndroidAudioDeviceType.builtInSpeaker,
-      phase: phase,
-    );
+    final routed =
+        await chooseAndroidCommunicationDevice(const [
+          AndroidVoiceDevice.builtInSpeaker,
+        ], phase: phase) !=
+        null;
     var loudspeaker = false;
     // What the platform last said about the route, if it said anything.
     bool? readBack;
     String? deviceReadBack;
     bool? speakerphoneReadBack;
     if (routed) {
-      final selected = await safeAndroidRouteCall(
-        () async => (device: await manager.getCommunicationDevice()),
-        operation: 'get-communication-device',
-        phase: phase,
-      );
+      final selected = await readAndroidCommunicationDevice(phase: phase);
       if (selected == null) {
         loudspeaker = true;
       } else {
-        loudspeaker =
-            selected.device?.type == AndroidAudioDeviceType.builtInSpeaker;
+        loudspeaker = selected.type == AndroidVoiceDevice.builtInSpeaker;
         readBack = loudspeaker;
-        deviceReadBack = selected.device?.type.name ?? 'none';
+        deviceReadBack = '${selected.type ?? 'none'}';
       }
     }
     if (!loudspeaker) {
@@ -1084,8 +1072,7 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
         // Release that selection first: setSpeakerphoneOn is ignored while a
         // communication device stays selected, so the fallback would not
         // move the route either.
-        await safeAndroidRouteCall(
-          () => manager.clearCommunicationDevice(),
+        await giveBackAndroidCommunicationDevice(
           operation: 'clear-rejected-communication-device',
           phase: phase,
         );
@@ -1130,16 +1117,10 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   }
 
   /// Takes the Android call route over from any coordinator still holding
-  /// it. That coordinator's call is ending, and the state it saved from before
-  /// its call is what to hand back when this call ends, not the call mode it
-  /// leaves behind.
+  /// it. That coordinator's call is ending, and it leaves alone from here on
+  /// what this one hands back.
   void _claimAndroidRoute() {
-    final owner = _androidRouteOwner;
-    if (identical(owner, this)) return;
-    if (owner != null) {
-      _previousAndroidMode ??= owner._previousAndroidMode;
-      _previousAndroidSpeakerphone ??= owner._previousAndroidSpeakerphone;
-    }
+    if (identical(_androidRouteOwner, this)) return;
     _androidRouteOwner = this;
     _androidTelecomCallChannel.setMethodCallHandler(_handleAndroidTelecomCall);
   }
@@ -1180,6 +1161,10 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     });
   }
 
+  /// Withdraws what the call asked of Android. Nothing read before the call is
+  /// put back: Android answers for the whole phone, so that can be Telecom's
+  /// mode and loudspeaker for this very call, and asking for them would leave
+  /// requests of this app's that last as long as its process.
   Future<void> _restoreAndroidVoiceRoute() async {
     if (!_isAndroid) {
       return;
@@ -1190,17 +1175,13 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       return;
     }
 
-    // A replacement call that claims the route meanwhile has inherited what
-    // to restore, so stop before touching its route. A call already on the
-    // wire reaches the platform ahead of anything the replacement sends.
+    // A replacement call that claims the route meanwhile hands it back itself,
+    // so stop before touching its route. A call already on the wire reaches the
+    // platform ahead of anything the replacement sends.
     bool ownsRoute() => identical(_androidRouteOwner, this);
     try {
       if (!ownsRoute()) return;
-      await safeAndroidRouteCall(
-        () => manager.clearCommunicationDevice(),
-        operation: 'clear-communication-device',
-        phase: 'deactivate',
-      );
+      await giveBackAndroidCommunicationDevice(phase: 'deactivate');
       if (!ownsRoute()) return;
       await safeAndroidRouteCall(
         () async {
@@ -1212,32 +1193,19 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
         phase: 'deactivate',
       );
 
-      final previousSpeakerphone = _previousAndroidSpeakerphone;
-      if (previousSpeakerphone != null) {
-        if (!ownsRoute()) return;
-        await safeAndroidRouteCall(
-          () => manager.setSpeakerphoneOn(previousSpeakerphone),
-          operation: 'restore-speakerphone',
-          phase: 'deactivate',
-        );
-      }
-
-      final previousMode = _previousAndroidMode;
-      if (previousMode != null) {
-        if (!ownsRoute()) return;
-        await safeAndroidRouteCall(
-          () => manager.setMode(previousMode),
-          operation: 'restore-mode',
-          phase: 'deactivate',
-        );
-      }
+      if (!ownsRoute()) return;
+      await safeAndroidRouteCall(
+        () => manager.setSpeakerphoneOn(false),
+        operation: 'restore-speakerphone',
+        phase: 'deactivate',
+      );
+      if (!ownsRoute()) return;
+      await setAndroidCommunicationMode(false, phase: 'deactivate');
     } finally {
       if (ownsRoute()) {
         _androidRouteOwner = null;
         _androidTelecomCallChannel.setMethodCallHandler(null);
       }
-      _previousAndroidMode = null;
-      _previousAndroidSpeakerphone = null;
     }
   }
 

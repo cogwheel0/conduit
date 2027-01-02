@@ -485,7 +485,12 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
         );
         return availableMatch;
       }
-      final cachedMatch = await selectCachedModel(storage, storedDefaultId);
+      // One that is gone gives way to the server's default.
+      final cachedMatch = await selectCachedModel(
+        storage,
+        storedDefaultId,
+        onlyDesired: true,
+      );
       if (!ref.mounted) return null;
       reviewerRedirect = reviewerRedirectAfterAwait();
       if (reviewerRedirect != null) return await reviewerRedirect;

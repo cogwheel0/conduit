@@ -35,7 +35,7 @@ use conduit_protocol::{
     ChannelAppAction, ChannelAppReplyEvent, ChannelDetails, ChannelFocus, ChannelMessageDto,
     ChannelMessageEdit, ChannelMessageRef, ChannelMessages, ChannelMessagesChanged,
     ChannelMessagesQuery, ChannelPin, ChannelPost, ChannelReact, ChannelRef, ChannelTyping,
-    ComposerMentionDto, ErrorCode, Event, events, methods,
+    ComposerMentionDto, DraftAnswerDto, ErrorCode, Event, events, methods,
 };
 use gpui_kit::{App, AppContext as _, AsyncApp, Context, EventEmitter, Task, WeakEntity};
 
@@ -316,6 +316,8 @@ pub struct ChannelStore {
     edits: edits::Edits,
     /// The message the next post answers (an inline reply).
     pub replying_to: Option<String>,
+    /// That of the words kept here, as it was then: it may not be among those read.
+    pub kept_answer: Option<DraftAnswerDto>,
     /// Messages the server doesn't have, in the order written ([`sending`]).
     sending: Vec<sending::Sending>,
     sent_count: u64,
@@ -361,6 +363,7 @@ impl ChannelStore {
             edit_draft: None,
             edits: Default::default(),
             replying_to: None,
+            kept_answer: None,
             sending: vec![],
             sent_count: 0,
             closed: false,
@@ -676,6 +679,12 @@ impl ChannelStore {
             self.replying_to = id;
             self.changed(cx);
         }
+    }
+
+    /// Who wrote message `id`, if that is the [`Self::kept_answer`].
+    pub fn kept_name(&self, id: &str) -> Option<String> {
+        let kept = self.kept_answer.as_ref().filter(|a| a.id == id)?;
+        Some(kept.name.trim().to_string()).filter(|name| !name.is_empty())
     }
 
     // ── One message ─────────────────────────────────────────────────────

@@ -7179,7 +7179,7 @@ public struct AutomationDraftState: Codable, Equatable, Sendable {
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
+/// 5. [madeArtifacts], [madeItems], then [hermesShown] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -7267,6 +7267,10 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// ([MessageBlockDto.madeItems]): one chip each, under those of
   /// [madeArtifacts].
   case madeItems
+  /// What a Hermes agent asked its own desktop app to show beside the chat
+  /// ([MessageBlockDto.hermesShown]). The model was told that it is open: a
+  /// line for each says what it was.
+  case hermesShown
   /// A value this build does not know, from a newer core, kept as it came.
   case unknown(String)
 
@@ -7289,6 +7293,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "compaction": self = .compaction
     case "madeArtifacts": self = .madeArtifacts
     case "madeItems": self = .madeItems
+    case "hermesShown": self = .hermesShown
     default: self = .unknown(rawValue)
     }
   }
@@ -7313,6 +7318,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .compaction: return "compaction"
     case .madeArtifacts: return "madeArtifacts"
     case .madeItems: return "madeItems"
+    case .hermesShown: return "hermesShown"
     case .unknown(let raw): return raw
     }
   }
@@ -7324,6 +7330,90 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.singleValueContainer()
     try container.encode(rawValue)
+  }
+}
+
+/// Where a [HermesShownDto] is.
+public enum HermesShownPlaceDto: Codable, Hashable, Sendable {
+  /// A web page: a press opens [HermesShownDto.target] as it would a link in
+  /// the answer, through the same check.
+  case web
+  /// On the computer Hermes runs on: offer to copy it, and open nothing. The
+  /// same name here is another file, or another server.
+  case hermesComputer
+  /// Nothing that may be opened: offer to copy it.
+  case other
+  /// A value this build does not know, from a newer core, kept as it came.
+  case unknown(String)
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "web": self = .web
+    case "hermesComputer": self = .hermesComputer
+    case "other": self = .other
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  /// The value as it goes on the wire.
+  public var rawValue: String {
+    switch self {
+    case .web: return "web"
+    case .hermesComputer: return "hermesComputer"
+    case .other: return "other"
+    case .unknown(let raw): return raw
+    }
+  }
+
+  public init(from decoder: Decoder) throws {
+    self.init(rawValue: try decoder.singleValueContainer().decode(String.self))
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.singleValueContainer()
+    try container.encode(rawValue)
+  }
+}
+
+/// An address or a file a Hermes agent asked to have shown. Never opened by
+/// itself.
+public struct HermesShownDto: Codable, Equatable, Sendable {
+  /// The address or the path, always shown whole.
+  public var target: String
+  /// The model's words for it: plain text on one line, never markdown, and
+  /// shown and read out after [target]. Null when it gave none, or some that
+  /// could pass for an address.
+  public var label: String?
+  public var place: HermesShownPlaceDto
+
+  public init(
+    target: String,
+    label: String? = nil,
+    place: HermesShownPlaceDto
+  ) {
+    self.target = target
+    self.label = label
+    self.place = place
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case target
+    case label
+    case place
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.target = try container.decode(String.self, forKey: .target)
+    self.label = try container.decodeIfPresent(String.self, forKey: .label)
+    self.place = try container.decode(HermesShownPlaceDto.self, forKey: .place)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.target, forKey: .target)
+    try container.encodeIfPresent(self.label, forKey: .label)
+    try container.encode(self.place, forKey: .place)
   }
 }
 
@@ -7754,6 +7844,9 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
   public var madeArtifacts: [MadeArtifactDto]?
   /// `madeItems`: in the order the answer last changed them.
   public var madeItems: [MadeItemDto]?
+  /// `hermesShown`: each target once, in the order they were asked for, the
+  /// last five.
+  public var hermesShown: [HermesShownDto]?
   /// `changedFiles`: each changed file, in the order the tools changed
   /// them.
   public var changedFiles: [ChangedFileDto]?
@@ -7792,6 +7885,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     embeds: [EmbedDto]? = nil,
     madeArtifacts: [MadeArtifactDto]? = nil,
     madeItems: [MadeItemDto]? = nil,
+    hermesShown: [HermesShownDto]? = nil,
     changedFiles: [ChangedFileDto]? = nil,
     hermesError: HermesErrorDto? = nil,
     group: SectionGroupDto? = nil
@@ -7823,6 +7917,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = embeds
     self.madeArtifacts = madeArtifacts
     self.madeItems = madeItems
+    self.hermesShown = hermesShown
     self.changedFiles = changedFiles
     self.hermesError = hermesError
     self.group = group
@@ -7856,6 +7951,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     case embeds
     case madeArtifacts
     case madeItems
+    case hermesShown
     case changedFiles
     case hermesError
     case group
@@ -7890,6 +7986,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     self.embeds = try container.decodeIfPresent([EmbedDto].self, forKey: .embeds)
     self.madeArtifacts = try container.decodeIfPresent([MadeArtifactDto].self, forKey: .madeArtifacts)
     self.madeItems = try container.decodeIfPresent([MadeItemDto].self, forKey: .madeItems)
+    self.hermesShown = try container.decodeIfPresent([HermesShownDto].self, forKey: .hermesShown)
     self.changedFiles = try container.decodeIfPresent([ChangedFileDto].self, forKey: .changedFiles)
     self.hermesError = try container.decodeIfPresent(HermesErrorDto.self, forKey: .hermesError)
     self.group = try container.decodeIfPresent(SectionGroupDto.self, forKey: .group)
@@ -7924,6 +8021,7 @@ public struct MessageBlockDto: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.embeds, forKey: .embeds)
     try container.encodeIfPresent(self.madeArtifacts, forKey: .madeArtifacts)
     try container.encodeIfPresent(self.madeItems, forKey: .madeItems)
+    try container.encodeIfPresent(self.hermesShown, forKey: .hermesShown)
     try container.encodeIfPresent(self.changedFiles, forKey: .changedFiles)
     try container.encodeIfPresent(self.hermesError, forKey: .hermesError)
     try container.encodeIfPresent(self.group, forKey: .group)
@@ -39819,37 +39917,59 @@ public struct RenderedPrompt: Codable, Equatable, Sendable {
   }
 }
 
-/// Names a composer's draft: a stored chat's, or a new chat's (in a
-/// folder, or none). Params for `drafts.get`.
+/// Names a composer's draft: a stored chat's, a new chat's (in a folder, or
+/// none), or a channel's. Params for `drafts.get`.
 public struct DraftRef: Codable, Equatable, Sendable {
   /// Null for a chat not started yet.
   public var chatId: String?
   /// A new chat's folder ("New Chat in Folder"); ignored with a [chatId].
   public var folderId: String?
+  /// A channel's message box, and no chat's.
+  public var channelId: String?
+  /// The box of the thread of this message in [channelId].
+  public var threadId: String?
+  /// Of a channel: the account it is in. Refused (`auth.sessionExpired`) once
+  /// another one is in use.
+  public var account: String?
 
   public init(
     chatId: String? = nil,
-    folderId: String? = nil
+    folderId: String? = nil,
+    channelId: String? = nil,
+    threadId: String? = nil,
+    account: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
+    self.channelId = channelId
+    self.threadId = threadId
+    self.account = account
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case folderId
+    case channelId
+    case threadId
+    case account
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.channelId = try container.decodeIfPresent(String.self, forKey: .channelId)
+    self.threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+    self.account = try container.decodeIfPresent(String.self, forKey: .account)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encodeIfPresent(self.channelId, forKey: .channelId)
+    try container.encodeIfPresent(self.threadId, forKey: .threadId)
+    try container.encodeIfPresent(self.account, forKey: .account)
   }
 }
 
@@ -39880,6 +40000,12 @@ public struct DraftSave: Codable, Equatable, Sendable {
   /// the draft's from now on, and [text] and [items] take its place. Alone, that
   /// is all it says. One that isn't named stays as it is, whatever is stored.
   public var returned: [String]?
+  /// As in [DraftRef]. Such a box keeps [text] with its [mentions], and [answers].
+  public var channelId: String?
+  public var threadId: String?
+  /// The message that [text] answers in a channel: null beside a text clears what
+  /// was stored.
+  public var answers: DraftAnswerDto?
 
   public init(
     chatId: String? = nil,
@@ -39889,7 +40015,10 @@ public struct DraftSave: Codable, Equatable, Sendable {
     items: [DraftItemDto]? = nil,
     model: String? = nil,
     account: String? = nil,
-    returned: [String]? = nil
+    returned: [String]? = nil,
+    channelId: String? = nil,
+    threadId: String? = nil,
+    answers: DraftAnswerDto? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
@@ -39899,6 +40028,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.model = model
     self.account = account
     self.returned = returned
+    self.channelId = channelId
+    self.threadId = threadId
+    self.answers = answers
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39910,6 +40042,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case model
     case account
     case returned
+    case channelId
+    case threadId
+    case answers
   }
 
   public init(from decoder: Decoder) throws {
@@ -39922,6 +40057,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
     self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
+    self.channelId = try container.decodeIfPresent(String.self, forKey: .channelId)
+    self.threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+    self.answers = try container.decodeIfPresent(DraftAnswerDto.self, forKey: .answers)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39934,6 +40072,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
     try container.encodeIfPresent(self.returned, forKey: .returned)
+    try container.encodeIfPresent(self.channelId, forKey: .channelId)
+    try container.encodeIfPresent(self.threadId, forKey: .threadId)
+    try container.encodeIfPresent(self.answers, forKey: .answers)
   }
 }
 
@@ -39963,6 +40104,9 @@ public struct Draft: Codable, Equatable, Sendable {
   /// They are kept beside the draft until a save names them
   /// ([DraftSave.returned]): this answer can be lost, or come too late.
   public var returned: [String]?
+  /// The message that [text] answers in a channel, as it was then. It can be gone
+  /// by now: the words go out as an ordinary message then.
+  public var answers: DraftAnswerDto?
 
   public init(
     text: String = "",
@@ -39971,7 +40115,8 @@ public struct Draft: Codable, Equatable, Sendable {
     items: [DraftItemDto]? = nil,
     model: DraftModelDto? = nil,
     keptIn: String? = nil,
-    returned: [String]? = nil
+    returned: [String]? = nil,
+    answers: DraftAnswerDto? = nil
   ) {
     self.text = text
     self.mentions = mentions
@@ -39980,6 +40125,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.model = model
     self.keptIn = keptIn
     self.returned = returned
+    self.answers = answers
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39990,6 +40136,7 @@ public struct Draft: Codable, Equatable, Sendable {
     case model
     case keptIn
     case returned
+    case answers
   }
 
   public init(from decoder: Decoder) throws {
@@ -40001,6 +40148,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
     self.keptIn = try container.decodeIfPresent(String.self, forKey: .keptIn)
     self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
+    self.answers = try container.decodeIfPresent(DraftAnswerDto.self, forKey: .answers)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -40012,6 +40160,45 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.keptIn, forKey: .keptIn)
     try container.encodeIfPresent(self.returned, forKey: .returned)
+    try container.encodeIfPresent(self.answers, forKey: .answers)
+  }
+}
+
+/// A channel's message that unsent words answer.
+public struct DraftAnswerDto: Codable, Equatable, Sendable {
+  public var id: String
+  /// Who wrote it, and its text.
+  public var name: String
+  public var text: String
+
+  public init(
+    id: String,
+    name: String = "",
+    text: String = ""
+  ) {
+    self.id = id
+    self.name = name
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.text, forKey: .text)
   }
 }
 
@@ -60768,6 +60955,7 @@ public enum Conformance {
     "DirectTestResult",
     "DirectVoiceProviderDto",
     "Draft",
+    "DraftAnswerDto",
     "DraftFileDto",
     "DraftItemDto",
     "DraftModelDto",
@@ -60938,6 +61126,7 @@ public enum Conformance {
     "HermesSettings",
     "HermesSettingsDto",
     "HermesSettingsEdit",
+    "HermesShownDto",
     "HermesSideTaskDto",
     "HermesSideTaskRef",
     "HermesSideTaskStart",
@@ -61679,6 +61868,7 @@ public enum Conformance {
     case "DirectTestResult": return try json.roundTrip(DirectTestResult.self)
     case "DirectVoiceProviderDto": return try json.roundTrip(DirectVoiceProviderDto.self)
     case "Draft": return try json.roundTrip(Draft.self)
+    case "DraftAnswerDto": return try json.roundTrip(DraftAnswerDto.self)
     case "DraftFileDto": return try json.roundTrip(DraftFileDto.self)
     case "DraftItemDto": return try json.roundTrip(DraftItemDto.self)
     case "DraftModelDto": return try json.roundTrip(DraftModelDto.self)
@@ -61849,6 +62039,7 @@ public enum Conformance {
     case "HermesSettings": return try json.roundTrip(HermesSettings.self)
     case "HermesSettingsDto": return try json.roundTrip(HermesSettingsDto.self)
     case "HermesSettingsEdit": return try json.roundTrip(HermesSettingsEdit.self)
+    case "HermesShownDto": return try json.roundTrip(HermesShownDto.self)
     case "HermesSideTaskDto": return try json.roundTrip(HermesSideTaskDto.self)
     case "HermesSideTaskRef": return try json.roundTrip(HermesSideTaskRef.self)
     case "HermesSideTaskStart": return try json.roundTrip(HermesSideTaskStart.self)
@@ -62602,12 +62793,13 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x59ee16bf9d73, // dto Draft
+  0x09635800a720, // dto Draft
+  0x29eed8c8a10d, // dto DraftAnswerDto
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
   0xbf6f48210bbf, // dto DraftModelDto
-  0xa8d70f7a0ad8, // dto DraftRef
-  0x3d51f691c3f2, // dto DraftSave
+  0x5bb44f34a3fb, // dto DraftRef
+  0xdcfc533782a0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument
@@ -62773,6 +62965,7 @@ let wireEntries: [UInt64] = [
   0x984ee9a8c877, // dto HermesSettings
   0x51accdfd3ca9, // dto HermesSettingsDto
   0x16df770505e8, // dto HermesSettingsEdit
+  0x511f92f34e7b, // dto HermesShownDto
   0x64354808cd8d, // dto HermesSideTaskDto
   0x4dcf2148e5a9, // dto HermesSideTaskRef
   0x4aec7b0b86ef, // dto HermesSideTaskStart
@@ -62872,7 +63065,7 @@ let wireEntries: [UInt64] = [
   0x7b0eefb814d0, // dto MergeProgress
   0x0cf1cef07a5b, // dto MergeStarted
   0x903c165da3d4, // dto MergeTurn
-  0x6630b521bcc4, // dto MessageBlockDto
+  0x0c68857e5347, // dto MessageBlockDto
   0xcdc1981f8dda, // dto MessageCopyRef
   0x2f635df5ad98, // dto MessageCopyText
   0xb430e5819542, // dto MessagePairAdded
@@ -63283,6 +63476,7 @@ let wireEntries: [UInt64] = [
   0x8bb580ecacac, // enum HermesSearchTitlesOnly
   0x5dc8a3e75355, // enum HermesSettingOutcome
   0x6cc1d754a01e, // enum HermesSettingReason
+  0xc31957ce552f, // enum HermesShownPlaceDto
   0xf3aa7dbba99a, // enum HostNamespace
   0x5f53bccc004c, // enum LibreChatProbeOutcome
   0x08ac1cb66fcf, // enum LibreChatSessionPhase
@@ -63295,7 +63489,7 @@ let wireEntries: [UInt64] = [
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0x2894e1398b93, // enum MessageBlockKind
+  0x4a88437894a8, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel
