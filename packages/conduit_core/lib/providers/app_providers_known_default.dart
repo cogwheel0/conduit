@@ -222,7 +222,10 @@ final _accountConnectionsUnreadProvider = Provider<bool>((ref) {
   }
   // Open WebUI 0.13.4 and later keep none, and leave this out.
   final config = ref.watch(backendConfigProvider).value;
-  return config == null || (config.enableDirectConnections ?? false);
+  // The one kept can be that of the server used before.
+  return config == null ||
+      config.serverId != ref.watch(apiServiceProvider)?.serverConfig.id ||
+      (config.enableDirectConnections ?? false);
 });
 
 /// The Hermes model that new chats start on: the Default Model in Settings while
