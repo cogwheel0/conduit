@@ -318,6 +318,7 @@ pub struct ChannelStore {
     pub replying_to: Option<String>,
     /// That of the words kept here, as it was then: it may not be among those read.
     pub kept_answer: Option<DraftAnswerDto>,
+    answer_gone: answer_gone::AnswerGone,
     /// Messages the server doesn't have, in the order written ([`sending`]).
     sending: Vec<sending::Sending>,
     sent_count: u64,
@@ -364,6 +365,7 @@ impl ChannelStore {
             edits: Default::default(),
             replying_to: None,
             kept_answer: None,
+            answer_gone: Default::default(),
             sending: vec![],
             sent_count: 0,
             closed: false,
@@ -395,6 +397,7 @@ impl ChannelStore {
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.open_waiting_edit();
+        self.follow_answer(cx);
         self.revision += 1;
         cx.notify();
     }
@@ -803,6 +806,7 @@ impl ChannelStore {
                 message_id: id.to_string(),
             });
         let id = id.to_string();
+        self.deletes(&id, true, cx);
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
@@ -822,6 +826,7 @@ impl ChannelStore {
                 }
                 Err(e) => {
                     log::warn!("channels.deleteMessage: {e}");
+                    s.deletes(&id, false, cx);
                     cx.emit(ChannelStoreEvent::Failed(Failure::Delete));
                 }
             });
@@ -1066,6 +1071,7 @@ pub fn focus(rpc: &Rpc, id: Option<String>, cx: &mut App) {
     .detach();
 }
 
+mod answer_gone;
 pub mod edits;
 #[cfg(test)]
 mod live_changes;
@@ -1115,7 +1121,7 @@ pub mod tests {
         }
     }
 
-    fn change(upserts: Vec<ChannelMessageDto>, removed: &[&str]) -> ChannelMessagesChanged {
+    pub fn change(upserts: Vec<ChannelMessageDto>, removed: &[&str]) -> ChannelMessagesChanged {
         ChannelMessagesChanged {
             channel_id: "c1".into(),
             parent_id: None,

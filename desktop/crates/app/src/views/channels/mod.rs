@@ -26,6 +26,7 @@ mod kept_boxes;
 pub mod link;
 pub mod members;
 pub mod model;
+mod reply_bar;
 pub mod timeline;
 mod typing;
 pub mod unsent;
@@ -211,8 +212,10 @@ impl ChannelPane {
                 w.replying_to.clone(),
             )
         };
+        let server = (stores.accounts.read(cx).active()).map(|a| a.connection.url.clone());
         store.update(cx, |s, cx| {
             s.take_back(unsent, cx);
+            s.on_server(server, cx);
             s.reply_to(replying_to, cx);
             if let Some((id, in_thread, text)) = edit {
                 s.start_editing(Some(id), in_thread, cx);
@@ -835,55 +838,6 @@ impl ChannelPane {
     }
 
     // ── Drawing ─────────────────────────────────────────────────────────
-
-    fn reply_bar(&self, l: &L10n, t: &ConduitTheme, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let store = self.store.read(cx);
-        let id = store.replying_to.clone()?;
-        let name = store
-            .message(&id)
-            .map(|m| timeline::sender_name(m, l))
-            .or_else(|| store.kept_name(&id))
-            .unwrap_or_else(|| l.channel_unknown_member());
-        let r = t.roles;
-        let store = self.store.downgrade();
-        Some(
-            div()
-                .id("channel-replying")
-                .role(Role::Status)
-                .aria_label(SharedString::from(l.replying_to_user(&name)))
-                .mx(px(4.))
-                .mb(px(6.))
-                .px(px(10.))
-                .h(px(30.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .rounded(t.control_radius())
-                .bg(with_alpha(r.text, 0.05))
-                .child(icon(IconName::Reply, 14., r.text_subtle))
-                .child(
-                    div()
-                        .flex_1()
-                        .truncate()
-                        .text_size(px(t.metrics.small))
-                        .text_color(r.text_subtle)
-                        .child(SharedString::from(l.replying_to_user(&name))),
-                )
-                .child(
-                    IconButton::new(
-                        "channel-reply-cancel",
-                        IconName::X,
-                        l.desktop_channel_cancel_reply(),
-                    )
-                    .size(22., 12.)
-                    .round()
-                    .on_click(Rc::new(move |_, _, cx| {
-                        let _ = store.update(cx, |s, cx| s.reply_to(None, cx));
-                    })),
-                )
-                .into_any_element(),
-        )
-    }
 
     /// The message box. Where the account may not post, "Read-only" in its
     /// place, and over a box that still holds words: the server may have

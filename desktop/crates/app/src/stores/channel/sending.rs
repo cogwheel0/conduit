@@ -142,7 +142,8 @@ impl ChannelStore {
             self.say_typing(stop, cx);
         }
         let answers = if written.parent_id.is_none() {
-            self.replying_to.take()
+            let gone = self.answers_gone();
+            self.replying_to.take().filter(|_| !gone)
         } else {
             None
         };
