@@ -143,6 +143,8 @@ class AdaptiveTextField extends StatelessWidget {
       magnifierConfiguration: nativeIosTextMagnifierConfiguration,
       style: style,
       textAlign: textAlign,
+      // Centred, a placeholder of more lines than the text runs out below.
+      textAlignVertical: maxLines == 1 ? null : TextAlignVertical.top,
       maxLines: maxLines,
       minLines: minLines,
       maxLength: maxLength,

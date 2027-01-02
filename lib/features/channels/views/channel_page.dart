@@ -1540,10 +1540,15 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   }) {
     if (messages.isEmpty) {
       return Center(
-        child: Text(
-          l10n?.channelNoMessages ?? 'No messages yet. Start the conversation!',
-          style: AppTypography.bodyMediumStyle.copyWith(
-            color: theme.textSecondary,
+        child: Padding(
+          padding: const EdgeInsets.all(Spacing.lg),
+          child: Text(
+            l10n?.channelNoMessages ??
+                'No messages yet. Start the conversation!',
+            textAlign: TextAlign.center,
+            style: AppTypography.bodyMediumStyle.copyWith(
+              color: theme.textSecondary,
+            ),
           ),
         ),
       );

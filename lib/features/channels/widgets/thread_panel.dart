@@ -503,7 +503,12 @@ class _ThreadStatus extends StatelessWidget {
     return SliverFillRemaining(
       hasScrollBody: false,
       child: Padding(
-        padding: EdgeInsets.only(bottom: bottomPadding),
+        padding: EdgeInsets.fromLTRB(
+          Spacing.lg,
+          0,
+          Spacing.lg,
+          bottomPadding,
+        ),
         child: Center(child: child),
       ),
     );
@@ -545,6 +550,7 @@ class _ThreadReplies extends StatelessWidget {
         bottomPadding: bottomPadding,
         child: Text(
           AppLocalizations.of(context)!.channelNoReplies,
+          textAlign: TextAlign.center,
           style: AppTypography.bodyMediumStyle.copyWith(
             color: theme.textSecondary,
           ),

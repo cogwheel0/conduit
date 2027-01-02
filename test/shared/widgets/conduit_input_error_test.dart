@@ -118,4 +118,65 @@ void main() {
       }),
     );
   }
+
+  testWidgets(
+    'at a large text size a hint is shown whole, and the field still takes '
+    'one line',
+    (tester) async {
+      const hint = 'Dein Standard (durch Kommas getrennt)';
+      String? typed;
+      String? submitted;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: SizedBox(
+                  width: 760,
+                  child: ConduitInput(
+                    hint: hint,
+                    onChanged: (value) => typed = value,
+                    onSubmitted: (value) => submitted = value,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final shown = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: find.textContaining(hint),
+          matching: find.byType(RichText),
+        ),
+      );
+      expect(shown.didExceedMaxLines, isFalse);
+      expect(shown.size.width, lessThanOrEqualTo(760));
+      final field = tester.getRect(find.byType(AdaptiveTextField));
+      final hintBox = tester.getRect(find.textContaining(hint));
+      expect(hintBox.top, greaterThanOrEqualTo(field.top));
+      expect(hintBox.bottom, lessThanOrEqualTo(field.bottom));
+
+      await tester.enterText(find.byType(EditableText), 'Ende,\nStopp');
+      expect(typed, 'Ende,Stopp');
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(AdaptiveTextField)).height,
+        lessThan(field.height),
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      expect(submitted, 'Ende,Stopp');
+      expect(
+        tester.testTextInput.setClientArgs!['inputAction'],
+        'TextInputAction.done',
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
 }

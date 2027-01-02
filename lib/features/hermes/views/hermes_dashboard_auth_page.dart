@@ -179,7 +179,12 @@ final class _HermesWindowState extends State<_HermesWindow>
             ),
           )
         : window.stopped != null
-        ? Center(child: Text(window.stopped!))
+        ? Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text(window.stopped!, textAlign: TextAlign.center),
+            ),
+          )
         : _cookieBaseline == null || !_documentStartChecked || !_gateOpen
         ? const Center(child: CircularProgressIndicator.adaptive())
         : Stack(
