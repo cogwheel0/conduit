@@ -215,9 +215,12 @@ final class LibreChatTurnRunner {
     _waiting = null;
   }
 
-  /// Starts [request] and follows it to the end. Throws what
+  /// Starts [request] and follows it to the end, through the client there is
+  /// now: one that is still to come is not waited for. Throws what
   /// [LibreChatStreamClient.start] throws when the server will not take it.
   Stream<LibreChatTurnUpdate> run(LibreChatTurnRequest request) async* {
+    final now = _client?.call(_streams, expired: false);
+    if (now is LibreChatStreamClient) _streams = now;
     final generation = await _streams.start(
       request,
       cancelToken: _cancelToken,

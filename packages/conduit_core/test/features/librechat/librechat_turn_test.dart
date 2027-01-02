@@ -230,6 +230,8 @@ void main() {
       clientRequestId: 'turn-1',
     );
     late FakeLibreChatServer fake;
+    late LibreChatHttpClient Function() connect;
+    late LibreChatHttpClient client;
     late LibreChatStreamClient streams;
     late LibreChatTurnRunner runner;
     final sleeps = <Duration>[];
@@ -242,16 +244,21 @@ void main() {
       final signedIn =
           await auth.signIn(email: 'dev@example.com', password: 'devpassword')
               as LibreChatSignedIn;
-      final client = LibreChatHttpClient(
-        server: server,
-        adapter: fake,
-        session: LibreChatSessionHandle(
-          session: signedIn.session,
-          store: InMemoryLibreChatSessionStore(),
-          renew: auth.renew,
-        ),
+      final session = LibreChatSessionHandle(
+        session: signedIn.session,
+        store: InMemoryLibreChatSessionStore(),
+        renew: auth.renew,
       );
-      addTearDown(client.close);
+      connect = () {
+        final client = LibreChatHttpClient(
+          server: server,
+          adapter: fake,
+          session: session,
+        );
+        addTearDown(client.close);
+        return client;
+      };
+      client = connect();
       streams = LibreChatStreamClient(client);
       runner = LibreChatTurnRunner(
         streams,
@@ -289,6 +296,41 @@ void main() {
       final last = updates.whereType<LibreChatTurnProgress>().last;
       check(last.responseMessageId).equals('r1');
       check(last.parts).length.equals(3);
+    });
+
+    test('a start tried again goes out on the connection there is by then',
+        () async {
+      var starts = 0;
+      fake
+        ..on('POST', '/api/agents/chat/agents', (request, match) {
+          if (++starts == 1) {
+            return FakeLibreChatResponse.json({
+              'code': 'SERVER_NOT_READY',
+            }, statusCode: 503);
+          }
+          return FakeLibreChatResponse.json({
+            'streamId': 'c1',
+            'conversationId': 'c1',
+            'status': 'started',
+          });
+        })
+        ..on(
+          'GET',
+          '/api/agents/chat/stream/c1',
+          (request, match) => _sse(_fixture('fresh_tool_reply.sse')),
+        );
+      var now = streams;
+      runner = LibreChatTurnRunner(
+        streams,
+        client: (last, {required expired}) => now,
+      );
+      await check(runner.run(request).toList())
+          .throws<LibreChatTurnDeferredException>();
+      now = LibreChatStreamClient(connect());
+      client.close();
+      final updates = await runner.run(request).toList();
+      check(starts).equals(2);
+      check(updates.last).isA<LibreChatTurnFinished>();
     });
 
     test('a dropped stream resumes from the snapshot', () async {
