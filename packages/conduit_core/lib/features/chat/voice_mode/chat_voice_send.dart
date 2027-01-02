@@ -72,7 +72,8 @@ final class VoiceWordsNotSent implements Exception {
 const _toStop = Duration(seconds: 5);
 
 /// The last message of each chat whose answer this app fetches itself (a Hermes
-/// or Direct one): its send lasts as long as that is written.
+/// or Direct one), until that is over: its send can last on, as long as it takes
+/// to upload the chat.
 final class _Answering {
   final sends = <({String? chatId, Future<void> over})>[];
 }
@@ -90,6 +91,7 @@ Future<void> _durableVoiceSend(
   onAssistantPlaceholderCreated,
   EarlierMessagesYes? agreed,
 }) async {
+  ChatSendPlaceholderHandle? sent;
   Future<void> send([void Function()? onTurnStarted]) {
     // A call started over New Chat makes a chat of its own, and takes nothing
     // of the draft there.
@@ -102,7 +104,10 @@ Future<void> _durableVoiceSend(
       contextAttachments: contextAttachments ?? (apart ? const [] : null),
       isVoiceMode: isVoiceMode,
       voice: voice,
-      onAssistantPlaceholderCreated: onAssistantPlaceholderCreated,
+      onAssistantPlaceholderCreated: (handle) {
+        sent = handle;
+        onAssistantPlaceholderCreated?.call(handle);
+      },
       onTurnStarted: onTurnStarted,
       agreed: agreed,
     );
@@ -136,9 +141,10 @@ Future<void> _durableVoiceSend(
   final sending = send(() {
     if (!started.isCompleted) started.complete();
   });
-  final over = sending.then<void>((_) {}, onError: (Object _) {});
+  final ended = sending.then<void>((_) {}, onError: (Object _) {});
   await Future.any([sending, started.future]);
   if (!started.isCompleted) return;
+  final over = Future.any([ended, ?sent?.whenAnswerStored]);
   final shown = ref.read(activeConversationProvider) as Conversation?;
   final last = (chatId: shown?.id, over: over);
   answering.sends.add(last);
