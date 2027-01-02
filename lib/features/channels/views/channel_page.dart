@@ -807,11 +807,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   void _openEditor(String id, String words, {bool focused = false}) {
     final box = _box;
     final typed = ref.read(openEditsProvider.notifier);
-    _edits[id] = _OpenEditor(
+    final edit = _edits[id] = _OpenEditor(
       words,
-      focused: focused,
       onTyped: (words) => typed.type(box, id, words),
     );
+    if (!focused) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_edits[id], edit)) edit.focus.requestFocus();
+    });
   }
 
   void _closeEditors() {
@@ -946,7 +949,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           sfSymbol: 'pencil',
           materialIcon: Icons.edit_outlined,
           label: l10n.channelMessageEdit,
-          onSelected: () async => _startEditingMessage(message),
+          opensField: true,
+          onSelected: () async {
+            if (mounted) _startEditingMessage(message);
+          },
         ),
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.delete,

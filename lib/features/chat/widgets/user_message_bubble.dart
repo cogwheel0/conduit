@@ -265,7 +265,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
       _editedIn = captureChatSendOwner(ref);
       _keptIn = ref.read(composerDraftContextProvider);
       _known = words;
-      _editController.text = words;
+      _editController.value = TextEditingValue(
+        text: words,
+        selection: TextSelection.collapsed(offset: words.length),
+      );
     });
     if (!focus) return;
     // Request focus after frame to show keyboard
@@ -1027,7 +1030,10 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             materialIcon: Icons.edit_outlined,
             label: l10n.edit,
             onBeforeClose: () => ConduitHaptics.selectionClick(),
-            onSelected: () async => _startInlineEdit(),
+            opensField: true,
+            onSelected: () async {
+              if (mounted) _startInlineEdit();
+            },
           ),
           UserMessageAction.delete => ConduitContextMenuAction(
             cupertinoIcon: CupertinoIcons.delete,
@@ -1172,46 +1178,43 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
                           borderRadius: bubbleBorderRadius,
                         ),
                         child: _isEditing
-                            ? Focus(
-                                focusNode: _editFocusNode,
-                                autofocus: true,
-                                child: DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: inlineEditFill,
-                                    borderRadius: BorderRadius.circular(
-                                      AppBorderRadius.small,
-                                    ),
-                                    border: Border.all(
-                                      color: theme.inputBorderFocused
-                                          .withValues(alpha: 0.5),
-                                      width: BorderWidth.thin,
-                                    ),
+                            ? DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: inlineEditFill,
+                                  borderRadius: BorderRadius.circular(
+                                    AppBorderRadius.small,
                                   ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: Spacing.xs,
-                                      vertical: Spacing.xxs,
-                                    ),
-                                    child: TypedTextDirection(
+                                  border: Border.all(
+                                    color: theme.inputBorderFocused
+                                        .withValues(alpha: 0.5),
+                                    width: BorderWidth.thin,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: Spacing.xs,
+                                    vertical: Spacing.xxs,
+                                  ),
+                                  child: TypedTextDirection(
+                                    controller: _editController,
+                                    child: AdaptiveTextField(
                                       controller: _editController,
-                                      child: AdaptiveTextField(
-                                        controller: _editController,
-                                        maxLines: null,
-                                        style: AppTypography.chatMessageStyle
-                                            .copyWith(
-                                              color: inlineEditTextColor,
-                                            ),
-                                        onSubmitted: (_) => _saveInlineEdit(),
-                                        padding: EdgeInsets.zero,
-                                        cupertinoDecoration:
-                                            const BoxDecoration(),
-                                        decoration: context.conduitInputStyles
-                                            .borderless()
-                                            .copyWith(
-                                              isCollapsed: true,
-                                              contentPadding: EdgeInsets.zero,
-                                            ),
-                                      ),
+                                      focusNode: _editFocusNode,
+                                      maxLines: null,
+                                      style: AppTypography.chatMessageStyle
+                                          .copyWith(
+                                            color: inlineEditTextColor,
+                                          ),
+                                      onSubmitted: (_) => _saveInlineEdit(),
+                                      padding: EdgeInsets.zero,
+                                      cupertinoDecoration:
+                                          const BoxDecoration(),
+                                      decoration: context.conduitInputStyles
+                                          .borderless()
+                                          .copyWith(
+                                            isCollapsed: true,
+                                            contentPadding: EdgeInsets.zero,
+                                          ),
                                     ),
                                   ),
                                 ),

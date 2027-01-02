@@ -342,6 +342,7 @@ class _Edited {
     List<String?> answeredBy = const [],
     String words = 'Edited',
     _Gateway? server,
+    Widget? box,
   }) async {
     final edited = _Edited(
       tester,
@@ -358,7 +359,10 @@ class _Edited {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: _Transcript(reusesRows: reusesRows)),
+          home: Scaffold(
+            body: _Transcript(reusesRows: reusesRows),
+            bottomNavigationBar: box,
+          ),
         ),
       ),
     );
@@ -795,6 +799,53 @@ void main() {
       await edited.refuse();
       await edited.close();
     });
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets("Edit in the message's menu takes the keyboard, at the end of "
+        'the words', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final edited = await _Edited.waiting(
+        tester,
+        box: const TextField(key: Key('box')),
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      // The message box had the keyboard: the menu gives it back as it closes.
+      final box = find.byKey(const Key('box'));
+      for (final inBox in [false, true]) {
+        if (inBox) await tester.showKeyboard(box);
+        await tester.pump();
+        final press = await tester.startGesture(
+          tester.getCenter(
+            find.byKey(const Key('user-message-bubble-surface')).last,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        await press.up();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        final field = tester.state<EditableTextState>(
+          find.descendant(
+            of: find.byType(UserMessageBubble),
+            matching: find.byType(EditableText),
+          ),
+        );
+        check(field.widget.focusNode.hasPrimaryFocus).isTrue();
+        check(tester.testTextInput.isVisible).isTrue();
+        check(field.textEditingValue.selection).equals(
+          const TextSelection.collapsed(offset: 'Original'.length),
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      }
+      await edited.refuse();
+      await edited.close();
+    }, variant: TargetPlatformVariant.only(platform));
   }
 
   testWidgets('a half-typed edit that left the screen is there again, and is '

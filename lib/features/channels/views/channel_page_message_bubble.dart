@@ -2,9 +2,13 @@ part of 'channel_page.dart';
 
 /// An editor of a message, for as long as it is open.
 final class _OpenEditor {
-  _OpenEditor(this._known, {required bool focused, required this.onTyped})
-    : controller = TextEditingController(text: _known),
-      _focused = focused {
+  _OpenEditor(this._known, {required this.onTyped})
+    : controller = TextEditingController.fromValue(
+        TextEditingValue(
+          text: _known,
+          selection: TextSelection.collapsed(offset: _known.length),
+        ),
+      ) {
     controller.addListener(() {
       if (controller.text == _known) return;
       _known = controller.text;
@@ -13,21 +17,15 @@ final class _OpenEditor {
   }
 
   final TextEditingController controller;
+  final focus = FocusNode();
   final ValueChanged<String> onTyped;
   String _known;
-  bool _focused;
-
-  /// Once: a row that comes back on screen leaves the keyboard alone.
-  bool takeFocus() {
-    final focused = _focused;
-    _focused = false;
-    return focused;
-  }
 
   /// Once its field is off the screen.
-  void closeSoon() => WidgetsBinding.instance.addPostFrameCallback(
-    (_) => controller.dispose(),
-  );
+  void closeSoon() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    controller.dispose();
+    focus.dispose();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -190,7 +188,7 @@ class _MessageBubble extends StatelessWidget {
                         Expanded(
                           child: TextField(
                             controller: edit.controller,
-                            autofocus: edit.takeFocus(),
+                            focusNode: edit.focus,
                             style: AppTypography.chatMessageStyle.copyWith(
                               color: theme.textPrimary,
                             ),
