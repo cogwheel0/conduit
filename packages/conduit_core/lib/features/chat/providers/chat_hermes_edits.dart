@@ -479,8 +479,21 @@ Future<void> regenerateEditedHermesUserMessage(
   await forgetReplacedHermesStoredContent(ref, messageId: messageId);
 }
 
+/// The versions of the answer in place of [replaced]. Hermes's gateway keeps no answer
+/// that was replaced, and the chat is read again from it as the new one ends: a version
+/// kept here would be gone again a moment later. The API server's chat is not read again
+/// while it is open.
+List<ChatMessageVersion> _versionsAskedAgain(
+  dynamic ref,
+  ChatMessage? replaced,
+) =>
+    replaced == null ||
+        ref.read(hermesApiServiceProvider) is HermesDesktopTurnService
+    ? const []
+    : _buildReplayVersions(replaced);
+
 /// Answers the last question of [active] again: its new answer's place is shown at
-/// once, before Hermes is asked where to cut, with the old one among its versions.
+/// once, before Hermes is asked where to cut.
 /// That is back, as it was, where Hermes doesn't take the question or a Stop comes
 /// before it could.
 Future<void> _regenerateShownHermesAnswer(
@@ -506,7 +519,7 @@ Future<void> _regenerateShownHermesAnswer(
     timestamp: now,
     model: model?.id,
     isStreaming: true,
-    versions: replaces == null ? const [] : _buildReplayVersions(replaces),
+    versions: _versionsAskedAgain(ref, replaces),
     metadata: {'modelName': ?model?.name, 'transport': kHermesTransport},
   );
   if (!questionGoesAgain(before[index], answer: replaces)) {
@@ -530,9 +543,13 @@ Future<void> _regenerateShownHermesAnswer(
     before[index].id,
     (question) => question.copyWith(timestamp: now, timeUnknown: false),
   );
-  replaces == null
-      ? notifier.addMessage(answer)
-      : notifier.updateLastMessageWithFunction((_) => answer);
+  if (replaces == null) {
+    notifier.addMessage(answer);
+  } else {
+    // Its versions may not tell it from the old one.
+    ref.read(finishedAnswerReadersProvider).answerAskedAgain(answer.id);
+    notifier.updateLastMessageWithFunction((_) => answer);
+  }
   await _askHermesAgain(
     ref,
     active,
@@ -697,6 +714,8 @@ Future<void> _askHermesAgain(
       _backToHermesSession(ref, active, from: current, messages: restored);
     }
     _putHermesRowsBack(ref, restored);
+    // The old answer is no new one to read aloud. By its own versions, so once it is back.
+    ref.read(finishedAnswerReadersProvider).answersStopped({answer.id});
     // A regenerate shows its old answer again itself first.
     if (replaces == null) keepHermesChatAsShown(ref);
   }

@@ -2900,6 +2900,7 @@ impl ChatStore {
                 // its place in the action row from the start.
                 let version = match l.continued {
                     Some(kept) => kept,
+                    None if !self.keeps_replaced() => None,
                     None => l
                         .replaces
                         .as_deref()
@@ -6818,6 +6819,7 @@ mod tests {
 
     mod answer_group;
     mod answer_links;
+    mod asked_again;
     mod behind;
     mod comparison_ends;
     mod model_names;

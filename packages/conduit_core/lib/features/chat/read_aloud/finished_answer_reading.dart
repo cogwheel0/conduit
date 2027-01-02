@@ -45,6 +45,17 @@ class FinishedAnswerReaders {
       }
     }
   }
+
+  /// Answer [id] is to be written anew: what was noted of it was the old one's.
+  void answerAskedAgain(String id) {
+    for (final reader in _readers) {
+      reader._taken.removeWhere((taken) => taken.$1 == id);
+      reader._endedUnseen.removeWhere((ended) => ended.$1 == id);
+      for (final turn in reader._turns) {
+        turn.stopped.remove(id);
+      }
+    }
+  }
 }
 
 /// The answer to one message of the person's: its messages seen being written,
