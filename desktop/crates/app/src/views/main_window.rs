@@ -967,7 +967,6 @@ impl Render for MainWindow {
         let floats = floats_approvals(shows_main, self.shows_chat(cx));
         let approvals =
             (!blocked && floats && self.approvals.read(cx).has_request(cx)).then(|| {
-                // The chat pane, not drawn here, gives it its room otherwise.
                 let room = Some(card_room::floating(window, cx));
                 self.approvals.update(cx, |a, _| a.room = room);
                 div()
