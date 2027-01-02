@@ -340,6 +340,7 @@ final class AnswerPresentations {
           : AnswerQuestionDto(
               options: question.options,
               danger: question.danger,
+              several: question.several,
             ),
       inlineActionIds: layout.inline,
       moreActionIds: layout.more,

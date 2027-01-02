@@ -2836,7 +2836,9 @@ impl ChatStore {
                     question_ran_out: current && !m.streaming && m.question_ran_out,
                     question: (m.answer.as_ref())
                         .filter(|_| current)
-                        .and_then(|a| a.question.clone()),
+                        .and_then(|a| a.question.clone())
+                        // A button for each would send one answer alone.
+                        .filter(|question| !question.several),
                     editing: false,
                     // A summary belongs to its own message, not to another
                     // version shown in its place.

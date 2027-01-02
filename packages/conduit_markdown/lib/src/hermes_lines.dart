@@ -77,9 +77,14 @@ String readableHermesLines(String text, {bool streaming = false}) {
   ].join();
 }
 
-/// A question Hermes asks with a `::choice` or a `::confirm`. Without [options],
-/// it is answered with a yes or a no; [danger], a yes does harm.
-typedef HermesLineQuestion = ({List<String> options, bool danger});
+/// A question Hermes asks with a `::choice`, a `::multiselect`, which takes
+/// [several] answers, or a `::confirm`. Without [options], it is answered with a
+/// yes or a no; [danger], a yes does harm.
+typedef HermesLineQuestion = ({
+  List<String> options,
+  bool danger,
+  bool several,
+});
 
 /// The question [text], a finished answer of Hermes's, asks with one of its
 /// lines; null where it asks none, or more than one, or in a way that
@@ -103,10 +108,11 @@ HermesLineQuestion? hermesLineQuestion(String text) {
         final read? when match[1] == 'confirm' || read.options.isNotEmpty => (
           options: read.options,
           danger: read.danger,
+          several: match[1] == 'multiselect',
         ),
         _ => null,
       };
-      if (question == null || match[1] == 'multiselect') return null;
+      if (question == null) return null;
     }
   }
   return question;

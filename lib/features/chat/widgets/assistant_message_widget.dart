@@ -2046,17 +2046,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   /// What the answer asks that its buttons can answer. An earlier version's
   /// question isn't the one Hermes waits with.
-  HermesLineQuestion? _questionToAnswer() => _activeVersionIndex >= 0
-      ? null
-      : hermesQuestionToAnswer(
-          widget.message.content as String? ?? '',
-          chatId: ref.read(activeConversationProvider)?.id,
-          model: widget.message.model as String?,
-          isLast: widget.showFollowUps,
-          finished: _responseCompleted,
-          readOnly: widget.readOnly,
-          waiting: () => ref.watch(activeChatHasWaitingMessageProvider),
-        );
+  HermesLineQuestion? _questionToAnswer() {
+    if (_activeVersionIndex >= 0) return null;
+    final question = hermesQuestionToAnswer(
+      widget.message.content as String? ?? '',
+      chatId: ref.read(activeConversationProvider)?.id,
+      model: widget.message.model as String?,
+      isLast: widget.showFollowUps,
+      finished: _responseCompleted,
+      readOnly: widget.readOnly,
+      waiting: () => ref.watch(activeChatHasWaitingMessageProvider),
+    );
+    // A button for each would send one answer alone.
+    return question != null && question.several ? null : question;
+  }
 
   String _followUpStateScopeId() => 'follow-ups|${_markdownStateScopeId()}';
 

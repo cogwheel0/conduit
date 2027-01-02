@@ -115,6 +115,20 @@ void main() {
           ?message.answer?.question,
       ]).isEmpty();
 
+      ended = Completer<TurnCompleted>();
+      await turns.send(
+        SendTurn(
+          text: '::multiselect{title="Which tides?" options="High|Low"}',
+          model: model,
+          chatId: sent.chatId,
+        ),
+      );
+      await ended.future;
+      await turns.settled(sent.chatId);
+      check((await chats.get(sent.chatId))!.messages.last.answer?.question).equals(
+        const AnswerQuestionDto(options: ['High', 'Low'], several: true),
+      );
+
       // The agent says it back, thinking and all.
       ended = Completer<TurnCompleted>();
       final said = await turns.send(

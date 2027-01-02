@@ -4188,7 +4188,7 @@ public struct AnswerPresentationDto: Codable, Equatable, Sendable {
   public var moreActionIds: [String]?
   /// What this answer asks that a button can answer, while it is the chat's
   /// last message. Draw a button for each answer: pressed, its words go as a
-  /// message of their own. Hosts offer none while another message follows or
+  /// message of their own, unless it takes [AnswerQuestionDto.several]. Hosts offer none while another message follows or
   /// waits to be sent.
   public var question: AnswerQuestionDto?
 
@@ -4249,30 +4249,38 @@ public struct AnswerQuestionDto: Codable, Equatable, Sendable {
   public var options: [String]
   /// A yes does harm.
   public var danger: Bool
+  /// It takes more than one of [options], which go in one message: the ones
+  /// chosen in their order, a line each.
+  public var several: Bool
 
   public init(
     options: [String],
-    danger: Bool = false
+    danger: Bool = false,
+    several: Bool = false
   ) {
     self.options = options
     self.danger = danger
+    self.several = several
   }
 
   private enum CodingKeys: String, CodingKey {
     case options
     case danger
+    case several
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.options = try container.decode([String].self, forKey: .options)
     self.danger = try container.decodeIfPresent(Bool.self, forKey: .danger) ?? false
+    self.several = try container.decodeIfPresent(Bool.self, forKey: .several) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.options, forKey: .options)
     try container.encode(self.danger, forKey: .danger)
+    try container.encode(self.several, forKey: .several)
   }
 }
 
@@ -62706,7 +62714,7 @@ let wireEntries: [UInt64] = [
   0x55600a9edc38, // dto AnswerNamesQuery
   0x8cb1eaee1cbc, // dto AnswerNotice
   0xff7c87dd7e55, // dto AnswerPresentationDto
-  0x515fb6d55d67, // dto AnswerQuestionDto
+  0xc4d1a40a0675, // dto AnswerQuestionDto
   0x0b2349ac2782, // dto AnswerRef
   0x474bce45aeab, // dto AnswerText
   0x503b9a8617d7, // dto AnswerToName

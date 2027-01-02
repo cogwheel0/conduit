@@ -11,7 +11,8 @@ const int kMaxHermesAnswerChoiceLength = 80;
 
 /// The question the last answer of a chat asks, [text] as Hermes wrote it, that
 /// a tap can answer; null where there is none. The tap sends the answer's words
-/// as the user's own message.
+/// as the user's own message. Of several, the ones chosen go in one
+/// ([hermesAnswersChosen]).
 ///
 /// [isLast] says that no message follows, [waiting] that one waits to be sent,
 /// asked only where there is a question: either answers it. [finished] is the
@@ -32,8 +33,13 @@ HermesLineQuestion? hermesQuestionToAnswer(
   final options = question.options.toSet().toList();
   return options.length > kMaxHermesAnswerChoices || !options.every(_isPlain)
       ? null
-      : (options: options, danger: question.danger);
+      : (options: options, danger: question.danger, several: question.several);
 }
+
+/// The message that answers with [chosen] of [options]: in the order they were asked
+/// in, a line each, as any other sign can be in their words.
+String hermesAnswersChosen(List<String> options, Set<String> chosen) =>
+    options.where(chosen.contains).join('\n');
 
 /// Whether [words], a model's, can be sent for the user by a tap: short, all of
 /// it seen, and nothing Hermes would run or read a file for (`/model`,

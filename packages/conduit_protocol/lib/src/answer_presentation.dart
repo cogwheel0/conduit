@@ -29,7 +29,7 @@ abstract class AnswerPresentationDto with _$AnswerPresentationDto {
 
     /// What this answer asks that a button can answer, while it is the chat's
     /// last message. Draw a button for each answer: pressed, its words go as a
-    /// message of their own. Hosts offer none while another message follows or
+    /// message of their own, unless it takes [AnswerQuestionDto.several]. Hosts offer none while another message follows or
     /// waits to be sent.
     AnswerQuestionDto? question,
   }) = _AnswerPresentationDto;
@@ -47,6 +47,10 @@ abstract class AnswerQuestionDto with _$AnswerQuestionDto {
 
     /// A yes does harm.
     @Default(false) bool danger,
+
+    /// It takes more than one of [options], which go in one message: the ones
+    /// chosen in their order, a line each.
+    @Default(false) bool several,
   }) = _AnswerQuestionDto;
 
   factory AnswerQuestionDto.fromJson(Map<String, dynamic> json) =>
