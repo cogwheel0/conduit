@@ -144,6 +144,7 @@ const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/NativeSheetImageLoader.swift',
   'ios/Runner/NativeSheetUIFoundation.swift',
   'ios/Runner/NativeSpeechAnalyzerSession.swift',
+  'ios/Runner/NativeSpeechCapture.swift',
   'ios/Runner/NativeSttBridge.swift',
   'ios/Runner/NativeSttRecordingTranscription.swift',
   'ios/Runner/NativeSymbolImageBridge.swift',

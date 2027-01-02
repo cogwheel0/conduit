@@ -30,7 +30,10 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   private let emit: ([String: Any]) -> Void
   private let isCurrent: () -> Bool
   private let onFinished: (SpeechAnalyzerSttSession) -> Void
-  private let audioEngine = AVAudioEngine()
+  private var capture: NativeSpeechCapture!
+
+  /// What the analyzer takes, whatever the input gives.
+  private var analyzerFormat: AVAudioFormat?
   private var analyzer: SpeechAnalyzer?
   private var inputContinuation: AsyncStream<AnalyzerInput>.Continuation?
   private var resultTask: Task<Void, Never>?
@@ -38,7 +41,6 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   private let audioLifecycleLock = NSLock()
   private var stopped = false
   private var acceptsAudioConversions = false
-  private var tapInstalled = false
   private let audioConversionQueue = DispatchQueue(
     label: "app.cogwheel.conduit.speech-analyzer-audio",
     qos: .userInteractive
@@ -73,7 +75,17 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       key: audioConversionQueueKey,
       value: 1
     )
+    capture = NativeSpeechCapture(
+      makeEngine: { NativeMicrophoneEngine(voiceProcessing: preserveAudioSession) },
+      makeSink: { [weak self] format, _ in
+        guard let self else { throw CancellationError() }
+        return try self.makeSink(format)
+      },
+      onFailure: { [weak self] error in self?.fail(error) }
+    )
   }
+
+  func callAudioDidActivate() { capture.audioActivated() }
 
   deinit {
     cleanupForDeinit()
@@ -127,9 +139,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     let analyzer = preparation.analyzer
     let modules: [any SpeechModule] = [transcriber]
 
-    // Hold engine mutation admission before the first input-node access. Voice
-    // processing and format discovery can mutate AVAudioEngine internally;
-    // stop() must not remove taps or stop the engine concurrently with them.
+    // stop() waits for what is opened from here on.
     guard engineMutationGate.begin() else {
       throw CancellationError()
     }
@@ -137,33 +147,11 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     try withActiveResourceMutation {
       try configureAudioSession()
     }
-    let inputNode = audioEngine.inputNode
-    Self.enableVoiceProcessingIfAvailable(inputNode, preserveAudioSession: preserveAudioSession)
-    let inputFormat = inputNode.outputFormat(forBus: 0)
-    try Self.validateInputFormat(inputFormat)
-    audioCapture?.close()
-    let capture = emitAudio ? try NativeDictationAudioEmitter(format: inputFormat, emit: emit) : nil
-    audioCapture = capture
-    // The tap below requests 1024 frames, but iOS treats that as a hint and
-    // can deliver 4096+ frame buffers (especially with voice processing).
-    // Size the pool so those still take the preallocated fast path; anything
-    // larger falls back to a one-off copy inside the pool.
-    guard let tapBufferPool = NativeSttPCMBufferPool(
-      format: inputFormat,
-      frameCapacity: 4096,
-      count: 4
-    ) else {
-      throw NSError(
-        domain: "NativeSttBridge",
-        code: 11,
-        userInfo: [NSLocalizedDescriptionKey: "Unable to allocate microphone buffers"]
-      )
-    }
     let analyzerFormat = try await Self.analyzerFormat(
       compatibleWith: modules,
-      naturalFormat: inputFormat
+      naturalFormat: capture.open()
     )
-    let converter = try Self.makeConverter(from: inputFormat, to: analyzerFormat)
+    try withActiveResourceMutation { self.analyzerFormat = analyzerFormat }
     try await analyzer.prepareToAnalyze(in: analyzerFormat)
     try checkActive()
 
@@ -207,13 +195,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       } catch is CancellationError {
         self.finishIfActive { self.emitDone() }
       } catch {
-        self.finishIfActive {
-          self.emitError(
-            code: "SPEECH_ANALYZER_ERROR",
-            message: error.localizedDescription
-          )
-          self.emitDone()
-        }
+        self.fail(error)
       }
     }
 
@@ -229,13 +211,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       } catch is CancellationError {
         self.finishIfActive { self.emitDone() }
       } catch {
-        self.finishIfActive {
-          self.emitError(
-            code: "SPEECH_ANALYZER_ERROR",
-            message: error.localizedDescription
-          )
-          self.emitDone()
-        }
+        self.fail(error)
       }
     }
 
@@ -251,85 +227,124 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       throw error
     }
 
-    let didInstallTap = installAudioTapIfActive {
-      inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
-        capture?.append(buffer)
-        guard let self,
-              let inputLease = tapBufferPool.copyFromTap(buffer) else { return }
-        // AVAudioEngine owns the tap buffer. The render callback normally only
-        // performs a bounded copy into one of four preallocated buffers plus a
-        // non-blocking queue admission; buffers larger than a pool slot take a
-        // one-off allocation rather than being dropped. Conversion and any
-        // other durable allocation happen on the serial worker.
-        let didEnqueue = self.enqueueAudioConversionIfActive { [weak self] in
-          defer { inputLease.release() }
-          guard let self else { return }
-          guard self.isAcceptingAudioConversions, self.isCurrent() else { return }
-          let analyzerBuffer: AVAudioPCMBuffer
-          if let converter {
-            guard let converted = Self.convert(
-              buffer: inputLease.buffer,
-              to: analyzerFormat,
-              using: converter
-            ) else { return }
-            analyzerBuffer = converted
-          } else {
-            // AnalyzerInput retains its AVAudioPCMBuffer. Make the durable
-            // buffer on this worker before returning the pool slot.
-            guard let copied = copyNativeSttPCMBuffer(inputLease.buffer) else {
-              return
-            }
-            analyzerBuffer = copied
-          }
-          guard self.isAcceptingAudioConversions else { return }
-          self.inputContinuation?.yield(AnalyzerInput(buffer: analyzerBuffer))
-        }
-        if !didEnqueue {
-          inputLease.release()
-        }
-      }
-    }
-    guard didInstallTap else {
+    guard acceptAudioIfActive() else {
       await finishAudioInputAfterDraining()
       analyzerTask?.cancel()
       resultTask?.cancel()
       throw CancellationError()
     }
 
-    try checkActive()
-    audioEngine.prepare()
-    try audioEngine.start()
+    try capture.start()
     try checkActive()
     if !isStopped {
       emit(["type": "status", "message": "listening", "engine": "speechAnalyzer"])
     }
   }
 
+  /// What takes the audio of an input with [inputFormat]. The analyzer goes on with the
+  /// next input's, and with what it has heard.
+  private func makeSink(_ inputFormat: AVAudioFormat) throws -> NativeSpeechCapture.Sink {
+    try checkActive()
+    guard let analyzerFormat else { throw CancellationError() }
+    // The tap requests 1024 frames, but iOS treats that as a hint and
+    // can deliver 4096+ frame buffers (especially with voice processing).
+    // Size the pool so those still take the preallocated fast path; anything
+    // larger falls back to a one-off copy inside the pool.
+    guard let tapBufferPool = NativeSttPCMBufferPool(
+      format: inputFormat,
+      frameCapacity: 4096,
+      count: 4
+    ) else {
+      throw NSError(
+        domain: "NativeSttBridge",
+        code: 11,
+        userInfo: [NSLocalizedDescriptionKey: "Unable to allocate microphone buffers"]
+      )
+    }
+    let converter = try Self.makeConverter(from: inputFormat, to: analyzerFormat)
+    let saved = emitAudio ? try NativeDictationAudioEmitter(format: inputFormat, emit: emit) : nil
+    replaceAudioCapture(saved)
+    return { [weak self] buffer in
+      saved?.append(buffer)
+      guard let self,
+            let inputLease = tapBufferPool.copyFromTap(buffer) else { return }
+      // AVAudioEngine owns the tap buffer. The render callback normally only
+      // performs a bounded copy into one of four preallocated buffers plus a
+      // non-blocking queue admission; buffers larger than a pool slot take a
+      // one-off allocation rather than being dropped. Conversion and any
+      // other durable allocation happen on the serial worker.
+      let didEnqueue = self.enqueueAudioConversionIfActive { [weak self] in
+        defer { inputLease.release() }
+        guard let self else { return }
+        guard self.isAcceptingAudioConversions, self.isCurrent() else { return }
+        let analyzerBuffer: AVAudioPCMBuffer
+        if let converter {
+          guard let converted = Self.convert(
+            buffer: inputLease.buffer,
+            to: analyzerFormat,
+            using: converter
+          ) else { return }
+          analyzerBuffer = converted
+        } else {
+          // AnalyzerInput retains its AVAudioPCMBuffer. Make the durable
+          // buffer on this worker before returning the pool slot.
+          guard let copied = copyNativeSttPCMBuffer(inputLease.buffer) else {
+            return
+          }
+          analyzerBuffer = copied
+        }
+        guard self.isAcceptingAudioConversions else { return }
+        self.inputContinuation?.yield(AnalyzerInput(buffer: analyzerBuffer))
+      }
+      if !didEnqueue {
+        inputLease.release()
+      }
+    }
+  }
+
+  private func replaceAudioCapture(_ next: NativeDictationAudioEmitter?) {
+    audioLifecycleLock.lock()
+    let last = audioCapture
+    audioCapture = next
+    audioLifecycleLock.unlock()
+    last?.close()
+  }
+
+  private func closeAudioCapture() {
+    audioLifecycleLock.lock()
+    let last = audioCapture
+    audioLifecycleLock.unlock()
+    last?.close()
+  }
+
+  private func fail(_ error: Error) {
+    finishIfActive {
+      self.emitError(
+        code: "SPEECH_ANALYZER_ERROR",
+        message: nativeSttDescription(of: error)
+      )
+      self.emitDone()
+    }
+  }
+
   func stop() async {
-    let stopState = beginStopping()
-    guard stopState.shouldStop else {
+    guard beginStopping() else {
       await shutdownCompletion.wait()
       return
     }
     await engineMutationGate.waitUntilDrained()
-    await tearDownResources(hadTap: stopState.hadTap, finalPass: false)
+    await tearDownResources(finalPass: false)
     // Permission, asset, and analyzer APIs are not synchronously cancellable.
     // Wait until their startup continuation exits, then make a second pass so
     // anything created after the first stop pass cannot survive stop().
     await startupCompletion.wait()
-    await tearDownResources(
-      hadTap: takeInstalledTapForCleanup(),
-      finalPass: true
-    )
+    await tearDownResources(finalPass: true)
     shutdownCompletion.complete()
   }
 
-  private func tearDownResources(hadTap: Bool, finalPass: Bool) async {
-    if hadTap {
-      audioEngine.inputNode.removeTap(onBus: 0)
-    }
-    audioEngine.stop()
-    audioCapture?.close()
+  private func tearDownResources(finalPass: Bool) async {
+    capture.stop()
+    closeAudioCapture()
     // beginStopping() closes admission under the same lock used when a tap
     // callback enqueues conversion work. The queue barrier therefore runs
     // after every accepted conversion and no later callback can enqueue
@@ -352,12 +367,9 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
 
   private func cleanupForDeinit() {
     engineMutationGate.close()
-    let stopState = beginStopping()
-    if stopState.hadTap {
-      audioEngine.inputNode.removeTap(onBus: 0)
-    }
-    audioEngine.stop()
-    audioCapture?.close()
+    _ = beginStopping()
+    capture?.stop()
+    closeAudioCapture()
     syncOnAudioConversionQueue {
       inputContinuation?.finish()
       inputContinuation = nil
@@ -388,12 +400,10 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     return value
   }
 
-  private func installAudioTapIfActive(_ install: () -> Void) -> Bool {
+  private func acceptAudioIfActive() -> Bool {
     audioLifecycleLock.lock()
     defer { audioLifecycleLock.unlock() }
     guard !stopped else { return false }
-    install()
-    tapInstalled = true
     acceptsAudioConversions = true
     return true
   }
@@ -412,26 +422,15 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     return true
   }
 
-  private func beginStopping() -> (shouldStop: Bool, hadTap: Bool) {
+  private func beginStopping() -> Bool {
     engineMutationGate.close()
     callAudioReady.complete()
     audioLifecycleLock.lock()
     defer { audioLifecycleLock.unlock() }
-    guard !stopped else { return (false, false) }
+    guard !stopped else { return false }
     stopped = true
     acceptsAudioConversions = false
-    let hadTap = tapInstalled
-    tapInstalled = false
-    return (true, hadTap)
-  }
-
-  private func takeInstalledTapForCleanup() -> Bool {
-    audioLifecycleLock.lock()
-    let hadTap = tapInstalled
-    tapInstalled = false
-    acceptsAudioConversions = false
-    audioLifecycleLock.unlock()
-    return hadTap
+    return true
   }
 
   private func withActiveResourceMutation(_ mutation: () throws -> Void) throws {
@@ -565,13 +564,6 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     try session.setActive(true, options: .notifyOthersOnDeactivation)
   }
 
-  private static func enableVoiceProcessingIfAvailable(
-    _ inputNode: AVAudioInputNode,
-    preserveAudioSession: Bool
-  ) {
-    guard preserveAudioSession else { return }
-    try? inputNode.setVoiceProcessingEnabled(true)
-  }
 
   private static func requestSpeechAuthorization() async -> Bool {
     await withCheckedContinuation { continuation in
@@ -618,15 +610,6 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     )
   }
 
-  private static func validateInputFormat(_ format: AVAudioFormat) throws {
-    guard format.sampleRate > 0, format.channelCount > 0 else {
-      throw NSError(
-        domain: "NativeSttBridge",
-        code: 6,
-        userInfo: [NSLocalizedDescriptionKey: "Microphone input format is unavailable"]
-      )
-    }
-  }
 
   private static func makeConverter(
     from inputFormat: AVAudioFormat,
@@ -662,7 +645,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   }
 
   private func emitError(code: String, message: String) {
-    audioCapture?.close()
+    closeAudioCapture()
     emit([
       "type": "error",
       "code": code,
@@ -672,7 +655,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   }
 
   private func emitDone() {
-    audioCapture?.close()
+    closeAudioCapture()
     emit(["type": "done", "engine": "speechAnalyzer"])
   }
 

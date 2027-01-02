@@ -21,6 +21,25 @@ struct NativeSttRecognizerUnavailable: LocalizedError {
   var errorDescription: String? { "SFSpeechRecognizer is unavailable" }
 }
 
+/// The recognizer of this iPhone, or the microphone under it, does not work.
+enum NativeSttRecognitionFailed {
+  /// What the core knows this by.
+  static let code = "IOS_SPEECH_FAILED"
+
+  /// The code of a start that failed with [error]: none where a permission is missing.
+  static func code(of error: Error) -> String? {
+    if let error = error as? NativeSttRecognizerUnavailable { return error.code }
+    let error = error as NSError
+    return error.domain == "NativeSttBridge" && [2, 7].contains(error.code) ? nil : code
+  }
+}
+
+/// [error]'s words, and what to look it up by: iOS's own say little.
+func nativeSttDescription(of error: Error) -> String {
+  let known = error as NSError
+  return "\(known.domain) \(known.code): \(known.localizedDescription)"
+}
+
 /// A saved recording turned into text on this iPhone, for the native STT
 /// channel: whether that can run here, the transcription, and its cancel.
 ///

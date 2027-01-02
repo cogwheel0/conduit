@@ -49,6 +49,25 @@ final class NativeSttCallAudioTests: XCTestCase {
     XCTAssertTrue(recognizer.captureStarted.isCompleted)
   }
 
+  func testWhatTheCoreIsToldOfAStartThatFailed() {
+    let bridge = { NSError(domain: "NativeSttBridge", code: $0) }
+    XCTAssertEqual(
+      NativeSttRecognitionFailed.code(of: NativeSttRecognizerUnavailable()), "IOS_SPEECH_UNAVAILABLE")
+    XCTAssertEqual(NativeSttRecognitionFailed.code(of: bridge(6)), "IOS_SPEECH_FAILED")
+    XCTAssertEqual(
+      NativeSttRecognitionFailed.code(of: NSError(domain: "com.apple.coreaudio.avfaudio", code: -10868)),
+      "IOS_SPEECH_FAILED")
+    // Speech recognition or the microphone is not allowed.
+    XCTAssertNil(NativeSttRecognitionFailed.code(of: bridge(2)))
+    XCTAssertNil(NativeSttRecognitionFailed.code(of: bridge(7)))
+  }
+
+  func testOnlyNoSpeechIsSilence() {
+    let error = { NSError(domain: "kAFAssistantErrorDomain", code: $0) }
+    XCTAssertTrue(SFSpeechNativeSttSession.isSilence(error(1110)))
+    XCTAssertFalse(SFSpeechNativeSttSession.isSilence(error(1101)))
+  }
+
   func testADictationKeepsWhatEarlierRecognitionTasksHeard() {
     var finished = NativeSttFinishedTasks()
     XCTAssertEqual(finished.text(with: "Two herons"), "Two herons")
