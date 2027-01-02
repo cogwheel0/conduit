@@ -39931,7 +39931,8 @@ public struct DraftRef: Codable, Equatable, Sendable {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored, but for [DraftSave.mentions], which go with the text.
+/// as it is stored, but for [DraftSave.mentions]
+/// and [DraftSave.answers], which go with the text.
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
@@ -39960,8 +39961,8 @@ public struct DraftSave: Codable, Equatable, Sendable {
   /// As in [DraftRef]. Such a box keeps [text] with its [mentions], and [answers].
   public var channelId: String?
   public var threadId: String?
-  /// The message that [text] answers in a channel: null beside a text clears what
-  /// was stored.
+  /// The message that [text] answers in a channel. As with [mentions], null beside
+  /// a text clears what was stored, and without one it is not looked at.
   public var answers: DraftAnswerDto?
 
   public init(

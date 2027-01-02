@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:collection/collection.dart' show ListEquality;
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/daos/composer_drafts_dao.dart'
+    show ComposerDraftsDao;
 import 'package:conduit_core/database/database_manager.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/attachments/attachment_routing.dart'
@@ -175,12 +177,14 @@ final class DraftItemsService {
   /// went out is left for the next read, too: [ComposerDraftStore.readItems] would
   /// put it into the words that go here. [wordsFor], the model they are for goes
   /// along ([ComposerDraftStore.saveModel]): neither stands there without the other.
+  /// So it is with what [along] writes.
   Future<void> saveWords(
     ComposerDraftContext draft,
     String text,
     String? picked, {
     List<String> returned = const [],
     ({StoredComposerModel? model})? wordsFor,
+    Future<void> Function(ComposerDraftsDao drafts)? along,
   }) {
     final ComposerDraftContext(:scope, :chatId) = draft;
     final database = _open.firstWhere(
@@ -219,6 +223,7 @@ final class DraftItemsService {
           content: text,
           updatedAt: DateTime.now().millisecondsSinceEpoch,
         );
+        await along?.call(database.composerDraftsDao);
       }),
     );
   }

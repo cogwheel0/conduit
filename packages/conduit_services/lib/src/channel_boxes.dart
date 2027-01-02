@@ -34,27 +34,30 @@ extension _ChannelBoxes on DraftsService {
         store,
         sameAccount,
       ) async {
-        final text = request.text ?? '';
+        final DraftSave(:text, :answers, :threadId) = request;
+        if (text == null) return const Draft();
         try {
-          await _saveWords(box, text, request.mentions ?? const [], const [], null);
-          if (request.threadId == null) {
-            sameAccount();
-            final answers = request.answers;
-            final stored = await _container
-                .read(channelDraftsProvider)
-                .answer(
-                  channelId,
-                  answers == null
-                      ? null
-                      : ChannelMessage(
-                          id: answers.id,
-                          channelId: channelId,
-                          content: answers.text,
-                          user: ChannelMessageUser(id: '', name: answers.name),
-                        ),
-                );
-            if (!stored) return Draft(text: text, stored: false);
-          }
+          await _saveWords(
+            box,
+            text,
+            request.mentions ?? const [],
+            const [],
+            null,
+            along: threadId != null
+                ? null
+                : (drafts) => ChannelDrafts.storeAnswer(
+                    drafts,
+                    channelId,
+                    answers == null
+                        ? null
+                        : ChannelMessage(
+                            id: answers.id,
+                            channelId: channelId,
+                            content: answers.text,
+                            user: ChannelMessageUser(id: '', name: answers.name),
+                          ),
+                  ),
+          );
         } on StateError {
           // Its storage closes: the account is being left.
           return Draft(text: text, stored: false);

@@ -16848,7 +16848,8 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored, but for `DraftSave.mentions`, which go with the text.
+/// as it is stored, but for `DraftSave.mentions`
+/// and `DraftSave.answers`, which go with the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16889,8 +16890,8 @@ pub struct DraftSave {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-    /// The message that `text` answers in a channel: null beside a text clears what
-    /// was stored.
+    /// The message that `text` answers in a channel. As with `mentions`, null beside
+    /// a text clears what was stored, and without one it is not looked at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<DraftAnswerDto>,
 }

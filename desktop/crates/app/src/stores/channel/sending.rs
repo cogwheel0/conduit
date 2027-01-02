@@ -74,13 +74,21 @@ impl Sending {
         }
     }
 
+    /// Whether it answers `reply_to` as the server has it: what it was written to answer,
+    /// or nothing once that isn't in `list` any more, as the daemon then sends it as an
+    /// ordinary message.
+    fn can_answer(&self, reply_to: Option<&String>, list: &MessageList) -> bool {
+        let is_gone = || (self.answers.as_ref()).is_some_and(|id| list.get(id).is_none());
+        self.answers.as_ref() == reply_to || reply_to.is_none() && is_gone()
+    }
+
     /// Whether the daemon can mean this one with `other`, which it gave no name.
-    fn is(&self, other: &Sending) -> bool {
+    fn is(&self, other: &Sending, list: &MessageList) -> bool {
         self.failed
             && self.send_id.is_none()
             && self.message.created_at_ms <= other.message.created_at_ms
             && self.written.parent_id == other.written.parent_id
-            && self.answers == other.answers
+            && self.can_answer(other.answers.as_ref(), list)
             && self.says_as(&other.message)
     }
 
@@ -93,11 +101,11 @@ impl Sending {
     }
 
     /// Whether the server's `message`, of the same place, can be this one.
-    fn can_be(&self, message: &ChannelMessageDto) -> bool {
+    fn can_be(&self, message: &ChannelMessageDto, list: &MessageList) -> bool {
         message.mine
             && message.sender_kind == ChannelSenderKind::User
             && message.created_at_ms > self.since_ms
-            && message.reply_to_id == self.answers
+            && self.can_answer(message.reply_to_id.as_ref(), list)
             && !self.others.contains(&message.id)
             && self.says_as(message)
     }
@@ -303,7 +311,7 @@ impl ChannelStore {
             if self.sending.iter().any(|s| s.send_id == unsent.send_id) {
                 continue;
             }
-            match self.sending.iter_mut().find(|s| s.is(&unsent)) {
+            match self.sending.iter_mut().find(|s| s.is(&unsent, &self.list)) {
                 Some(own) => own.send_id = unsent.send_id,
                 None => left.push(unsent),
             }
@@ -327,7 +335,9 @@ impl ChannelStore {
                 (Some(p), Some(t)) if &t.parent_id == p => t.list.messages(),
                 _ => return true,
             };
-            let its = there.iter().find(|m| !found.contains(&m.id) && s.can_be(m));
+            let its = there
+                .iter()
+                .find(|m| !found.contains(&m.id) && s.can_be(m, &self.list));
             found.extend(its.map(|m| m.id.clone()));
             its.is_none()
         });
@@ -807,6 +817,48 @@ pub(crate) mod tests {
                 cx.run_until_parked();
             }
             assert_eq!(shown(&store, cx), ["Yes", "Yes", "Yes"]);
+        }
+    }
+
+    /// One that answers a message which is gone by now: the daemon sent it as an ordinary
+    /// one, or keeps it as that. It stands there once, and Retry doesn't send it again.
+    #[gpui_kit::test]
+    fn an_answer_without_a_name_goes_where_it_is_an_ordinary_message(cx: &mut TestAppContext) {
+        for way in ["a page", "events", "the daemon kept it"] {
+            let daemon = FakeDaemon::new();
+            let store = open(&daemon, cx);
+            daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+                "rpc.timeout",
+                "gone",
+            )));
+            store.update(cx, |s, cx| s.reply_to(Some("m1".into()), cx));
+            post(&store, "At six", cx);
+            cx.run_until_parked();
+            let asked = daemon.calls::<methods::ChannelsPost>();
+            assert_eq!(asked[0]["replyToId"], "m1");
+
+            let mut its = message("m2", 20, "At six");
+            its.mine = true;
+            let expected = if way == "events" {
+                store.update(cx, |s, cx| s.on_event(&told(vec![its], &[]), cx));
+                let both = ["Tide?", "At six!", "At six"];
+                assert_eq!(shown(&store, cx), both, "what it answers is there");
+                store.update(cx, |s, cx| s.on_event(&told(vec![], &["m1"]), cx));
+                "At six"
+            } else {
+                let is_kept = way != "a page";
+                daemon.returns::<methods::ChannelsMessages>(match is_kept {
+                    false => page(vec![its], false),
+                    true => ChannelMessages {
+                        unsent: vec![kept("s1", "At six", i64::MAX, Some(10))],
+                        ..page(vec![], false)
+                    },
+                });
+                store.update(cx, |s, cx| s.fetch(cx));
+                cx.run_until_parked();
+                if is_kept { "At six!" } else { "At six" }
+            };
+            assert_eq!(shown(&store, cx), [expected], "{way}");
         }
     }
 

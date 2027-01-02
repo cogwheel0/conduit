@@ -197,7 +197,7 @@ impl ChannelPane {
         };
         let unsent = words.update(cx, |w, cx| {
             w.refresh(&stores, cx);
-            w.shows(&store, cx);
+            w.shows(&store, window, cx);
             w.take_unsent()
         });
         let (composer_store, thread_store, composer, thread_composer, edit, replying_to) = {
