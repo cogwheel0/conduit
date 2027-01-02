@@ -6,6 +6,7 @@ import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'chats_service.dart';
 import 'event_bus.dart';
+import 'models_service.dart';
 import 'turns_service.dart';
 
 /// Implements `intents.*`: what the Mac app's App Intents (Shortcuts, Siri,
@@ -39,8 +40,12 @@ final class IntentsService {
     required TurnsService turns,
     required ChatsService chats,
     required EventBus events,
+    ModelsService? models,
   }) => IntentsService(
-    send: turns.send,
+    // As New Chat's first message that names none.
+    send: (request) async => turns.send(
+      request.copyWith(model: request.model ?? await models?.modelFor(null)),
+    ),
     list: chats.list,
     search: chats.search,
     get: chats.get,

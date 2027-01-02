@@ -488,20 +488,10 @@ class NativeSheetHydrationService {
           : List<Model>.of(models, growable: false);
       final canTogglePinnedModels =
           allowsPinning && _ref.read(canTogglePinnedModelsProvider);
-      final hasOpenWebUiAccount = _ref.read(openWebUiAccountAvailableProvider);
-      final localDefaultModelId = _ref.read(appSettingsProvider).defaultModel;
-      final defaultModelId = hasOpenWebUiAccount
-          ? _ref
-                    .read(personalizationSettingsProvider)
-                    .asData
-                    ?.value
-                    .defaultModelId ??
-                localDefaultModelId
-          : localDefaultModelId;
       final layout = buildModelSelectorLayout(
         models: orderedModels,
         pinnedModelIds: pinnedModelIds,
-        defaultModelId: defaultModelId,
+        defaultModelId: newChatsDefault(_ref.read, orderedModels)?.id,
         // A coding agent leads the list only when pinned or selected.
         fillsFallback: (model) => !isTerminalAgentModel(model),
       );

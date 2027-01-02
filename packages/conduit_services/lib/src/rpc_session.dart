@@ -1249,6 +1249,7 @@ class RpcSession {
       turns: _requireTurns(),
       chats: _requireChats(),
       events: _events,
+      models: _models,
     );
     _on(ConduitMethodSpecs.intentsAsk, (request) => intents().ask(request));
     _on(ConduitMethodSpecs.intentsChats, (query) => intents().chats(query));
