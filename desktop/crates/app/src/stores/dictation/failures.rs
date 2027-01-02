@@ -153,20 +153,23 @@ impl DictationStore {
         pcm: Option<Vec<u8>>,
         cx: &mut Context<Self>,
     ) {
+        // Another draft is shown by now: the recording stays with its own, and nothing is
+        // said here.
+        if self.active.as_ref().is_some_and(|active| active.keep) {
+            return self.ended(generation, reason, text, heard, pcm, cx);
+        }
         let lost = reason == EndReason::InputLost;
         if lost && (self.call || !heard) {
             let error = InputError::Unavailable("the microphone went".into());
             let failed = SessionEvent::Failed(SessionError::Input(error));
             return self.on_event(generation, failed, cx);
         }
-        // Another draft is shown by now.
-        let moved = self.active.as_ref().is_some_and(|active| active.keep);
         // An older recording's failure is said again later.
-        if lost && !moved && self.says_the_daemons() {
+        if lost && self.says_the_daemons() {
             self.notice = None;
         }
         self.ended(generation, reason, text, heard, pcm, cx);
-        if lost && !moved {
+        if lost {
             self.notice.get_or_insert(Notice::MicrophoneDenied);
             cx.notify();
         }
@@ -451,6 +454,48 @@ mod tests {
         store.update(cx, |s, cx| s.discard("a", cx));
         cx.run_until_parked();
         assert_eq!(notice(&store, cx), None);
+    }
+
+    /// It goes as another draft is shown already: that one hears nothing of it, and the
+    /// recording stays with its own, whether anything was heard or not.
+    #[gpui_kit::test]
+    fn a_microphone_that_goes_after_the_draft_moved_says_nothing(cx: &mut TestAppContext) {
+        for (call, heard) in [(false, false), (false, true), (true, true)] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::RecordingsList>(list(vec![]));
+            let store = opened(&daemon, cx);
+            store.update(cx, |s, cx| {
+                s.call = call;
+                s.engine = "device".into();
+                s.active = Some(Active {
+                    id: Some("r1".into()),
+                    stored: true,
+                    waiting: Default::default(),
+                    keep: true,
+                    target: chat("c0"),
+                });
+                let lost = SessionEvent::Ended {
+                    reason: EndReason::InputLost,
+                    text: String::new(),
+                    heard,
+                    pcm: None,
+                };
+                s.on_event(s.generation, lost, cx);
+                assert_eq!(s.phase, Phase::Idle);
+            });
+            cx.run_until_parked();
+            let case = format!("call: {call}, heard: {heard}");
+            assert_eq!(notice(&store, cx), None, "{case}");
+            assert_eq!(
+                daemon.calls::<methods::RecordingsClose>().len(),
+                1,
+                "{case}"
+            );
+            assert!(
+                daemon.calls::<methods::RecordingsDiscard>().is_empty(),
+                "{case}"
+            );
+        }
     }
 
     /// The microphone goes in the middle: what was said is in the field and its recording
