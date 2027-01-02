@@ -2555,6 +2555,7 @@ impl ChatComposer {
                     && let Some(p) = &mut this.picker
                 {
                     p.highlighted = 0;
+                    p.in_view.set(None);
                     cx.notify();
                 }
             }));
