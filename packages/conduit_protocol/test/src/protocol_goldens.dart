@@ -7475,6 +7475,43 @@ const Map<String, String> protocolGoldens = <String, String>{
   "stored": true
 }''',
 
+  'draftRefChannel': r'''
+{
+  "channelId": "channel-1",
+  "threadId": "message-1",
+  "account": "account-1"
+}''',
+
+  'draftSaveChannel': r'''
+{
+  "text": "Yes, at six",
+  "account": "account-1",
+  "channelId": "channel-1",
+  "answers": {
+    "id": "message-1",
+    "name": "Robin",
+    "text": "When is low tide?"
+  }
+}''',
+
+  'draftChannel': r'''
+{
+  "text": "Yes, at six",
+  "stored": true,
+  "answers": {
+    "id": "message-1",
+    "name": "",
+    "text": ""
+  }
+}''',
+
+  'draftAnswerDto': r'''
+{
+  "id": "message-1",
+  "name": "Robin",
+  "text": ""
+}''',
+
   'draftItems': r'''
 {
   "text": "Half a thought",

@@ -124,6 +124,7 @@ impl DraftsRead {
                 let call = rpc.call::<methods::DraftsGet>(&DraftRef {
                     chat_id: None,
                     folder_id: None,
+                    ..Default::default()
                 });
                 if let Ok(Some(now)) = call.await.map(|draft| draft.kept_in)
                     && Self::say(&account, &word, &now, &rpc, cx).await == Some(true)

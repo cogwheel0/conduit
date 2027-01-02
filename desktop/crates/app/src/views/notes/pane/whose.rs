@@ -4,17 +4,11 @@ use gpui_kit::App;
 
 use super::NotePane;
 use crate::stores::Stores;
-use crate::stores::accounts::InSession;
 use crate::stores::composer::DraftsRead;
 
-/// The account a note opened now is for. While the accounts are read again, the one
-/// whose session it was: with another in charge by then, conduitd refuses what names it.
+/// The account a note opened now is for.
 pub(in crate::views::notes) fn opens_under(stores: &Stores, cx: &App) -> Option<String> {
-    let accounts = stores.accounts.read(cx);
-    match accounts.known_scope() {
-        Some(_) => accounts.active().map(|a| a.id.clone()),
-        None => InSession::now(&stores.accounts, cx).account(cx),
-    }
+    stores.accounts.read(cx).active_in_session()
 }
 
 /// Whose the answer to what is asked now is, as a scope: [`opens_under`]'s, while who is

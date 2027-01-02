@@ -39776,37 +39776,59 @@ public struct RenderedPrompt: Codable, Equatable, Sendable {
   }
 }
 
-/// Names a composer's draft: a stored chat's, or a new chat's (in a
-/// folder, or none). Params for `drafts.get`.
+/// Names a composer's draft: a stored chat's, a new chat's (in a folder, or
+/// none), or a channel's. Params for `drafts.get`.
 public struct DraftRef: Codable, Equatable, Sendable {
   /// Null for a chat not started yet.
   public var chatId: String?
   /// A new chat's folder ("New Chat in Folder"); ignored with a [chatId].
   public var folderId: String?
+  /// A channel's message box, and no chat's.
+  public var channelId: String?
+  /// The box of the thread of this message in [channelId].
+  public var threadId: String?
+  /// Of a channel: the account it is in. Refused (`auth.sessionExpired`) once
+  /// another one is in use.
+  public var account: String?
 
   public init(
     chatId: String? = nil,
-    folderId: String? = nil
+    folderId: String? = nil,
+    channelId: String? = nil,
+    threadId: String? = nil,
+    account: String? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
+    self.channelId = channelId
+    self.threadId = threadId
+    self.account = account
   }
 
   private enum CodingKeys: String, CodingKey {
     case chatId
     case folderId
+    case channelId
+    case threadId
+    case account
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.chatId = try container.decodeIfPresent(String.self, forKey: .chatId)
     self.folderId = try container.decodeIfPresent(String.self, forKey: .folderId)
+    self.channelId = try container.decodeIfPresent(String.self, forKey: .channelId)
+    self.threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+    self.account = try container.decodeIfPresent(String.self, forKey: .account)
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encodeIfPresent(self.chatId, forKey: .chatId)
     try container.encodeIfPresent(self.folderId, forKey: .folderId)
+    try container.encodeIfPresent(self.channelId, forKey: .channelId)
+    try container.encodeIfPresent(self.threadId, forKey: .threadId)
+    try container.encodeIfPresent(self.account, forKey: .account)
   }
 }
 
@@ -39837,6 +39859,12 @@ public struct DraftSave: Codable, Equatable, Sendable {
   /// the draft's from now on, and [text] and [items] take its place. Alone, that
   /// is all it says. One that isn't named stays as it is, whatever is stored.
   public var returned: [String]?
+  /// As in [DraftRef]. Such a box keeps [text] with its [mentions], and [answers].
+  public var channelId: String?
+  public var threadId: String?
+  /// The message that [text] answers in a channel: null beside a text clears what
+  /// was stored.
+  public var answers: DraftAnswerDto?
 
   public init(
     chatId: String? = nil,
@@ -39846,7 +39874,10 @@ public struct DraftSave: Codable, Equatable, Sendable {
     items: [DraftItemDto]? = nil,
     model: String? = nil,
     account: String? = nil,
-    returned: [String]? = nil
+    returned: [String]? = nil,
+    channelId: String? = nil,
+    threadId: String? = nil,
+    answers: DraftAnswerDto? = nil
   ) {
     self.chatId = chatId
     self.folderId = folderId
@@ -39856,6 +39887,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.model = model
     self.account = account
     self.returned = returned
+    self.channelId = channelId
+    self.threadId = threadId
+    self.answers = answers
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39867,6 +39901,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     case model
     case account
     case returned
+    case channelId
+    case threadId
+    case answers
   }
 
   public init(from decoder: Decoder) throws {
@@ -39879,6 +39916,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(String.self, forKey: .model)
     self.account = try container.decodeIfPresent(String.self, forKey: .account)
     self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
+    self.channelId = try container.decodeIfPresent(String.self, forKey: .channelId)
+    self.threadId = try container.decodeIfPresent(String.self, forKey: .threadId)
+    self.answers = try container.decodeIfPresent(DraftAnswerDto.self, forKey: .answers)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39891,6 +39931,9 @@ public struct DraftSave: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.account, forKey: .account)
     try container.encodeIfPresent(self.returned, forKey: .returned)
+    try container.encodeIfPresent(self.channelId, forKey: .channelId)
+    try container.encodeIfPresent(self.threadId, forKey: .threadId)
+    try container.encodeIfPresent(self.answers, forKey: .answers)
   }
 }
 
@@ -39920,6 +39963,9 @@ public struct Draft: Codable, Equatable, Sendable {
   /// They are kept beside the draft until a save names them
   /// ([DraftSave.returned]): this answer can be lost, or come too late.
   public var returned: [String]?
+  /// The message that [text] answers in a channel, as it was then. It can be gone
+  /// by now: the words go out as an ordinary message then.
+  public var answers: DraftAnswerDto?
 
   public init(
     text: String = "",
@@ -39928,7 +39974,8 @@ public struct Draft: Codable, Equatable, Sendable {
     items: [DraftItemDto]? = nil,
     model: DraftModelDto? = nil,
     keptIn: String? = nil,
-    returned: [String]? = nil
+    returned: [String]? = nil,
+    answers: DraftAnswerDto? = nil
   ) {
     self.text = text
     self.mentions = mentions
@@ -39937,6 +39984,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.model = model
     self.keptIn = keptIn
     self.returned = returned
+    self.answers = answers
   }
 
   private enum CodingKeys: String, CodingKey {
@@ -39947,6 +39995,7 @@ public struct Draft: Codable, Equatable, Sendable {
     case model
     case keptIn
     case returned
+    case answers
   }
 
   public init(from decoder: Decoder) throws {
@@ -39958,6 +40007,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.model = try container.decodeIfPresent(DraftModelDto.self, forKey: .model)
     self.keptIn = try container.decodeIfPresent(String.self, forKey: .keptIn)
     self.returned = try container.decodeIfPresent([String].self, forKey: .returned)
+    self.answers = try container.decodeIfPresent(DraftAnswerDto.self, forKey: .answers)
   }
 
   public func encode(to encoder: Encoder) throws {
@@ -39969,6 +40019,45 @@ public struct Draft: Codable, Equatable, Sendable {
     try container.encodeIfPresent(self.model, forKey: .model)
     try container.encodeIfPresent(self.keptIn, forKey: .keptIn)
     try container.encodeIfPresent(self.returned, forKey: .returned)
+    try container.encodeIfPresent(self.answers, forKey: .answers)
+  }
+}
+
+/// A channel's message that unsent words answer.
+public struct DraftAnswerDto: Codable, Equatable, Sendable {
+  public var id: String
+  /// Who wrote it, and its text.
+  public var name: String
+  public var text: String
+
+  public init(
+    id: String,
+    name: String = "",
+    text: String = ""
+  ) {
+    self.id = id
+    self.name = name
+    self.text = text
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case id
+    case name
+    case text
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.id = try container.decode(String.self, forKey: .id)
+    self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+    self.text = try container.decodeIfPresent(String.self, forKey: .text) ?? ""
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.id, forKey: .id)
+    try container.encode(self.name, forKey: .name)
+    try container.encode(self.text, forKey: .text)
   }
 }
 
@@ -60724,6 +60813,7 @@ public enum Conformance {
     "DirectTestResult",
     "DirectVoiceProviderDto",
     "Draft",
+    "DraftAnswerDto",
     "DraftFileDto",
     "DraftItemDto",
     "DraftModelDto",
@@ -61634,6 +61724,7 @@ public enum Conformance {
     case "DirectTestResult": return try json.roundTrip(DirectTestResult.self)
     case "DirectVoiceProviderDto": return try json.roundTrip(DirectVoiceProviderDto.self)
     case "Draft": return try json.roundTrip(Draft.self)
+    case "DraftAnswerDto": return try json.roundTrip(DraftAnswerDto.self)
     case "DraftFileDto": return try json.roundTrip(DraftFileDto.self)
     case "DraftItemDto": return try json.roundTrip(DraftItemDto.self)
     case "DraftModelDto": return try json.roundTrip(DraftModelDto.self)
@@ -62556,12 +62647,13 @@ let wireEntries: [UInt64] = [
   0x1e044beb7fa0, // dto DirectRef
   0xd55c7c0a2f5f, // dto DirectTestResult
   0x023d5cd4e85b, // dto DirectVoiceProviderDto
-  0x59ee16bf9d73, // dto Draft
+  0x09635800a720, // dto Draft
+  0x29eed8c8a10d, // dto DraftAnswerDto
   0x98c8d3837ea8, // dto DraftFileDto
   0x496df1b7f239, // dto DraftItemDto
   0xbf6f48210bbf, // dto DraftModelDto
-  0xa8d70f7a0ad8, // dto DraftRef
-  0x3d51f691c3f2, // dto DraftSave
+  0x5bb44f34a3fb, // dto DraftRef
+  0xdcfc533782a0, // dto DraftSave
   0x4f31b4c1d990, // dto EditAnswer
   0x0756721a2cf9, // dto EditTurn
   0xc70120777e51, // dto EmbedDocument

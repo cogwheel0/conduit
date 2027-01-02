@@ -16780,8 +16780,8 @@ pub struct RenderedPrompt {
     pub inputs: Vec<PromptInput>,
 }
 
-/// Names a composer's draft: a stored chat's, or a new chat's (in a
-/// folder, or none). Params for `drafts.get`.
+/// Names a composer's draft: a stored chat's, a new chat's (in a folder, or
+/// none), or a channel's. Params for `drafts.get`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftRef {
@@ -16791,6 +16791,16 @@ pub struct DraftRef {
     /// A new chat's folder ("New Chat in Folder"); ignored with a `chatId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// A channel's message box, and no chat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    /// The box of the thread of this message in `channelId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// Of a channel: the account it is in. Refused (`auth.sessionExpired`) once
+    /// another one is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
@@ -16830,6 +16840,15 @@ pub struct DraftSave {
     /// is all it says. One that isn't named stays as it is, whatever is stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<Vec<String>>,
+    /// As in `DraftRef`. Such a box keeps `text` with its `mentions`, and `answers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// The message that `text` answers in a channel: null beside a text clears what
+    /// was stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<DraftAnswerDto>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -16867,6 +16886,10 @@ pub struct Draft {
     /// (`DraftSave.returned`): this answer can be lost, or come too late.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<Vec<String>>,
+    /// The message that `text` answers in a channel, as it was then. It can be gone
+    /// by now: the words go out as an ordinary message then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<DraftAnswerDto>,
 }
 
 impl Default for Draft {
@@ -16879,12 +16902,25 @@ impl Default for Draft {
             model: None,
             kept_in: None,
             returned: None,
+            answers: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// A channel's message that unsent words answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftAnswerDto {
+    pub id: String,
+    /// Who wrote it, and its text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub text: String,
 }
 
 /// The model that a new chat's unsent words are for. No other takes its place by
@@ -34032,6 +34068,7 @@ pub mod conformance {
         "DirectTestResult",
         "DirectVoiceProviderDto",
         "Draft",
+        "DraftAnswerDto",
         "DraftFileDto",
         "DraftItemDto",
         "DraftModelDto",
@@ -34956,6 +34993,7 @@ pub mod conformance {
             "DirectTestResult" => roundtrip::<super::DirectTestResult>(json),
             "DirectVoiceProviderDto" => roundtrip::<super::DirectVoiceProviderDto>(json),
             "Draft" => roundtrip::<super::Draft>(json),
+            "DraftAnswerDto" => roundtrip::<super::DraftAnswerDto>(json),
             "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
             "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
             "DraftModelDto" => roundtrip::<super::DraftModelDto>(json),
@@ -35888,12 +35926,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x59ee16bf9d73, // dto Draft
+    0x09635800a720, // dto Draft
+    0x29eed8c8a10d, // dto DraftAnswerDto
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto
-    0xa8d70f7a0ad8, // dto DraftRef
-    0x3d51f691c3f2, // dto DraftSave
+    0x5bb44f34a3fb, // dto DraftRef
+    0xdcfc533782a0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument

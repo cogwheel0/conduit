@@ -202,7 +202,10 @@ impl MainWindow {
     pub fn leaving_screen(&mut self, cx: &mut Context<Self>) {
         self.chat_pane.update(cx, |p, cx| p.window_closing(cx));
         if let Some(channel) = self.area_pane.read(cx).channel.clone() {
-            channel.update(cx, |c, cx| c.leave_front(cx));
+            channel.update(cx, |c, cx| {
+                c.leave_front(cx);
+                c.words.update(cx, |w, cx| w.keep_all(cx));
+            });
         }
         self.release_side_pane(cx);
     }

@@ -321,6 +321,7 @@ impl ComposerStore {
             model,
             account: self.accounts.in_charge.clone(),
             returned: Some(returned.clone()).filter(|ids| !ids.is_empty()),
+            ..Default::default()
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
@@ -553,6 +554,7 @@ impl ComposerStore {
                 model,
                 account: self.accounts.in_charge.clone(),
                 returned: self.owed.came_back.get(&key).cloned(),
+                ..Default::default()
             });
             async move { call.await.map(|_| ()) }.boxed()
         });
@@ -880,6 +882,7 @@ impl ComposerStore {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
+            ..Default::default()
         });
         let key = key.clone();
         let (scope, hermes) = (self.scope, self.hermes_of(&key));

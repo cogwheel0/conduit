@@ -7,7 +7,7 @@ use crate::stores::layout::LayoutStore;
 use crate::views::panes::AreaPane;
 use crate::views::sheet::bench::bench;
 
-fn area<'a>(
+pub(super) fn area<'a>(
     stores: &Stores,
     vcx: &'a mut VisualTestContext,
 ) -> (Entity<AreaPane>, &'a mut VisualTestContext) {
@@ -18,7 +18,7 @@ fn area<'a>(
 }
 
 /// Shows channel `id`, or a chat.
-fn show(
+pub(super) fn show(
     stores: &Stores,
     area: &Entity<AreaPane>,
     id: Option<&str>,
@@ -39,14 +39,14 @@ fn show(
     area.read_with(vcx, |p, _| p.channel.clone())
 }
 
-fn write(pane: &Entity<ChannelPane>, text: &str, vcx: &mut VisualTestContext) {
+pub(super) fn write(pane: &Entity<ChannelPane>, text: &str, vcx: &mut VisualTestContext) {
     pane.update_in(vcx, |p, window, cx| {
         p.composer.update(cx, |c, cx| c.set_text(text, window, cx))
     });
     vcx.run_until_parked();
 }
 
-fn written(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> String {
+pub(super) fn written(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> String {
     pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
 }
 
@@ -62,7 +62,7 @@ fn unsent(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Vec<String
 }
 
 /// The message the next post answers.
-fn answers(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Option<String> {
+pub(super) fn answers(pane: &Entity<ChannelPane>, vcx: &mut VisualTestContext) -> Option<String> {
     pane.read_with(vcx, |p, cx| p.store.read(cx).replying_to.clone())
 }
 
