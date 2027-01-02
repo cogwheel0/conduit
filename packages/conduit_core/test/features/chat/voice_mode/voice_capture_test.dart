@@ -681,6 +681,8 @@ void main() {
     ('MLKIT_ERROR_30', 'in the background', general),
     ('MLKIT_ERROR_34', 'Power saving', powerSaving),
     ('MLKIT_ERROR_-101', 'AICore missing or too old', failed),
+    ('SPEECH_ANALYZER_ERROR', "iOS's analyzer stopped", failed),
+    ('IOS_SPEECH_FAILED', "iOS's recognizer or microphone failed", failed),
     // iOS reports silence this way too.
     ('SFSPEECH_ERROR', 'any iOS failure', general),
   ]) {

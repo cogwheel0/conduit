@@ -1,14 +1,22 @@
 import AVFoundation
 import Speech
 
-/// What a dictation heard in the recognition tasks before the current one.
-struct NativeSttFinishedTasks {
-  private var heard = ""
+/// Where the microphone's audio goes: the request of the task that runs now.
+private final class NativeSttRequestSlot {
+  private let lock = NSLock()
+  private var request: SFSpeechAudioBufferRecognitionRequest?
 
-  mutating func add(_ text: String) { heard = self.text(with: text) }
+  func append(_ buffer: AVAudioPCMBuffer) {
+    lock.lock()
+    defer { lock.unlock() }
+    request?.append(buffer)
+  }
 
-  func text(with current: String) -> String {
-    [heard, current].filter { !$0.isEmpty }.joined(separator: " ")
+  /// The request before gets nothing more once this returns.
+  func set(_ next: SFSpeechAudioBufferRecognitionRequest?) {
+    lock.lock()
+    request = next
+    lock.unlock()
   }
 }
 
@@ -19,26 +27,28 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private let preserveAudioSession: Bool
   private let emitPartialResults: Bool
   private let accumulateResults: Bool
-  private let emitAudio: Bool
-  private var audioCapture: NativeDictationAudioEmitter?
+  private let savedAudio: NativeSttSavedAudio?
   private let allowOnlineFallback: Bool
   private let emit: ([String: Any]) -> Void
   private let isCurrent: () -> Bool
   private let onFinished: (SFSpeechNativeSttSession) -> Void
-  private let audioEngine = AVAudioEngine()
+  /// Never to be asked anything on `stateQueue`: it waits for that as it starts.
+  private var capture: NativeSpeechCapture!
+  /// One for each input: what the input before still gives must not reach a request
+  /// that takes another format.
+  private var requestSlot = NativeSttRequestSlot()
   private var recognizer: SFSpeechRecognizer?
   private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
   private var recognitionTask: SFSpeechRecognitionTask?
-  private var finalizationWorkItem: DispatchWorkItem?
-  private var committedFormattedText = ""
-  private var finishedTasks = NativeSttFinishedTasks()
-  private var pendingFinalText = ""
-  private var pendingFormattedText = ""
+  /// Only on `stateQueue`, as [words].
+  private var silence: NativeSttSilence!
+
+  /// Only on `stateQueue`.
+  private let taskEnd = NativeSttTaskEnd()
+  private var words: NativeSttTaskWords
   private var didNotifyFinished = false
   private let lifecycleLock = NSLock()
   private var stopped = false
-  private var tapInstalled = false
-  private var audioAppendGate: NativeSttAudioAppendGate?
   private let stateQueue = DispatchQueue(
     label: "app.cogwheel.conduit.sf-speech-state",
     qos: .userInitiated
@@ -64,13 +74,38 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     self.preserveAudioSession = preserveAudioSession
     self.emitPartialResults = emitPartialResults
     self.accumulateResults = accumulateResults
-    self.emitAudio = emitAudio
+    savedAudio = emitAudio ? NativeSttSavedAudio(emit: emit) : nil
+    words = NativeSttTaskWords(accumulates: accumulateResults)
     self.allowOnlineFallback = allowOnlineFallback
     self.emit = emit
     self.isCurrent = isCurrent
     self.onFinished = onFinished
     stateQueue.setSpecific(key: stateQueueKey, value: 1)
+    silence = NativeSttSilence(
+      schedule: { [stateQueue] end in
+        stateQueue.asyncAfter(deadline: .now() + Self.segmentFinalizationDelay, execute: end)
+      },
+      onSilence: { [weak self] in self?.finalizePendingSegment() }
+    )
+    capture = NativeSpeechCapture(
+      makeEngine: { NativeMicrophoneEngine(voiceProcessing: preserveAudioSession) },
+      makeSink: { [weak self] again in
+        guard let self else { throw CancellationError() }
+        return try self.makeSink(again: again)
+      },
+      onMoving: { [weak self] moving in
+        self?.stateQueue.async { [weak self] in
+          self?.silence.input(isMoving: moving)
+          self?.taskEnd.input(isMoving: moving)
+        }
+      },
+      onFailure: { [weak self] error in
+        self?.stateQueue.async { [weak self] in self?.handleRecognitionError(error) }
+      }
+    )
   }
+
+  func callAudioDidActivate() { capture.audioActivated() }
 
   deinit {
     cleanupForDeinit()
@@ -97,17 +132,11 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     return recognizer
   }
 
-  func startCapture(_ recognizer: SFSpeechRecognizer) async throws {
+  func startCapture(_: SFSpeechRecognizer) async throws {
     guard engineMutationGate.begin() else { throw CancellationError() }
     defer { engineMutationGate.end() }
-    try withActiveResourceMutation {
-      try syncOnStateQueue {
-        try configureAudioSession()
-        try startRecognitionTaskOnStateQueue(recognizer)
-        audioEngine.prepare()
-        try audioEngine.start()
-      }
-    }
+    try withActiveResourceMutation { try configureAudioSession() }
+    try capture.start()
     try checkActive()
     if !isStopped {
       emit(["type": "status", "message": "listening", "engine": "sfSpeech"])
@@ -120,6 +149,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
       return
     }
     await engineMutationGate.waitUntilDrained()
+    capture.stop()
     syncOnStateQueue {
       stopRecognitionResources(deactivateAudioSession: !preserveAudioSession)
     }
@@ -134,15 +164,9 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   }
 
   private func stopRecognitionResources(deactivateAudioSession: Bool) {
-    cancelSegmentFinalization()
-    audioAppendGate?.closeAndWait()
-    audioAppendGate = nil
-    if tapInstalled {
-      audioEngine.inputNode.removeTap(onBus: 0)
-      tapInstalled = false
-    }
-    audioEngine.stop()
-    audioCapture?.close()
+    silence.cancel()
+    requestSlot.set(nil)
+    savedAudio?.close()
     recognitionRequest?.endAudio()
     recognitionTask?.cancel()
     recognitionRequest = nil
@@ -153,50 +177,49 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     }
   }
 
+  /// What takes the audio of the next input. A request holds one format only, so each
+  /// input begins a task of its own.
+  private func makeSink(
+    again: Bool
+  ) throws -> (AVAudioFormat) throws -> NativeSpeechCapture.Sink {
+    try syncOnStateQueue {
+      savedAudio?.endInput()
+      if again { words.loseInput() }
+      try withActiveResourceMutation {
+        guard let recognizer else { throw CancellationError() }
+        requestSlot.set(nil)
+        requestSlot = NativeSttRequestSlot()
+        startRecognitionTaskOnStateQueue(recognizer)
+      }
+      // They go out only where nothing follows them.
+      if !words.pending.isEmpty {
+        if accumulateResults { emitResult(words.pending, isFinal: false) }
+        silence.begin()
+      }
+      return { [requestSlot, savedAudio] format in
+        let saved = try savedAudio?.beginInput(format)
+        return { buffer in
+          saved?.append(buffer)
+          requestSlot.append(buffer)
+        }
+      }
+    }
+  }
+
   /// Runs only on `stateQueue`; lifecycle admission is held by the caller.
-  private func startRecognitionTaskOnStateQueue(
-    _ recognizer: SFSpeechRecognizer
-  ) throws {
-    cancelSegmentFinalization()
-    audioAppendGate?.closeAndWait()
-    audioAppendGate = nil
+  private func startRecognitionTaskOnStateQueue(_ recognizer: SFSpeechRecognizer) {
+    silence.cancel()
+    requestSlot.set(nil)
     recognitionTask?.cancel()
     recognitionRequest?.endAudio()
-    recognitionTask = nil
-    recognitionRequest = nil
-    if tapInstalled {
-      audioEngine.inputNode.removeTap(onBus: 0)
-      tapInstalled = false
-    }
 
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = emitPartialResults
     request.requiresOnDeviceRecognition = !allowOnlineFallback
-    if #available(iOS 16.0, *) {
-      request.addsPunctuation = true
-    }
+    request.addsPunctuation = true
     recognitionRequest = request
-    let appendGate = NativeSttAudioAppendGate()
-    audioAppendGate = appendGate
-
-    let inputNode = audioEngine.inputNode
-    Self.enableVoiceProcessingIfAvailable(inputNode, preserveAudioSession: preserveAudioSession)
-    let inputFormat = inputNode.outputFormat(forBus: 0)
-    try Self.validateInputFormat(inputFormat)
-    audioCapture?.close()
-    let capture = emitAudio ? try NativeDictationAudioEmitter(format: inputFormat, emit: emit) : nil
-    audioCapture = capture
-    inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
-      guard appendGate.begin() else { return }
-      defer { appendGate.end() }
-      capture?.append(buffer)
-      // Admission is the request's ownership boundary. Do not acquire the
-      // session lifecycle lock from AVAudioEngine's real-time callback: a
-      // segment restart closes this gate while holding that lifecycle lock
-      // and must be able to drain every callback already admitted here.
-      request.append(buffer)
-    }
-    tapInstalled = true
+    requestSlot.set(request)
+    taskEnd.startedNext()
 
     recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
       guard let self else { return }
@@ -210,7 +233,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
         }
 
         if let error {
-          self.handleRecognitionError(error)
+          self.taskEnd.reached { [weak self] in self?.handleRecognitionError(error) }
         }
       }
     }
@@ -221,44 +244,29 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     let formattedText = transcription.formattedString.trimmingCharacters(
       in: .whitespacesAndNewlines
     )
-    let segmentText = uncommittedText(from: formattedText)
-    guard !segmentText.isEmpty else {
+    guard let text = words.recognised(formattedText) else {
       // Its words are out already, but the task is over all the same.
       if accumulateResults, result.isFinal {
-        cancelSegmentFinalization()
-        keepFinishedTask(formattedText)
+        silence.cancel()
+        words.endTask(formattedText)
         restartRecognitionAfterFinal()
       }
       return
     }
 
-    let emittedText = accumulateResults
-      ? finishedTasks.text(with: formattedText)
-      : segmentText
-    guard !emittedText.isEmpty else { return }
-
-    pendingFinalText = emittedText
-    pendingFormattedText = formattedText
-
     if result.isFinal {
-      cancelSegmentFinalization()
-      emitResult(emittedText, isFinal: true)
-      commitPendingSegment()
-      if accumulateResults { keepFinishedTask(formattedText) }
+      silence.cancel()
+      emitResult(text, isFinal: true)
+      words.commit()
+      if accumulateResults { words.endTask(formattedText) }
       restartRecognitionAfterFinal()
       return
     }
 
     if emitPartialResults {
-      emitResult(emittedText, isFinal: false)
+      emitResult(text, isFinal: false)
     }
-    scheduleSegmentFinalization()
-  }
-
-  /// The next task begins its text anew.
-  private func keepFinishedTask(_ text: String) {
-    finishedTasks.add(text)
-    committedFormattedText = ""
+    silence.begin()
   }
 
   private func restartRecognitionAfterFinal() {
@@ -273,20 +281,13 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
           recognizer = self.recognizer
         }
         guard let recognizer else {
-          self.audioCapture?.close()
+          self.savedAudio?.close()
           self.emit(["type": "done", "engine": "sfSpeech"])
           self.notifyFinished()
           return
         }
-        var shouldStartEngine = false
         try self.withActiveResourceMutation {
-          try self.startRecognitionTaskOnStateQueue(recognizer)
-          shouldStartEngine = !self.audioEngine.isRunning
-        }
-        if shouldStartEngine {
-          try self.checkActive()
-          self.audioEngine.prepare()
-          try self.audioEngine.start()
+          self.startRecognitionTaskOnStateQueue(recognizer)
         }
         try self.checkActive()
         if !self.isStopped {
@@ -301,54 +302,43 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
 
   private func handleRecognitionError(_ error: Error) {
     guard !isStopped, isCurrent() else { return }
-    audioCapture?.close()
-    emit([
-      "type": "error",
-      "code": "SFSPEECH_ERROR",
-      "message": error.localizedDescription,
-      "engine": "sfSpeech",
-    ])
+    savedAudio?.close()
+    // Nothing follows them any more, and words that were never final are not sent.
+    silence.cancel()
+    finalizePendingSegment()
+    let isSilence = Self.isSilence(error)
+    // In a call, silence is no fault: the call listens again, or says that it heard
+    // nothing.
+    if !(isSilence && preserveAudioSession) {
+      emit([
+        "type": "error",
+        "code": isSilence || allowOnlineFallback
+          ? "SFSPEECH_ERROR" : NativeSttRecognitionFailed.code,
+        "message": nativeSttDescription(of: error),
+        "engine": "sfSpeech",
+      ])
+    }
     emit(["type": "done", "engine": "sfSpeech"])
     notifyFinished()
   }
 
-  private func scheduleSegmentFinalization() {
-    cancelSegmentFinalization()
-    let workItem = DispatchWorkItem { [weak self] in
-      self?.finalizePendingSegment()
-    }
-    finalizationWorkItem = workItem
-    stateQueue.asyncAfter(
-      deadline: .now() + Self.segmentFinalizationDelay,
-      execute: workItem
-    )
-  }
-
-  private func cancelSegmentFinalization() {
-    finalizationWorkItem?.cancel()
-    finalizationWorkItem = nil
+  /// "No speech detected", which Apple documents nowhere.
+  static func isSilence(_ error: Error) -> Bool {
+    let error = error as NSError
+    return error.domain == "kAFAssistantErrorDomain" && error.code == 1110
   }
 
   private func finalizePendingSegment() {
     guard !isStopped, isCurrent() else { return }
-    let text = pendingFinalText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = words.pending.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
 
     emitResult(text, isFinal: true)
-    commitPendingSegment()
-  }
-
-  private func commitPendingSegment() {
-    if !pendingFormattedText.isEmpty {
-      committedFormattedText = pendingFormattedText
-    }
-    pendingFinalText = ""
-    pendingFormattedText = ""
-    finalizationWorkItem = nil
+    words.commit()
   }
 
   private func notifyFinished() {
-    audioCapture?.close()
+    savedAudio?.close()
     guard !didNotifyFinished else { return }
     didNotifyFinished = true
     onFinished(self)
@@ -357,6 +347,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private func cleanupForDeinit() {
     engineMutationGate.close()
     _ = beginStopping()
+    capture?.stop()
     syncOnStateQueue {
       stopRecognitionResources(deactivateAudioSession: false)
     }
@@ -414,29 +405,6 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     ])
   }
 
-  private func uncommittedText(from formatted: String) -> String {
-    guard !formatted.isEmpty else { return "" }
-    guard !committedFormattedText.isEmpty else { return formatted }
-    if formatted == committedFormattedText {
-      return ""
-    }
-
-    let prefixRange = formatted.range(
-      of: committedFormattedText,
-      options: [.anchored, .caseInsensitive]
-    )
-    guard let prefixRange else {
-      // SFSpeech can reset its formatted string between utterances. Treat a
-      // non-prefixed result as a fresh turn instead of blocking future finals.
-      return formatted
-    }
-
-    return String(formatted[prefixRange.upperBound...])
-      .trimmingCharacters(
-        in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-      )
-  }
-
   private func makeRecognizer() throws -> SFSpeechRecognizer {
     let locale = localeId
       .map { Locale(identifier: $0.replacingOccurrences(of: "-", with: "_")) } ?? Locale.current
@@ -469,14 +437,6 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     try session.setActive(true, options: .notifyOthersOnDeactivation)
   }
 
-  private static func enableVoiceProcessingIfAvailable(
-    _ inputNode: AVAudioInputNode,
-    preserveAudioSession: Bool
-  ) {
-    guard preserveAudioSession else { return }
-    try? inputNode.setVoiceProcessingEnabled(true)
-  }
-
   private func requestSpeechAuthorization() async -> Bool {
     await withCheckedContinuation { continuation in
       SFSpeechRecognizer.requestAuthorization { status in
@@ -496,16 +456,6 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
         domain: "NativeSttBridge",
         code: 7,
         userInfo: [NSLocalizedDescriptionKey: "Microphone permission was not granted"]
-      )
-    }
-  }
-
-  private static func validateInputFormat(_ format: AVAudioFormat) throws {
-    guard format.sampleRate > 0, format.channelCount > 0 else {
-      throw NSError(
-        domain: "NativeSttBridge",
-        code: 8,
-        userInfo: [NSLocalizedDescriptionKey: "Microphone input format is unavailable"]
       )
     }
   }

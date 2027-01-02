@@ -10,6 +10,9 @@ private let nativeSttEventChannelName = "app.cogwheel.conduit/native_stt/events"
 
 protocol NativeSttSession: AnyObject {
   func stop() async
+
+  /// CallKit has activated the call's audio, perhaps later than was waited for.
+  func callAudioDidActivate()
 }
 
 /// A recognizer, started in two halves so that a CallKit call's audio can
@@ -28,6 +31,10 @@ protocol NativeSttRecognizerSession: NativeSttSession {
 
   /// Reads the input's format and starts the engine.
   func startCapture(_ preparation: Preparation) async throws
+}
+
+extension NativeSttSession {
+  func callAudioDidActivate() {}
 }
 
 extension NativeSttRecognizerSession {
@@ -176,6 +183,12 @@ final class NativeSttLifecycleState {
     guard self.generation == generation, session == nil else { return false }
     session = candidate
     return true
+  }
+
+  var current: NativeSttSession? {
+    lock.lock()
+    defer { lock.unlock() }
+    return session
   }
 
   func isCurrent(_ generation: Int) -> Bool {
@@ -450,44 +463,6 @@ final class NativeSttResourceMutationGate {
   }
 }
 
-/// Closes an individual SFSpeech request to new audio and synchronously drains
-/// appends that were admitted before request teardown or segment restart.
-final class NativeSttAudioAppendGate {
-  private let condition = NSCondition()
-  private var closed = false
-  private var activeAppends = 0
-
-  func begin() -> Bool {
-    condition.lock()
-    guard !closed else {
-      condition.unlock()
-      return false
-    }
-    activeAppends += 1
-    condition.unlock()
-    return true
-  }
-
-  func end() {
-    condition.lock()
-    precondition(activeAppends > 0)
-    activeAppends -= 1
-    if closed && activeAppends == 0 {
-      condition.broadcast()
-    }
-    condition.unlock()
-  }
-
-  func closeAndWait() {
-    condition.lock()
-    closed = true
-    while activeAppends > 0 {
-      condition.wait()
-    }
-    condition.unlock()
-  }
-}
-
 enum NativeSttText {
   static func merge(_ committed: String, _ next: String) -> String {
     let trimmed = next.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -743,8 +718,8 @@ final class NativeDictationAudioEmitter {
   private let queueKey = DispatchSpecificKey<UInt8>()
   private let lock = NSLock()
   private var closed = false
-  // Accessed only on the conversion queue. Stop emitting after the first
-  // gap so the saved prefix never pretends to be a continuous recording.
+  // Accessed only on the conversion queue. Stop emitting after the first gap in this
+  // input, so that it never pretends to be continuous.
   private var preservationFailed = false
 
   init(format input: AVAudioFormat, emit: @escaping ([String: Any]) -> Void) throws {
@@ -820,6 +795,14 @@ final class NativeDictationAudioEmitter {
     queue.async { [self] in convert(nil) }
     lock.unlock()
     if DispatchQueue.getSpecific(key: queueKey) != 1 { queue.sync {} }
+  }
+}
+
+extension NativeDictationAudioEmitter: NativeSttSavedInput {}
+
+extension NativeSttSavedAudio {
+  convenience init(emit: @escaping ([String: Any]) -> Void) {
+    self.init { try NativeDictationAudioEmitter(format: $0, emit: emit) }
   }
 }
 
@@ -1021,6 +1004,8 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
   }
 
   func callKitAudioSessionDidActivate() {
+    // Before the recognizers that wait for this are let go on.
+    lifecycle.current?.callAudioDidActivate()
     responseWaitCaptureOwner.callKitDidActivate()
   }
 
@@ -1126,6 +1111,7 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
       )
     }
     var speechAnalyzerFailure: Error?
+    var waitedForCallAudio = false
 
     if #available(iOS 26.0, *) {
       do {
@@ -1154,7 +1140,10 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
           return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
         }
         do {
-          try await speechAnalyzerSession.start(waitForCallAudio: waitForCallAudio)
+          try await speechAnalyzerSession.start { ready in
+            await waitForCallAudio(ready)
+            waitedForCallAudio = true
+          }
         } catch {
           eventDeliveryGate.deactivate(analyzerEventToken)
           let shutdown = lifecycle.retireIfCurrent(
@@ -1224,7 +1213,10 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
         return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
       }
       do {
-        try await fallbackSession.start(waitForCallAudio: waitForCallAudio)
+        try await fallbackSession.start { [waitedForCallAudio] ready in
+          // Where CallKit said nothing in that time, it won't in the same time again.
+          if !waitedForCallAudio { await waitForCallAudio(ready) }
+        }
       } catch {
         eventDeliveryGate.deactivate(fallbackEventToken)
         let shutdown = lifecycle.retireIfCurrent(
@@ -1256,10 +1248,12 @@ final class NativeSttBridge: NSObject, ConduitBridge, FlutterStreamHandler {
       guard lifecycle.isCurrent(generation) else {
         return NativeSttAvailability.unavailable("Speech recognition start was cancelled")
       }
-      let analyzerMessage = speechAnalyzerFailure.map { "; SpeechAnalyzer: \($0.localizedDescription)" } ?? ""
+      let analyzerMessage = speechAnalyzerFailure.map {
+        "; SpeechAnalyzer: \(nativeSttDescription(of: $0))"
+      } ?? ""
       return NativeSttAvailability.unavailable(
-        "\(error.localizedDescription)\(analyzerMessage)",
-        code: (error as? NativeSttRecognizerUnavailable)?.code
+        "\(nativeSttDescription(of: error))\(analyzerMessage)",
+        code: NativeSttRecognitionFailed.code(of: error)
       )
     }
   }

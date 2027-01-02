@@ -25,7 +25,10 @@ extension _NativeRecognition on VoiceCapture {
           'ANDROID_SPEECH_5' || // ERROR_CLIENT
           'ANDROID_SPEECH_11' || // ERROR_SERVER_DISCONNECTED
           'MLKIT_ERROR_8' || // NOT_AVAILABLE
-          'MLKIT_ERROR_-101', // AICORE_INCOMPATIBLE
+          'MLKIT_ERROR_-101' || // AICORE_INCOMPATIBLE
+          // iOS's two recognizers, or the microphone under them.
+          'SPEECH_ANALYZER_ERROR' ||
+          'IOS_SPEECH_FAILED',
     )
         // One that heard words works.
         when !_heardWords =>
