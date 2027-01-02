@@ -23,9 +23,9 @@ Future<void> showHermesQueueSheet(BuildContext context, String storedId) {
 
 /// The messages a Hermes Desktop Gateway queued behind the running turn,
 /// as it lists them, with Edit where the gateway takes new words and
-/// Delete. There is no Send Now, Undo or files: the gateway has no "run
-/// this now", a cancelled message cannot be put back, and these messages
-/// carry text only.
+/// Delete, with Undo where its words are all there is of it
+/// ([HermesChatQueueController.undoOf]). There is no Send Now or files: the
+/// gateway has no "run this now", and these messages carry text only.
 class HermesQueueSheet extends ConsumerStatefulWidget {
   const HermesQueueSheet({super.key, required this.storedId});
 
@@ -180,35 +180,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
           final notice =
               _editNotice(l10n, outcome, copy: !given) ??
               l10n.hermesQueueEditUnknown;
-          if (given) {
-            AdaptiveSnackBar.show(
-              report,
-              message: notice,
-              type: AdaptiveSnackBarType.warning,
-            );
-          } else {
-            // Nothing else holds the words now: they stay on screen, to
-            // copy, until the person closes this.
-            unawaited(
-              AdaptiveAlertDialog.show(
-                context: report,
-                title: notice,
-                message: words,
-                actions: [
-                  AlertAction(
-                    title: l10n.close,
-                    onPressed: () {},
-                    style: AlertActionStyle.cancel,
-                  ),
-                  AlertAction(
-                    title: l10n.copy,
-                    onPressed: () => _copy(words),
-                    style: AlertActionStyle.primary,
-                  ),
-                ],
-              ),
-            );
-          }
+          _sayUnused(report, l10n, words, notice, inBox: given);
       }
       return;
     }
@@ -245,6 +217,46 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
     }
   }
 
+  /// Says [notice] of [words] that Hermes did not use, which are in the
+  /// message box now or not.
+  void _sayUnused(
+    BuildContext report,
+    AppLocalizations l10n,
+    String words,
+    String notice, {
+    required bool inBox,
+  }) {
+    if (inBox) {
+      AdaptiveSnackBar.show(
+        report,
+        message: notice,
+        type: AdaptiveSnackBarType.warning,
+      );
+      return;
+    }
+    // Nothing else holds the words now: they stay on screen, to copy, until
+    // the person closes this.
+    unawaited(
+      AdaptiveAlertDialog.show(
+        context: report,
+        title: notice,
+        message: words,
+        actions: [
+          AlertAction(
+            title: l10n.close,
+            onPressed: () {},
+            style: AlertActionStyle.cancel,
+          ),
+          AlertAction(
+            title: l10n.copy,
+            onPressed: () => _copy(words),
+            style: AlertActionStyle.primary,
+          ),
+        ],
+      ),
+    );
+  }
+
   static String? _editNotice(
     AppLocalizations l10n,
     HermesQueueOutcome outcome, {
@@ -264,6 +276,7 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
   Future<void> _remove(HermesQueuedTurn turn) async {
     final l10n = AppLocalizations.of(context)!;
     final report = Navigator.of(context, rootNavigator: true).context;
+    final undo = _queue.undoOf(turn);
     setState(() => _removing.add(turn.id));
     final outcome = await _queue.remove(turn.id);
     if (mounted) setState(() => _removing.remove(turn.id));
@@ -274,7 +287,18 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
       HermesQueueOutcome.unknown ||
       HermesQueueOutcome.unsupported => l10n.hermesQueueRemoveUnknown,
     };
-    if (outcome == HermesQueueOutcome.done) ConduitHaptics.success();
+    if (outcome == HermesQueueOutcome.done) {
+      ConduitHaptics.success();
+      if (undo != null && report.mounted) {
+        AdaptiveSnackBar.show(
+          _shown ? context : report,
+          message: l10n.queuedDraftRemoved,
+          action: l10n.queuedDraftUndo,
+          onActionPressed: () =>
+              unawaited(_putBack(turn.text, undo, report, l10n)),
+        );
+      }
+    }
     if (notice == null || !report.mounted) return;
     AdaptiveSnackBar.show(
       _shown ? context : report,
@@ -283,6 +307,21 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
           ? AdaptiveSnackBarType.info
           : AdaptiveSnackBarType.warning,
     );
+  }
+
+  /// Undo of [_remove], also once the sheet is gone.
+  Future<void> _putBack(
+    String words,
+    Future<bool> Function() undo,
+    BuildContext report,
+    AppLocalizations l10n,
+  ) async {
+    if (await undo()) return;
+    // The box is for the words being edited, which go there as the sheet closes.
+    final inBox = _editing == null && !_saving && _intoBox(words);
+    if (!report.mounted) return;
+    final notice = l10n.namedActionFailed(l10n.queuedDraftUndo);
+    _sayUnused(_shown ? context : report, l10n, words, notice, inBox: inBox);
   }
 
   @override

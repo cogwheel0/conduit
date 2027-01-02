@@ -154,6 +154,24 @@ class HermesChatQueueController extends Notifier<List<HermesQueuedTurn>?> {
     return result;
   }
 
+  /// What queues [turn] again once [remove] took it out, and answers whether Hermes has
+  /// it: the gateway can't put one back, so it comes last, as an edited one does. Null
+  /// where it may be more than its words, which are all that is known of it. It stays
+  /// with the gateway it was queued at, whatever is in use or shown by then.
+  Future<bool> Function()? undoOf(HermesQueuedTurn turn) {
+    final service = _service;
+    if (service == null || !turn.editable) return null;
+    return () async {
+      try {
+        await service.queue(storedId, turn.text);
+        return true;
+      } on Object {
+        DebugLogger.warning('queue-undo-failed', scope: 'hermes/queue');
+        return false;
+      }
+    };
+  }
+
   /// Takes queued turn [turnId] out; the gateway stops it instead if it
   /// started meanwhile. Null as for [edit].
   Future<HermesQueueOutcome?> remove(String turnId) async {
