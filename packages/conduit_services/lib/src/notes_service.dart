@@ -12,11 +12,14 @@ import 'package:conduit_core/database/app_database.dart'
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/database/mappers/note_mapper.dart';
 import 'package:conduit_core/error/api_error.dart';
+import 'package:conduit_core/features/chat/services/chat_model_service.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
 import 'package:conduit_core/features/notes/providers/notes_providers.dart';
 import 'package:conduit_core/features/notes/providers/unsent_note_draft.dart';
 import 'package:conduit_core/features/notes/services/deleted_note_draft_recovery.dart';
+import 'package:conduit_core/features/notes/services/note_ai_actions.dart'
+    show noteModelId;
 import 'package:conduit_core/features/notes/services/note_attachments_controller.dart';
 import 'package:conduit_core/features/notes/services/note_audio_upload_service.dart';
 import 'package:conduit_core/features/notes/services/note_before_attach.dart';
@@ -1059,10 +1062,10 @@ final class NotesService {
 
   /// The server, the model to ask and the note's markdown.
   ///
-  /// The model is the one asked for, else the one selected for chats, else
-  /// the server's first -- but never a direct connection's: these requests
-  /// go to the server, which cannot reach those.
+  /// The model is the one asked for where that can be the server's, else
+  /// [noteModelId]'s.
   Future<(ApiService, String, String)> _aiInputs(NoteAi request) async {
+    final account = AccountScope.capture(_container);
     final api = _container.read(apiServiceProvider);
     if (api == null) {
       throw const RpcError(
@@ -1078,15 +1081,11 @@ final class NotesService {
         debugMessage: 'the note has no text',
       );
     }
-    bool onServer(String? id) =>
-        id != null && id.isNotEmpty && !id.startsWith('direct:');
-    var model = onServer(request.model) ? request.model : null;
-    final selected = _container.read(selectedModelProvider)?.id;
-    model ??= onServer(selected) ? selected : null;
-    if (model == null) {
-      final models = await readSettled(_container, modelsProvider.future);
-      model = models.map((m) => m.id).where(onServer).firstOrNull;
-    }
+    final asked = request.model ?? '';
+    final model = asked.isNotEmpty && ModelService.saved(asked, null).isOpenWebUi
+        ? asked
+        : await noteModelId(_container);
+    account.require('a model was asked about a note');
     if (model == null) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
