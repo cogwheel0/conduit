@@ -273,3 +273,64 @@ fn an_edit_saved_again_does_not_come_back_with_its_old_words(cx: &mut TestAppCon
     assert_eq!(fields(&pane, vcx), [at("m1", "two rows of beans"), None]);
     assert_eq!(told.get(), 1);
 }
+
+/// A row of the sidebar above the area's page.
+struct UnderARow {
+    row: gpui_kit::FocusHandle,
+    area: gpui_kit::Entity<crate::views::panes::AreaPane>,
+}
+
+impl gpui_kit::Render for UnderARow {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let row = div()
+            .id("row")
+            .role(gpui_kit::Role::Button)
+            .track_focus(&self.row)
+            .h(px(20.));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(row)
+            .child(div().flex_1().min_h_0().child(self.area.clone()))
+    }
+}
+
+/// A channel left with a message being edited opens with its editor again, from a row that
+/// has the keyboard. It has it until the editor takes it: a screen reader is told of one
+/// of them, never of both in one frame.
+#[gpui_kit::test]
+fn an_editor_that_is_back_takes_the_keyboard_from_the_row(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = bench(cx);
+    let mut mine = message("m1", 1, "beans");
+    mine.mine = true;
+    daemon.returns::<methods::ChannelsOpen>(details("c1"));
+    daemon.returns::<methods::ChannelsMessages>(page(vec![mine], false));
+    let temp = crate::temp_dir_kept_for_test();
+    let layout = vcx.new(|_| crate::stores::layout::LayoutStore::load(temp.join("layout.json")));
+    let s = stores.clone();
+    let (window, vcx) = vcx.add_window_view(move |window, cx| UnderARow {
+        row: cx.focus_handle(),
+        area: cx.new(|cx| crate::views::panes::AreaPane::new(s, layout, window, cx)),
+    });
+    vcx.update(|window, _| window.simulate_a11y_activation());
+    let (row, area) = window.read_with(vcx, |w, _| (w.row.clone(), w.area.clone()));
+    let show = super::kept_words_tests::show;
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update(vcx, |p, cx| {
+        p.store
+            .update(cx, |s, cx| s.start_editing(Some("m1".into()), false, cx))
+    });
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("a");
+    show(&stores, &area, None, vcx);
+
+    vcx.update(|window, cx| window.focus(&row, cx));
+    vcx.run_until_parked();
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    vcx.update(|window, _| window.refresh());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("b");
+    let draft = pane.read_with(vcx, |p, cx| p.store.read(cx).edit_draft.clone());
+    assert_eq!(draft.as_deref(), Some("beansab"));
+}
