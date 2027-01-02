@@ -650,3 +650,118 @@ fn a_form_has_the_keyboard_again_with_the_panel(cx: &mut TestAppContext) {
         assert_eq!(words(vcx), (typed.0, typed.1 + "y"), "{had}");
     }
 }
+
+/// A prompt's form and the Web Page panel can both be open. Either has the keyboard again
+/// with the panel, if it had it.
+#[gpui_kit::test]
+fn of_two_open_forms_the_one_with_the_keyboard_has_it_again(cx: &mut TestAppContext) {
+    for in_the_prompt in [true, false] {
+        let (_daemon, _stores, view, vcx, _temp) = bench(cx);
+        let composer = view.read_with(vcx, |v, _| v.composer.clone());
+        view.update(vcx, |v, cx| v.set_shown(true, cx));
+        composer.update_in(vcx, |c, window, cx| {
+            // The one opened last has the keyboard.
+            if in_the_prompt {
+                c.open_web_page(window, cx);
+                c.open_prompt_form(window, cx);
+            } else {
+                c.open_prompt_form(window, cx);
+                c.open_web_page(window, cx);
+            }
+        });
+        frames(vcx);
+        // As `hide_quick_ask` and `show_quick_ask`.
+        view.update(vcx, |v, cx| v.set_shown(false, cx));
+        frames(vcx);
+        view.update_in(vcx, |v, window, cx| {
+            v.set_shown(true, cx);
+            v.focus_shown(window, cx);
+        });
+        frames(vcx);
+        vcx.simulate_input("x");
+        let said = composer.read_with(vcx, |c, cx| {
+            (c.prompt_field(cx), c.web_page_url(cx), c.text(cx))
+        });
+        let (x, none) = (Some("x".to_string()), Some(String::new()));
+        let (prompt, page) = if in_the_prompt { (x, none) } else { (none, x) };
+        assert_eq!(said, (prompt, page, String::new()), "{in_the_prompt}");
+    }
+}
+
+/// The field of a card that waits over the message box has the keyboard again when the
+/// panel is shown again, if it had it and the card is still there.
+#[gpui_kit::test]
+fn a_card_has_the_keyboard_again_with_the_panel(cx: &mut TestAppContext) {
+    for (kind, had, settled) in [
+        ("the chat's question", true, false),
+        ("the chat's question", false, false),
+        ("an agent's question", true, false),
+        ("an agent's question", true, true),
+    ] {
+        let case = format!("{kind}, had it: {had}, settled: {settled}");
+        let (daemon, stores, view, vcx, _temp) = bench(cx);
+        let of_the_chat = kind == "the chat's question";
+        daemon.on::<methods::ChatPromptsGet>(move |_| {
+            Ok(match of_the_chat {
+                true => serde_json::json!({"chatId": "chat-q", "prompt": {
+                    "id": "live:1", "chatId": "chat-q", "kind": "elicitation",
+                    "title": "Harbour Desk", "message": "Which harbour?",
+                    "elicitation": {"fields": [
+                        {"name": "harbour", "title": "Harbour", "kind": "text"},
+                    ]},
+                }}),
+                false => serde_json::json!({"chatId": "chat-q"}),
+            })
+        });
+        // A window in the back has no focus to tell of.
+        vcx.update(|window, _| window.activate_window());
+        view.update_in(vcx, |v, window, cx| {
+            v.open_chat("chat-q".into(), window, cx);
+            v.set_shown(true, cx);
+            v.focus_composer(window, cx);
+        });
+        frames(vcx);
+        if !of_the_chat {
+            let mut form = asked("form", UiRequestKind::HermesClarify, Some("chat-q"));
+            form.detail["questions"] = serde_json::json!([{"id": "q1", "text": "Which harbour?"}]);
+            (stores.ui_requests).update(vcx, |u, cx| u.on_request(form, cx));
+            frames(vcx);
+        }
+        let field = view.read_with(vcx, |v, cx| match of_the_chat {
+            true => v.requests.prompt.read(cx).form_field("harbour"),
+            false => v.requests.approvals.read(cx).clarify_input("q1"),
+        });
+        let field = field.expect("the card's field");
+        if had {
+            field.update_in(vcx, |f, window, cx| f.focus(window, cx));
+        } else {
+            view.update_in(vcx, |v, window, cx| v.focus_composer(window, cx));
+        }
+        frames(vcx);
+        // As `hide_quick_ask` and `show_quick_ask`.
+        view.update(vcx, |v, cx| v.set_shown(false, cx));
+        if settled {
+            (stores.ui_requests).update(vcx, |u, cx| u.on_settled("form", cx));
+        }
+        view.update_in(vcx, |v, window, cx| {
+            v.set_shown(true, cx);
+            v.focus_shown(window, cx);
+        });
+        vcx.simulate_input("x");
+        let words = view.read_with(vcx, |v, cx| {
+            let field = field.read(cx).value().to_string();
+            (field, v.composer.read(cx).text(cx))
+        });
+        let typed = match had && !settled {
+            true => ("x".to_string(), String::new()),
+            false => (String::new(), "x".to_string()),
+        };
+        assert_eq!(words, typed, "{case}");
+        // A click on a button of the card puts the keyboard on what holds the cards.
+        view.update_in(vcx, |v, window, cx| window.focus(&v.requests.focus, cx));
+        frames(vcx);
+        vcx.simulate_input("y");
+        let text = view.read_with(vcx, |v, cx| v.composer.read(cx).text(cx));
+        assert_eq!(text, typed.1 + "y", "{case}");
+    }
+}

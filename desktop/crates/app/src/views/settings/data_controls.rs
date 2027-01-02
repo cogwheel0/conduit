@@ -38,9 +38,18 @@ pub enum Bulk {
     Delete,
 }
 
-/// What the last action said.
+/// The part of the page an action's button is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    Sync,
+    Backup,
+    Manage,
+}
+
+/// What the last action said, shown under the `part` with its button.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
+    pub part: Part,
     pub ok: bool,
     pub text: String,
 }
@@ -329,6 +338,7 @@ impl DataControlsPane {
                             // Read by itself, as after Export, it leaves what that said.
                             if pressed && s.summary.is_some() {
                                 s.outcome = Some(Outcome {
+                                    part: Part::Sync,
                                     ok: false,
                                     text: cx.l10n().named_action_failed(
                                         &cx.l10n().chat_data_controls_sync_now(),
@@ -346,41 +356,45 @@ impl DataControlsPane {
 
     pub fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.busy = true;
+        self.outcome = None;
         cx.notify();
         let call = self.rpc(cx).call::<methods::DataSync>(&NoParams);
         self.load(call, true, window, cx);
     }
 
     /// A failure's sentence, in the phone's words; `otherwise` for one it has none for.
+    /// One that any action can get is said of `action`, as its row has it.
     pub fn failure_text(
         result: &DataActionResult,
         importing: bool,
+        action: &str,
         otherwise: String,
         l10n: &L10n,
     ) -> String {
-        match result.failure.as_deref() {
-            None => String::new(),
-            Some("malformedExport") => l10n.chat_data_controls_export_failed(),
-            Some("cancelled") => l10n.chat_data_controls_export_stopped(),
+        let reason = match result.failure.as_deref() {
+            None => return String::new(),
+            Some("malformedExport") => return l10n.chat_data_controls_export_failed(),
+            Some("cancelled") => return l10n.chat_data_controls_export_stopped(),
             Some("unrecognizedChat") if result.index.is_some() => {
-                l10n.chat_data_controls_import_bad_entry(result.index.unwrap_or(0) + 1)
+                return l10n.chat_data_controls_import_bad_entry(result.index.unwrap_or(0) + 1);
             }
             Some("notJson" | "notAList" | "unrecognizedChat" | "invalidField") => {
-                l10n.chat_data_controls_import_invalid()
+                return l10n.chat_data_controls_import_invalid();
             }
-            Some("emptyImport") => l10n.chat_data_controls_import_empty(),
-            Some("fileTooLarge") => l10n.chat_data_controls_import_too_large(),
+            Some("emptyImport") => return l10n.chat_data_controls_import_empty(),
+            Some("fileTooLarge") => return l10n.chat_data_controls_import_too_large(),
             Some("forbidden") => l10n.chat_data_controls_forbidden(),
             Some("pendingWork") => l10n.chat_data_controls_work_changed_here(),
             Some("responseRunning") => l10n.chat_data_controls_response_running(),
             Some("localWorkChanged") => l10n.chat_data_controls_local_changed_here(),
             Some("serverRefused") => l10n.chat_data_controls_refused(),
-            Some("outcomeUnknown") if importing => l10n.chat_data_controls_import_unknown(),
+            Some("outcomeUnknown") if importing => return l10n.chat_data_controls_import_unknown(),
             Some("outcomeUnknown") => l10n.chat_data_controls_unknown(),
             Some("ownerChanged") => l10n.chat_data_controls_owner_changed(),
             Some("accountUnknown") => l10n.chat_data_controls_account_unknown(),
-            Some(_) => otherwise,
-        }
+            Some(_) => return otherwise,
+        };
+        format!("{action}: {reason}")
     }
 
     fn finish(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
@@ -442,18 +456,22 @@ impl DataControlsPane {
                     let l10n = cx.l10n().clone();
                     let outcome = match result {
                         Ok(r) if r.failure.is_none() && r.count == 0 => Outcome {
+                            part: Part::Backup,
                             ok: true,
                             text: l10n.chat_data_controls_export_empty(),
                         },
                         Ok(r) if r.failure.is_none() => Outcome {
+                            part: Part::Backup,
                             ok: true,
                             text: l10n.chat_data_controls_export_ready(r.count),
                         },
                         Ok(r) => Outcome {
+                            part: Part::Backup,
                             ok: false,
                             text: Self::failure_text(
                                 &r,
                                 false,
+                                &l10n.chat_data_controls_export_library(),
                                 l10n.chat_data_controls_export_failed(),
                                 &l10n,
                             ),
@@ -467,7 +485,11 @@ impl DataControlsPane {
                             } else {
                                 l10n.chat_data_controls_export_failed()
                             };
-                            Outcome { ok: false, text }
+                            Outcome {
+                                part: Part::Backup,
+                                ok: false,
+                                text,
+                            }
                         }
                     };
                     s.finish(outcome, window, cx);
@@ -532,10 +554,12 @@ impl DataControlsPane {
                         Ok(p) => {
                             s.busy = false;
                             s.outcome = Some(Outcome {
+                                part: Part::Backup,
                                 ok: false,
                                 text: Self::failure_text(
                                     p,
                                     true,
+                                    &l10n.chat_data_controls_import(),
                                     l10n.named_action_failed(&l10n.chat_data_controls_import()),
                                     &l10n,
                                 ),
@@ -547,6 +571,7 @@ impl DataControlsPane {
                             log::warn!("data.previewImport: {e}");
                             s.busy = false;
                             s.outcome = Some(Outcome {
+                                part: Part::Backup,
                                 ok: false,
                                 text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             });
@@ -583,13 +608,19 @@ impl DataControlsPane {
                                     l10n.chat_data_controls_imported_sync_note()
                                 );
                             }
-                            Outcome { ok: true, text }
+                            Outcome {
+                                part: Part::Backup,
+                                ok: true,
+                                text,
+                            }
                         }
                         Ok(r) => Outcome {
+                            part: Part::Backup,
                             ok: false,
                             text: Self::failure_text(
                                 &r,
                                 true,
+                                &l10n.chat_data_controls_import(),
                                 l10n.named_action_failed(&l10n.chat_data_controls_import()),
                                 &l10n,
                             ),
@@ -597,6 +628,7 @@ impl DataControlsPane {
                         Err(e) => {
                             log::warn!("data.import: {e}");
                             Outcome {
+                                part: Part::Backup,
                                 ok: false,
                                 text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             }
@@ -705,26 +737,28 @@ impl DataControlsPane {
                 }
                 let _ = this.update_in(cx, |s, window, cx| {
                     let l10n = cx.l10n().clone();
-                    let failed = || {
-                        l10n.named_action_failed(&match action {
-                            Bulk::Archive => l10n.chat_data_controls_archive_all(),
-                            Bulk::Unarchive => l10n.chat_data_controls_unarchive_all(),
-                            Bulk::Unshare => l10n.chat_data_controls_unshare_all(),
-                            Bulk::Delete => l10n.chat_data_controls_delete_all(),
-                        })
+                    let action = match action {
+                        Bulk::Archive => l10n.chat_data_controls_archive_all(),
+                        Bulk::Unarchive => l10n.chat_data_controls_unarchive_all(),
+                        Bulk::Unshare => l10n.chat_data_controls_unshare_all(),
+                        Bulk::Delete => l10n.chat_data_controls_delete_all(),
                     };
+                    let failed = || l10n.named_action_failed(&action);
                     let outcome = match result {
                         Ok(r) if r.failure.is_none() => Outcome {
+                            part: Part::Manage,
                             ok: true,
                             text: l10n.desktop_chats_changed(r.count),
                         },
                         Ok(r) => Outcome {
+                            part: Part::Manage,
                             ok: false,
-                            text: Self::failure_text(&r, false, failed(), &l10n),
+                            text: Self::failure_text(&r, false, &action, failed(), &l10n),
                         },
                         Err(e) => {
                             log::warn!("data: {e}");
                             Outcome {
+                                part: Part::Manage,
                                 ok: false,
                                 text: failed(),
                             }
@@ -791,6 +825,13 @@ impl Render for DataControlsPane {
             return div().child(controls::lead(l10n.chat_data_controls_no_account(), cx));
         }
         let (account, server) = self.owner(cx);
+        // What an action said, brought into view under the part it is in.
+        let said = |part: Part, cx: &App| {
+            let said = self.outcome.as_ref().filter(|o| o.part == part)?;
+            let note = forms::form_note_answered(said.text.clone(), said.ok, 0, cx);
+            // In line with the sections' own notes.
+            Some(div().px(px(12.)).child(note).into_any_element())
+        };
         let mut sections: Vec<AnyElement> = vec![
             controls::lead(l10n.chat_data_controls_stored_on(&account, &server), cx)
                 .into_any_element(),
@@ -839,6 +880,7 @@ impl Render for DataControlsPane {
                 .into_any_element(),
             );
         }
+        sections.extend(said(Part::Sync, cx));
         let mut backup = vec![];
         if summary.can_export {
             backup.push(self.action_row(
@@ -878,6 +920,7 @@ impl Render for DataControlsPane {
                 .into_any_element(),
             );
         }
+        sections.extend(said(Part::Backup, cx));
         let mut manage = vec![
             self.action_row(
                 "data-archive-all",
@@ -926,13 +969,8 @@ impl Render for DataControlsPane {
             )
             .into_any_element(),
         );
-        if let Some(shared) = self.shared_section(cx) {
-            sections.push(shared);
-        }
-        if let Some(outcome) = &self.outcome {
-            sections
-                .push(forms::form_note(outcome.text.clone(), outcome.ok, cx).into_any_element());
-        }
+        sections.extend(said(Part::Manage, cx));
+        sections.extend(self.shared_section(cx));
         div().flex().flex_col().gap(px(22.)).children(sections)
     }
 }
@@ -950,6 +988,9 @@ fn data_icon(id: &str) -> Option<IconName> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod refused_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1326,6 +1367,7 @@ mod tests {
             assert_eq!(said(vcx).as_deref(), Some(text));
         }
         let outcome = Outcome {
+            part: Part::Backup,
             ok: true,
             text: "Exported.".into(),
         };
