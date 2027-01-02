@@ -1,7 +1,8 @@
 //! Release notes, as the phone shows them: after an update, a banner in
-//! the main window ("What's New in 0.9.0", Learn More, close); its sheet
+//! the main window ("What's New in 0.3.12", Learn More, close); its sheet
 //! (the notes since the last version seen, Buy Me a Coffee, Done); and
-//! About › What's New, which shows the newest note again.
+//! About › What's New, which shows the newest note again, or the release's
+//! page where there is none.
 //!
 //! The notes describe this app, so the desktop ships its own catalog
 //! (`assets/release_notes/<locale>.json`, core's format); core decides what
@@ -221,7 +222,13 @@ pub fn show_banner_notes(window: &mut Window, cx: &mut App) {
     open_sheet(state.notes, true, window, cx);
 }
 
-/// About › What's New: the newest note at or before this version.
+/// The page of `version`'s release on GitHub.
+fn release_page(version: &str) -> String {
+    format!("https://github.com/cogwheel0/conduit/releases/tag/desktop-v{version}")
+}
+
+/// About › What's New: the newest note at or before this version, or else
+/// the release's page in the browser.
 pub fn show_latest(window: &mut Window, cx: &mut App) {
     let Some(s) = stores(cx) else { return };
     let q = query(crate::VERSION, cx.l10n().locale());
@@ -236,10 +243,16 @@ pub fn show_latest(window: &mut Window, cx: &mut App) {
             Ok(state) => state.notes,
             Err(e) => {
                 log::warn!("releaseNotes.latest: {e}");
-                return;
+                vec![]
             }
         };
-        let _ = parent.update(cx, |_, window, cx| open_sheet(notes, false, window, cx));
+        let _ = parent.update(cx, |_, window, cx| {
+            if notes.is_empty() {
+                cx.open_url(&release_page(crate::VERSION));
+            } else {
+                open_sheet(notes, false, window, cx);
+            }
+        });
     })
     .detach();
 }
@@ -534,6 +547,41 @@ mod tests {
         cx.run_until_parked();
         let checked = cx.update(|cx| notes(cx).map(|n| n.read(cx).checked));
         assert_eq!(checked, Some(false), "a failed check is never asked again");
+    }
+
+    #[gpui_kit::test]
+    fn whats_new_opens_the_note_or_else_the_release_s_page(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = sheet::bench::bench(cx);
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        let state = |notes| ReleaseNotesState {
+            current_version: "1.0.0".into(),
+            banner: false,
+            notes,
+        };
+        let page = release_page(crate::VERSION);
+        for none in [
+            Ok(state(vec![])),
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow")),
+        ] {
+            daemon.once::<methods::ReleaseNotesLatest>(none);
+            vcx.update(|_, cx| cx.open_url("about:none"));
+            vcx.update(show_latest);
+            vcx.run_until_parked();
+            assert_eq!(vcx.opened_url().as_deref(), Some(page.as_str()));
+            assert!(vcx.update(|_, cx| sheet_window(cx)).is_none());
+        }
+
+        vcx.update(|_, cx| cx.open_url("about:none"));
+        daemon.once::<methods::ReleaseNotesLatest>(Ok(state(vec![ReleaseNoteDto {
+            version: "1.0.0".into(),
+            title: "What's new".into(),
+            intro: "Tides".into(),
+            bullets: vec![],
+        }])));
+        vcx.update(show_latest);
+        vcx.run_until_parked();
+        assert!(vcx.update(|_, cx| sheet_window(cx)).is_some());
+        assert_eq!(vcx.opened_url().as_deref(), Some("about:none"));
     }
 
     #[gpui_kit::test]

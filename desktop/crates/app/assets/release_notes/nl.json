@@ -1,21 +1,44 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Nieuw",
-      "intro": "Conduit draait nu als Mac-app, met de instellingen van de telefoon in een eigen venster.",
+      "intro": "Nieuwe chats volgen je instellingen, en Hermes maakt zijn antwoord af als je van verbinding wisselt.",
       "bullets": [
         {
-          "text": "Instellingen heeft de pagina’s van de telefoon: Profiel, Personalisatie, Gegevens en verbinding, Chat, Audio en Gegevensbeheer.",
+          "text": "Als je een standaardmodel hebt gekozen, begint Nieuwe chat daarmee. Zodra je begint te typen, houdt de chat zijn model.",
           "icon": "polish"
         },
         {
-          "text": "Je systeemprompt, herinneringen en snelle acties zijn die van je Open WebUI-account, dus ze zijn op elk apparaat hetzelfde.",
-          "icon": "local"
+          "text": "Een antwoord van Hermes gaat door als je een andere Hermes-verbinding kiest. Met een Desktop Gateway zet Groeperen op project elke Hermes-chat onder zijn project.",
+          "icon": "hermes"
         },
         {
-          "text": "Notities zoals deze verschijnen na elke update, en Over › Nieuw toont ze opnieuw.",
+          "text": "Wat je in een lijst verwijdert, hernoemt of weghaalt, zie je meteen. Weigert je server het, dan staat het er weer en zegt Conduit dat.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Nieuw",
+      "intro": "Instellingen laten je minder wachten, en je tekst blijft staan als je server een wijziging weigert.",
+      "bullets": [
+        {
+          "text": "Je systeemprompt en je profiel tonen een wijziging zodra je die bewaart. Weigert je Open WebUI-server die, dan staat wat je typte weer in het veld.",
+          "icon": "polish"
+        },
+        {
+          "text": "Op de Mac komt Snelle vraag terug met het toetsenbord in het formulier dat je open had.",
+          "icon": "polish"
+        },
+        {
+          "text": "Bij LibreChat beëindigt Stoppen een antwoord meteen, ook terwijl Conduit wacht om je bericht opnieuw te sturen.",
           "icon": "direct"
+        },
+        {
+          "text": "Nieuw vertelt wat een update brengt: meteen na de update en later in Instellingen › Over.",
+          "icon": "polish"
         }
       ]
     }

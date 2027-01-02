@@ -837,16 +837,32 @@ async fn accounts_and_about(dir: &Path, cx: &mut AsyncApp) -> bool {
     pass
 }
 
+/// The version of the last note the app ships.
+fn newest_note() -> String {
+    let (_, english) = crate::views::release_notes::CATALOGS
+        .into_iter()
+        .find(|(locale, _)| *locale == "en")
+        .expect("English notes");
+    let notes: serde_json::Value = serde_json::from_str(english).expect("JSON");
+    notes["notes"]
+        .as_array()
+        .and_then(|n| n.last()?["version"].as_str())
+        .expect("a note")
+        .to_string()
+}
+
 async fn release_notes(dir: &Path, cx: &mut AsyncApp) -> bool {
-    // As after an update: an older version first, then this one.
+    // As after an update: a version older than every note first, then the
+    // newest one.
+    let newest = newest_note();
     cx.update(|cx| {
         let stores = cx.global::<AppState>().stores.clone();
-        crate::views::release_notes::check("0.8.0", &stores, cx);
+        crate::views::release_notes::check("0.3.10", &stores, cx);
     });
     settle(cx, 800).await;
     cx.update(|cx| {
         let stores = cx.global::<AppState>().stores.clone();
-        crate::views::release_notes::check("0.9.0", &stores, cx);
+        crate::views::release_notes::check(&newest, &stores, cx);
     });
     let banner = wait_until(cx, Duration::from_secs(10), |cx| {
         cx.try_global::<crate::views::release_notes::ReleaseNotesGlobal>()
@@ -882,7 +898,7 @@ async fn release_notes(dir: &Path, cx: &mut AsyncApp) -> bool {
     // The next launch of the same version shows none.
     cx.update(|cx| {
         let stores = cx.global::<AppState>().stores.clone();
-        crate::views::release_notes::check("0.9.0", &stores, cx);
+        crate::views::release_notes::check(&newest, &stores, cx);
     });
     settle(cx, 800).await;
     let none = cx.update(|cx| {

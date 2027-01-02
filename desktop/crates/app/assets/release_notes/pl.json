@@ -1,21 +1,44 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "Co nowego",
-      "intro": "Conduit działa teraz jako aplikacja na Maca, a ustawienia z telefonu mają własne okno.",
+      "intro": "Nowe czaty kierują się Twoimi ustawieniami, a Hermes kończy odpowiedź, gdy zmienisz połączenie.",
       "bullets": [
         {
-          "text": "Ustawienia mają te same strony co w telefonie: Profil, Personalizacja, Dane i połączenie, Czat, Audio i Kontrola danych.",
+          "text": "Jeśli masz ustawiony domyślny model, Nowy czat zaczyna od niego. Gdy zaczniesz pisać, czat zachowuje swój model.",
           "icon": "polish"
         },
         {
-          "text": "Prompt systemowy, wspomnienia i szybkie akcje pochodzą z Twojego konta Open WebUI, więc są takie same na każdym urządzeniu.",
-          "icon": "local"
+          "text": "Odpowiedź Hermesa trwa dalej, gdy wybierzesz inne połączenie z Hermesem. Z Desktop Gateway opcja Grupuj według projektu umieszcza każdy czat Hermesa pod jego projektem.",
+          "icon": "hermes"
         },
         {
-          "text": "Takie informacje pojawiają się po każdej aktualizacji, a O aplikacji › Co nowego pokazuje je ponownie.",
+          "text": "To, co usuwasz lub czemu zmieniasz nazwę na liście, widać od razu. Jeśli serwer odmówi, element wraca, a Conduit o tym mówi.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "Co nowego",
+      "intro": "W ustawieniach czekasz krócej, a Twój tekst zostaje, gdy serwer odrzuci zmianę.",
+      "bullets": [
+        {
+          "text": "Prompt systemowy i profil pokazują zmianę, gdy tylko ją zapiszesz. Jeśli serwer Open WebUI ją odrzuci, wpisany tekst znów jest w swoim polu.",
+          "icon": "polish"
+        },
+        {
+          "text": "Na Macu Szybkie pytanie wraca z klawiaturą w formularzu, który był otwarty.",
+          "icon": "polish"
+        },
+        {
+          "text": "W LibreChat Zatrzymaj kończy odpowiedź od razu, także gdy Conduit czeka z ponownym wysłaniem Twojej wiadomości.",
           "icon": "direct"
+        },
+        {
+          "text": "Co nowego mówi, co przynosi aktualizacja: zaraz po niej, a później w Ustawienia › O aplikacji.",
+          "icon": "polish"
         }
       ]
     }
