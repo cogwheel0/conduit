@@ -55,6 +55,8 @@ import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show ComposerDraftContext, channelDraftContext;
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show composerAutofocusEnabledProvider;
 import 'package:conduit_core/features/chat/providers/open_edits.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
@@ -194,7 +196,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   /// How often the message to answer was chosen, or taken back.
   int _replyChoices = 0;
 
-  void _setReplyTo(ChannelMessage message) => _chooseReply(message);
+  final _composerKey = GlobalKey();
+
+  void _setReplyTo(ChannelMessage message) {
+    _chooseReply(message);
+    ref.read(composerAutofocusEnabledProvider.notifier).set(true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_composerKey.currentContext case final composer?) {
+        writeInMessageBox(composer);
+      }
+    });
+  }
 
   void _clearReplyTo() => _chooseReply(null);
 
@@ -947,7 +959,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           sfSymbol: 'arrowshape.turn.up.left',
           materialIcon: Icons.reply_outlined,
           label: l10n.channelMessageReply,
-          onSelected: () async => _setReplyTo(message),
+          opensField: true,
+          onSelected: () async {
+            if (mounted) _setReplyTo(message);
+          },
         ),
       if (message.parentId == null)
         ConduitContextMenuAction(
@@ -1825,6 +1840,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             children: [
               const ChannelTypingLine(),
               ChannelComposer(
+                key: _composerKey,
                 channelId: widget.channelId,
                 onSendMessage: _sendMessage,
                 placeholder: l10n.channelInputPlaceholder,

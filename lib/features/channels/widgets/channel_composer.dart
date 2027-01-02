@@ -27,6 +27,22 @@ bool? channelAcceptsPostsHere(
   userId: read(currentUserProvider2)?.id,
 );
 
+/// Puts the cursor behind the words of the message box within [composer], with the
+/// keyboard: also where the box has it already and the keyboard is put away.
+void writeInMessageBox(BuildContext composer) {
+  void visit(Element element) {
+    if (element case StatefulElement(state: final EditableTextState field)) {
+      final words = field.widget.controller;
+      words.selection = TextSelection.collapsed(offset: words.text.length);
+      field.requestKeyboard();
+    } else {
+      element.visitChildElements(visit);
+    }
+  }
+
+  composer.visitChildElements(visit);
+}
+
 /// The open channel's composer, or the "Read-only" notice in its place where
 /// the user may not post ([channelAcceptsPosts]). Until either the channel or
 /// its list row has come, the composer takes no input and offers no
