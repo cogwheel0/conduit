@@ -18,6 +18,8 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show composerAutofocusEnabledProvider;
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/ports/ui_request_port.dart';
@@ -469,6 +471,57 @@ void main() {
         await tester.tap(find.byIcon(Icons.close).first);
         await tester.pumpAndSettle();
       }
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets("Reply in a message's menu takes the keyboard, behind the words that "
+        'are in the box; taking the reply away does not', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      const page = ChannelPage(channelId: 'c1');
+      final (_, container) = await _open(tester, page, post: _post);
+      // As a tap on the page does: else the box takes back what it loses so soon
+      // after it was typed in.
+      Future<void> putAway() async {
+        container.read(composerAutofocusEnabledProvider.notifier).set(false);
+        await tester.pumpAndSettle();
+        expect(tester.testTextInput.isVisible, isFalse);
+      }
+
+      final box = find.byType(EditableText).last;
+      EditableText field() => tester.widget<EditableText>(box);
+      await tester.enterText(box, 'I saw it');
+      for (final inBox in [false, true]) {
+        field().controller.selection = const TextSelection.collapsed(offset: 1);
+        if (!inBox) await putAway();
+        final press = await tester.startGesture(
+          tester.getCenter(
+            find.textContaining('Low tide at six', findRichText: true).first,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        await press.up();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reply'));
+        await tester.pumpAndSettle();
+        expect(find.text('Replying to Ash'), findsOneWidget);
+        expect(field().focusNode.hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(field().controller.text, 'I saw it');
+        expect(
+          field().controller.selection,
+          const TextSelection.collapsed(offset: 'I saw it'.length),
+        );
+      }
+
+      await putAway();
+      await tester.tap(find.byIcon(Icons.close).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Replying to Ash'), findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
     }, variant: TargetPlatformVariant.only(platform));
   }
 
