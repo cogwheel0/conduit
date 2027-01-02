@@ -1403,9 +1403,7 @@ fn register_actions(cx: &mut App) {
         // Only where the account has notes.
         if stores.session.read(cx).capabilities().notes {
             // It opens there: from another window, the main one comes forward.
-            if cx.key_window() != cx.global::<AppState>().main_window {
-                open_main_window(cx);
-            }
+            open_main_window(cx);
             views::notes::new_note(&stores, cx);
         }
     });

@@ -235,8 +235,10 @@ copied, and says `publish = false`, so the licence notices list the crate once
 19. `src/app.rs`, `App::key_window`: the window that has the keyboard.
     `App::is_action_available`, which the menu bar asks, and
     `App::dispatch_action`, which its picks go through, ask that window.
-    The test platform's `active_window` (`src/platform/test`) leaves panels
-    out, as the Mac does.
+    Both are called from outside a window's update: a window that is being
+    updated, as in an action's handler, can't be asked and isn't found, so
+    the method stays inside the crate. The test platform's `active_window`
+    (`src/platform/test`) leaves panels out, as the Mac does.
 
     Upstream, both ask `active_window`, on the Mac the application's main
     window. A panel or a sheet never is one: with Quick Ask in front its

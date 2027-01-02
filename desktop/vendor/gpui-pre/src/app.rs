@@ -1609,8 +1609,9 @@ impl App {
     }
 
     /// Conduit patch 19: the window that has the keyboard, a panel or a sheet too, which on
-    /// the Mac never are [`App::active_window`]; without one, that window.
-    pub fn key_window(&mut self) -> Option<AnyWindowHandle> {
+    /// the Mac never are [`App::active_window`]; without one, that window. Not one that is
+    /// being updated, as in an action's handler, where it reads as having no keyboard.
+    pub(crate) fn key_window(&mut self) -> Option<AnyWindowHandle> {
         let has_keyboard = |window: &AnyWindowHandle, cx: &mut App| {
             window.update(cx, |_, window, _| window.is_window_active())
         };

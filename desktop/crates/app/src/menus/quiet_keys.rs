@@ -16,10 +16,15 @@ pub fn register(cx: &mut App) {
 }
 
 /// Esc, and the keys of the commands that are greyed away from the main window or from a
-/// page with a page behind it.
+/// page with a page behind it. An input method has had its Esc before, and a field has ended
+/// its marked text.
 fn is_quiet(key: &Keystroke, cx: &App) -> bool {
     if key.key == "escape" && !key.modifiers.modified() {
         return true;
+    }
+    // One that types, as ⌥ and a letter on the Mac, is for the field that has the keyboard.
+    if key.key_char.is_some() {
+        return false;
     }
     let bound = cx.all_bindings_for_input(std::slice::from_ref(key));
     bound.iter().any(|binding| {
