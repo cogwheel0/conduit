@@ -231,17 +231,28 @@ void main() {
           (message.userName, message.userProfileImage);
       final stored = sender(held(null).first);
       expect(stored, ('ada', null));
-      send('Tides');
-      async.flushMicrotasks();
-      expect(sender(container.read(channelSendsProvider).single.message), stored);
-      // The server answers with the bare row.
-      server.posts.single.answer.complete(
-        {...server.store('Tides')}..remove('user'),
-      );
-      async.flushMicrotasks();
-      expect(container.read(channelSendsProvider), isEmpty);
-      expect(held(null).first.content, 'Tides');
-      expect(sender(held(null).first), stored);
+      for (final again in [false, true]) {
+        final (sent, _) = send('Tides');
+        async.flushMicrotasks();
+        final sending = container.read(channelSendsProvider).single;
+        expect(sender(sending.message), stored);
+        if (again) {
+          server.posts.last.answer.completeError(_refused);
+          async.flushMicrotasks();
+          unawaited(sends().again(sending.id).then(sent.add));
+          async.elapse(const Duration(seconds: 1));
+        }
+        // The server answers with the bare row.
+        server.posts.last.answer.complete(
+          {...server.store('Tides')}..remove('user'),
+        );
+        async.flushMicrotasks();
+        expect(container.read(channelSendsProvider), isEmpty);
+        expect(held(null).first.content, 'Tides');
+        expect(sender(held(null).first), stored);
+        // Who sent it shows what it gets.
+        expect(sender(sent.single), stored, reason: 'again: $again');
+      }
     });
   });
 
