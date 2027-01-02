@@ -71,6 +71,28 @@ void _readAgainMovesNothing() {
       ],
     ),
     (
+      'a heading of each level begins a step',
+      [
+        (thought: null, words: words, tool: 'read_file'),
+        for (var level = 1; level <= 6; level++)
+          (
+            thought: null,
+            words: '${'#' * level} mark${level}hx Pier\n\nmark${level}x It is lit.',
+            tool: 'read_file',
+          ),
+        (thought: null, words: end, tool: null),
+      ],
+    ),
+    (
+      'a heading after a thought, a heading and a rule',
+      [
+        (thought: 'Where?', words: '# mark1hx Pier', tool: 'read_file'),
+        (thought: 'Here.', words: '### mark2hx Lamps\n\n---', tool: 'terminal'),
+        (thought: null, words: '## mark3hx Bell\n\nmark4x Rings.', tool: 'terminal'),
+        (thought: null, words: '---\n\n$end', tool: null),
+      ],
+    ),
+    (
       'a thought before the tool',
       [
         (thought: 'Where is the table?', words: '', tool: 'read_file'),

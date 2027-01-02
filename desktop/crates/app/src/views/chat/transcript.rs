@@ -1291,7 +1291,7 @@ impl Transcript {
         let ends = !matches!(item.group, AnswerGroup::Part { .. });
         let goes_on = store
             .blocks_above(row)
-            .map(|above| room_between(above, &item.blocks, ends));
+            .map(|above| room_between(above, &item.blocks, ends, cx.conduit().metrics.body));
         let flags = self.flags(cx);
         let view = match self.rows.get(&key) {
             Some(view) if view.set(item.clone(), flags.clone(), cx) => view.clone(),
