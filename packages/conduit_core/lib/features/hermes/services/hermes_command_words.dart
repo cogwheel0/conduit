@@ -41,7 +41,7 @@ final class CommandWord {
   /// not empty, no reference (`$TOKEN` names a credential and holds none), and
   /// nothing that runs in its place. Where its program [runs] what it is given, it
   /// ends where that could begin a command, whatever quotes it stands in.
-  CommandSpan? valueFrom(int at, {bool runs = false}) {
+  CommandSpan? valueFrom(int at, {bool runs = false, bool assigned = false}) {
     var start = _from + at;
     var end = _from + said.length;
     var quotes = _quotes;
@@ -55,7 +55,17 @@ final class CommandWord {
         quotes = null;
       }
     }
-    if (runs) end = _in._beforePart(start, end);
+    if (runs) {
+      final cut = _in._beforePart(start, end, assigned: assigned);
+      if (cut < end && known && quotes == null) {
+        // Its quotes stay, or what follows would be read by others.
+        if ('"\''.contains(_in._text[start])) start++;
+        final quote = _in._text.substring(start, cut).indexOf(_quote);
+        end = quote < 0 ? cut : start + quote;
+      } else {
+        end = cut;
+      }
+    }
     if (start >= end) return null;
     final literal = quotes != null && _in._text[quotes.open] == "'";
     final value = _in._text.substring(start, end);
@@ -66,17 +76,41 @@ final class CommandWord {
   }
 }
 
+final _quote = RegExp(r'''["']''');
 final _onlyEscape = RegExp(r'^[\\\r]+$');
 
-/// Whether the program of [words] runs what it is given (`bash -c`, `ssh host`).
-bool runsItsWords(List<CommandWord> words) => words.any(
-  (word) =>
-      _shells.contains(word.said.substring(word.said.lastIndexOf('/') + 1)),
-);
+/// Whether the program of [words] runs what it is given (`bash -c`, `ssh host`),
+/// or can hand it to one that does (`docker exec web sh -c`, `echo … | sh`). Not
+/// certain: it does, so that what runs is shown.
+bool runsItsWords(List<CommandWord> words) {
+  final program = words.firstWhereOrNull(
+    (word) => !_assigns.hasMatch(word.said) && !_passOn.contains(word.said),
+  );
+  if (program == null || _runNothing.contains(_nameOf(program))) return false;
+  return words.any(
+    (word) => _shells.contains(_nameOf(word)) && _path.hasMatch(word.said),
+  );
+}
+
+String _nameOf(CommandWord word) =>
+    word.said.substring(word.said.lastIndexOf('/') + 1);
+
+/// A program by its name or its place, as an address is not.
+final _path = RegExp(r'^[\w./~+-]+$');
+final _assigns = RegExp(r'^\w+=');
+
+/// What only passes on the program after it.
+const _passOn = {
+  'sudo', 'doas', 'env', 'time', 'nohup', 'exec', 'command', 'then', 'do', //
+  'else', 'if', 'while', 'until', '!', '{',
+};
+
+/// Programs whose words are theirs alone.
+const _runNothing = {'curl', 'wget', 'http', 'https', 'xh'};
 
 const _shells = {
   'sh', 'bash', 'dash', 'zsh', 'ksh', 'fish', 'eval', 'ssh', 'su', 'watch', //
-  'parallel', 'tmux', 'screen',
+  'parallel', 'tmux', 'screen', 'echo', 'printf',
 };
 
 /// A command's text by the shell's quotes and words, as far as they can be told
@@ -240,7 +274,8 @@ final class CommandText {
     }
   }
 
-  static final _parts = RegExp(r'[ \t\n;|&()<>]');
+  static final _parts = RegExp(r'[ \t\n;|&()<>`]|\$\(');
+  static final _begins = RegExp(r'[\n;|&()<>`]|\$\(');
   static const _apart = ' \t\n;|&()<>';
 
   Iterable<List<CommandWord>> _commandsTo(int limit) sync* {
@@ -326,9 +361,10 @@ final class CommandText {
   /// there is none to hide.
   int valueEnd(int value) => _valueEnd(value, value);
 
-  /// [end], or the first place before it from [start] that parts a command.
-  int _beforePart(int start, int end) {
-    final at = _text.substring(start, end).indexOf(_parts);
+  /// [end], or the first place before it from [start] where a command could begin.
+  /// After an [assigned] value it does at a space, too: `password=x ls`.
+  int _beforePart(int start, int end, {required bool assigned}) {
+    final at = _text.substring(start, end).indexOf(assigned ? _parts : _begins);
     return at < 0 ? end : start + at;
   }
 
@@ -362,7 +398,11 @@ final class CommandText {
       }
       if (_isRun(here)) {
         final from = around == null ? here : here + 1;
-        final end = _beforePart(from, _wordEnd(here) ?? _text.length);
+        final end = _beforePart(
+          from,
+          _wordEnd(here) ?? _text.length,
+          assigned: true,
+        );
         return end == from ? all : _inAll(end);
       }
       // `"password": "…",`
