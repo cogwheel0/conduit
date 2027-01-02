@@ -425,7 +425,7 @@ final class NativeSttEventDeliveryGate {
 }
 
 /// Prevents teardown from touching AVAudioEngine while prepare/start is in
-/// progress, without holding a mutex on the real-time audio callback path.
+/// progress, without holding a mutex on the tap's path.
 final class NativeSttResourceMutationGate {
   private let lock = NSLock()
   private var closed = false
@@ -572,7 +572,7 @@ struct NativeSttPCMBufferLease {
   }
 }
 
-/// A fixed-capacity copy pool for AVAudioEngine's real-time tap callback.
+/// A fixed-capacity copy pool for AVAudioEngine's tap.
 /// Acquisition is non-blocking; a saturated pool drops the newest frame.
 /// iOS treats the requested tap bufferSize as a hint and can deliver larger
 /// buffers (notably with voice processing enabled), so oversized frames fall
@@ -802,7 +802,7 @@ extension NativeDictationAudioEmitter: NativeSttSavedInput {}
 
 extension NativeSttSavedAudio {
   convenience init(emit: @escaping ([String: Any]) -> Void) {
-    self.init { try NativeDictationAudioEmitter(format: $0, emit: emit) }
+    self.init(makeInput: { try NativeDictationAudioEmitter(format: $0, emit: emit) })
   }
 }
 

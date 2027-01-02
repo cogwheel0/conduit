@@ -11,6 +11,15 @@ struct NativeSttFinishedTasks {
   }
 }
 
+/// What a session has to do with what its task said.
+enum NativeSttTaskStep: Equatable {
+  case tell(String, isFinal: Bool)
+  /// The task is over, and the microphone is still open.
+  case startNextTask
+  /// The task is over, and nobody had spoken.
+  case heardNothing
+}
+
 /// What SFSpeechRecognizer's tasks recognised, and how much of it is out as final. A task
 /// tells its text from its beginning each time.
 struct NativeSttTaskWords {
@@ -27,6 +36,26 @@ struct NativeSttTaskWords {
   private var begun = NativeSttFinishedTasks()
 
   init(accumulates: Bool) { self.accumulates = accumulates }
+
+  /// The task's text is [formatted] now, and the task over where that [isFinal]: it hears
+  /// nothing more then, also where its words are out already or it had none.
+  mutating func take(_ formatted: String, isFinal: Bool) -> [NativeSttTaskStep] {
+    var steps: [NativeSttTaskStep] = []
+    if let text = recognised(formatted) {
+      steps.append(.tell(text, isFinal: isFinal))
+      if isFinal { commit() }
+    }
+    guard isFinal else { return steps }
+    // No more words, but a full stop perhaps. A call would send that by itself.
+    if accumulates, pending.isEmpty, !formatted.isEmpty, formatted != committedFormatted {
+      committedFormatted = formatted
+      steps.append(.tell(finished.text(with: formatted), isFinal: true))
+    }
+    let heardWords = !(pending.isEmpty && committedFormatted.isEmpty)
+    endTask()
+    steps.append(accumulates || heardWords ? .startNextTask : .heardNothing)
+    return steps
+  }
 
   /// What to tell now that the task's text is [formatted]; null where that is nothing new.
   mutating func recognised(_ formatted: String) -> String? {
@@ -45,15 +74,9 @@ struct NativeSttTaskWords {
     begun = NativeSttFinishedTasks()
   }
 
-  /// A dictation's task ended with [formatted]: the next one begins its text anew.
-  mutating func endTask(_ formatted: String) {
-    finished.add(formatted)
-    committedFormatted = ""
-  }
-
   /// The task gets no more audio, and another one goes on. What was not final stays
   /// [pending], and begins what the next one recognises.
-  mutating func loseInput() {
+  mutating func endTask() {
     if accumulates {
       finished.add(pendingFormatted.isEmpty ? committedFormatted : pendingFormatted)
     } else if !pending.isEmpty {

@@ -56,7 +56,8 @@ final class NativeMicrophoneEngine: NativeSpeechEngine {
 }
 
 /// What one engine's tap gives, in the format of its first buffer. Only the tap calls
-/// [take], one buffer after another.
+/// [take], one buffer after another, on a queue of AVAudioEngine's: not on the thread that
+/// renders, so that the first one may allocate.
 private final class NativeSpeechTap {
   typealias Sink = (AVAudioPCMBuffer) -> Void
 
