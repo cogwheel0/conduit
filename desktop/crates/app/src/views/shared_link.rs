@@ -228,7 +228,7 @@ pub fn apply(plan: Plan, url: String, cx: &mut App) {
         }
         Plan::Failed => {
             if let Some(stores) = cx.try_global::<crate::AppState>().map(|s| s.stores.clone()) {
-                toast(&stores, l.desktop_action_failed(), cx);
+                toast(&stores, l.open_web_ui_elicitation_open_link_failed(), cx);
             }
         }
         Plan::Web => crate::views::chat::markdown::open_web_link(&url, cx),

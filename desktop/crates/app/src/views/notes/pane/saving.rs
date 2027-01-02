@@ -444,7 +444,7 @@ impl NotePane {
                 }
                 Err(e) => {
                     log::warn!("notes.save (own note): {e}");
-                    let text = cx.l10n().error_message();
+                    let text = cx.l10n().desktop_note_create_failed();
                     this.toast(NoticeLevel::Error, text, cx);
                 }
             });
@@ -474,7 +474,7 @@ impl NotePane {
                         let l = cx.l10n();
                         let text = match e.code {
                             ErrorCode::Offline => l.desktop_couldnt_reach_server(),
-                            _ => l.error_message(),
+                            _ => l.named_action_failed(&l.desktop_discard()),
                         };
                         this.toast(NoticeLevel::Error, text, cx);
                         return;

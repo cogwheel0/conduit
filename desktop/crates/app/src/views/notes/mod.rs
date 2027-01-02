@@ -175,7 +175,7 @@ fn copy(stores: &Stores, id: &str, cx: &mut App) {
                 }
                 Err(e) => {
                     log::warn!("notes.get for Copy: {e}");
-                    failed(&stores, &asked_under, l.error_message(), cx);
+                    failed(&stores, &asked_under, l.named_action_failed(&l.copy()), cx);
                 }
             }
         });
@@ -208,7 +208,7 @@ pub fn set_pinned(stores: &Stores, id: &str, pinned: bool, cx: &mut App) {
             }),
             Err(e) => {
                 log::warn!("notes.setPinned: {e}");
-                let text = cx.l10n().error_message();
+                let text = cx.l10n().failed_to_update_pin();
                 failed(&stores, &asked_under, text, cx);
             }
         });

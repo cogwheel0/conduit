@@ -27,7 +27,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
-use crate::stores::memories::{Reading, Refused};
+use crate::stores::memories::{Reading, Refused, Tried};
 use crate::stores::prompts::{AnotherPerson, PromptAnswered, PromptOf};
 use crate::stores::session::SessionEvent;
 use crate::views::forms;
@@ -730,8 +730,13 @@ impl PersonalizationPane {
                     .into_any_element(),
             );
         }
-        let footer = if failed == Some(Refused::List) {
-            l10n.desktop_action_failed()
+        let footer = if let Some(Refused::List(tried)) = failed {
+            l10n.named_action_failed(&match tried {
+                Tried::Add => l10n.add_memory(),
+                Tried::Edit => l10n.edit_memory(),
+                Tried::Delete => l10n.delete_memory(),
+                Tried::Clear => l10n.clear_all_memories(),
+            })
         } else {
             l10n.manage_memories_description()
         };

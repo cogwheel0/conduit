@@ -885,7 +885,7 @@ fn a_refused_file_is_back(by_then: ByThen, cx: &mut TestAppContext) {
         let l10n = crate::l10n::ActiveL10n::l10n(cx);
         (
             l10n.desktop_direct_file_too_many_documents(4),
-            l10n.desktop_action_failed(),
+            l10n.named_action_failed(&l10n.send()),
         )
     });
     let said = stores.toasts.read_with(vcx, |t, _| {
@@ -1401,7 +1401,7 @@ fn a_refusal_of_an_account_switch_is_told_as_one(cx: &mut TestAppContext) {
         let told: Vec<_> = stores.toasts.read_with(vcx, |t, _| {
             t.toasts.iter().map(|t| t.message.clone()).collect()
         });
-        let vague = told.iter().filter(|t| t.starts_with("That didn")).count();
+        let vague = told.iter().filter(|t| t.contains("didn't work")).count();
         assert_eq!(
             notices(&stores, vcx),
             usize::from(switched),

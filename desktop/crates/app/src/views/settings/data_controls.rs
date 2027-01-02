@@ -142,7 +142,7 @@ impl DataControlsPane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::DataSummary>(&NoParams);
-        self.load(call, window, cx);
+        self.load(call, false, window, cx);
         self.load_shared(cx);
     }
 
@@ -302,11 +302,13 @@ impl DataControlsPane {
         )
     }
 
+    /// Reads the page's numbers, for Sync Now where that was `pressed`.
     fn load(
         &mut self,
         call: impl std::future::Future<Output = Result<ChatDataSummary, conduit_daemon::RpcError>>
         + Send
         + 'static,
+        pressed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -324,11 +326,13 @@ impl DataControlsPane {
                         Err(e) => {
                             log::warn!("data.summary: {e}");
                             s.load_failed = true;
-                            // Sync Now (or a refresh) failed with the page up.
-                            if s.summary.is_some() {
+                            // Read by itself, as after Export, it leaves what that said.
+                            if pressed && s.summary.is_some() {
                                 s.outcome = Some(Outcome {
                                     ok: false,
-                                    text: cx.l10n().desktop_action_failed(),
+                                    text: cx.l10n().named_action_failed(
+                                        &cx.l10n().chat_data_controls_sync_now(),
+                                    ),
                                 });
                             }
                         }
@@ -344,11 +348,16 @@ impl DataControlsPane {
         self.busy = true;
         cx.notify();
         let call = self.rpc(cx).call::<methods::DataSync>(&NoParams);
-        self.load(call, window, cx);
+        self.load(call, true, window, cx);
     }
 
-    /// A failure's sentence, in the phone's words.
-    pub fn failure_text(result: &DataActionResult, importing: bool, l10n: &L10n) -> String {
+    /// A failure's sentence, in the phone's words; `otherwise` for one it has none for.
+    pub fn failure_text(
+        result: &DataActionResult,
+        importing: bool,
+        otherwise: String,
+        l10n: &L10n,
+    ) -> String {
         match result.failure.as_deref() {
             None => String::new(),
             Some("malformedExport") => l10n.chat_data_controls_export_failed(),
@@ -370,7 +379,7 @@ impl DataControlsPane {
             Some("outcomeUnknown") => l10n.chat_data_controls_unknown(),
             Some("ownerChanged") => l10n.chat_data_controls_owner_changed(),
             Some("accountUnknown") => l10n.chat_data_controls_account_unknown(),
-            Some(_) => l10n.desktop_action_failed(),
+            Some(_) => otherwise,
         }
     }
 
@@ -442,14 +451,23 @@ impl DataControlsPane {
                         },
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, false, &l10n),
+                            text: Self::failure_text(
+                                &r,
+                                false,
+                                l10n.chat_data_controls_export_failed(),
+                                &l10n,
+                            ),
                         },
                         Err(e) => {
                             log::warn!("data.export: {e}");
-                            Outcome {
-                                ok: false,
-                                text: l10n.desktop_action_failed(),
-                            }
+                            // Without an answer the file can be there all the same.
+                            let text = if crate::stores::rpc::outcome_unknown(&e) {
+                                let export = l10n.chat_data_controls_export_action();
+                                l10n.named_action_failed(&export)
+                            } else {
+                                l10n.chat_data_controls_export_failed()
+                            };
+                            Outcome { ok: false, text }
                         }
                     };
                     s.finish(outcome, window, cx);
@@ -515,7 +533,12 @@ impl DataControlsPane {
                             s.busy = false;
                             s.outcome = Some(Outcome {
                                 ok: false,
-                                text: Self::failure_text(p, true, &l10n),
+                                text: Self::failure_text(
+                                    p,
+                                    true,
+                                    l10n.named_action_failed(&l10n.chat_data_controls_import()),
+                                    &l10n,
+                                ),
                             });
                             cx.notify();
                             None
@@ -525,7 +548,7 @@ impl DataControlsPane {
                             s.busy = false;
                             s.outcome = Some(Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             });
                             cx.notify();
                             None
@@ -564,13 +587,18 @@ impl DataControlsPane {
                         }
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, true, &l10n),
+                            text: Self::failure_text(
+                                &r,
+                                true,
+                                l10n.named_action_failed(&l10n.chat_data_controls_import()),
+                                &l10n,
+                            ),
                         },
                         Err(e) => {
                             log::warn!("data.import: {e}");
                             Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             }
                         }
                     };
@@ -677,6 +705,14 @@ impl DataControlsPane {
                 }
                 let _ = this.update_in(cx, |s, window, cx| {
                     let l10n = cx.l10n().clone();
+                    let failed = || {
+                        l10n.named_action_failed(&match action {
+                            Bulk::Archive => l10n.chat_data_controls_archive_all(),
+                            Bulk::Unarchive => l10n.chat_data_controls_unarchive_all(),
+                            Bulk::Unshare => l10n.chat_data_controls_unshare_all(),
+                            Bulk::Delete => l10n.chat_data_controls_delete_all(),
+                        })
+                    };
                     let outcome = match result {
                         Ok(r) if r.failure.is_none() => Outcome {
                             ok: true,
@@ -684,13 +720,13 @@ impl DataControlsPane {
                         },
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, false, &l10n),
+                            text: Self::failure_text(&r, false, failed(), &l10n),
                         },
                         Err(e) => {
                             log::warn!("data: {e}");
                             Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: failed(),
                             }
                         }
                     };
@@ -1250,6 +1286,56 @@ mod tests {
         answer.release();
         vcx.run_until_parked();
         assert_eq!(*gone.borrow(), ["c1"]);
+    }
+
+    /// Only Sync Now that was pressed says that it failed: the read after another action
+    /// leaves what became of that.
+    #[gpui_kit::test]
+    fn a_read_after_an_action_leaves_what_it_said(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::DataSummary>(Ok(summary()));
+        daemon.on::<methods::DataSummary>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+        });
+        daemon.on::<methods::DataSync>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "no"))
+        });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| DataControlsPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let said = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            view.read_with(vcx, |p, _| p.outcome.as_ref().map(|o| o.text.clone()))
+        };
+        for (code, text) in [
+            (
+                "server.error",
+                "Nothing was saved. The export was interrupted or incomplete.",
+            ),
+            ("rpc.timeout", "“Export” didn't work. Try again."),
+        ] {
+            daemon.once::<methods::DataExport>(Err(conduit_daemon::protocol::error(code, "no")));
+            view.update_in(vcx, |p, window, cx| {
+                p.export_to("export.json".into(), window, cx)
+            });
+            assert_eq!(said(vcx).as_deref(), Some(text));
+        }
+        let outcome = Outcome {
+            ok: true,
+            text: "Exported.".into(),
+        };
+        view.update_in(vcx, |p, window, cx| p.finish(outcome, window, cx));
+        assert_eq!(said(vcx).as_deref(), Some("Exported."));
+        view.update_in(vcx, |p, window, cx| p.sync(window, cx));
+        assert_eq!(
+            said(vcx).as_deref(),
+            Some("“Sync Now” didn't work. Try again.")
+        );
     }
 
     #[gpui_kit::test]
