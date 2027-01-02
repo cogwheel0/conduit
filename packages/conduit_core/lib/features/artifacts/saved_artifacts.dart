@@ -230,8 +230,8 @@ class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
   }
 
   /// The first [pages] of the list, each artifact once. Where one went between two of
-  /// them, the later ones had moved up: they are read [again], once.
-  Future<SavedArtifactsData> _pages(int pages, {bool again = true}) async {
+  /// them, the later ones had moved up: they are read again.
+  Future<SavedArtifactsData> _pages(int pages) async {
     final asked = _asked;
     _moved = false;
     final items = <String, SavedArtifact>{};
@@ -248,9 +248,7 @@ class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
       last = page;
       exhausted = read.items.isEmpty;
     }
-    if (again && _moved && last > 1 && asked == _asked) {
-      return _pages(pages, again: false);
-    }
+    if (_moved && last > 1 && asked == _asked) return _pages(pages);
     return _data(
       [...items.values],
       total: total,
