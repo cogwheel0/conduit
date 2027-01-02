@@ -100,6 +100,7 @@ use crate::prefs::{
 use crate::shell::sheet::{SheetSpec, present_sheet};
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionStore;
+use crate::stores::prompts::AnotherPerson;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
 use crate::views::accounts::{
@@ -693,6 +694,13 @@ impl SettingsView {
                 }
                 cx.notify()
             }),
+            cx.subscribe(
+                &stores.profile,
+                |this: &mut Self, _, _: &AnotherPerson, cx| {
+                    this.forget_account(cx);
+                    cx.notify()
+                },
+            ),
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
             cx.observe(&stores.app_settings, |_, _, cx| cx.notify()),
             cx.observe(&stores.interface, |_, _, cx| cx.notify()),

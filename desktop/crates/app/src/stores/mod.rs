@@ -68,6 +68,7 @@ pub mod navigation;
 pub mod notifications;
 pub mod palette;
 pub mod pressed;
+pub mod profile;
 pub mod prompts;
 pub mod router;
 pub mod rpc;
@@ -135,6 +136,7 @@ pub struct Stores {
     pub interface: Entity<interface::InterfaceStore>,
     pub memories: Entity<memories::MemoriesStore>,
     pub prompts: Entity<prompts::PromptsStore>,
+    pub profile: Entity<profile::ProfileStore>,
     /// Settings › Notifications.
     pub notifications: Entity<notifications::NotificationsStore>,
     /// Read aloud: the reading, and this window's voice and player.
@@ -204,6 +206,7 @@ impl Stores {
         let stores = Self {
             connection: connection.clone(),
             prompts: cx.new(|cx| prompts::PromptsStore::new(rpc.clone(), accounts.clone(), cx)),
+            profile: cx.new(|cx| profile::ProfileStore::new(rpc.clone(), accounts.clone(), cx)),
             accounts,
             session,
             ui_requests: cx.new(|_| UiRequestsStore::new(rpc.clone())),
@@ -260,6 +263,7 @@ impl Stores {
         let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
         let memories = cx.new(|_| memories::MemoriesStore::new(rpc.clone()));
         let prompts = cx.new(|cx| prompts::PromptsStore::new(rpc.clone(), accounts.clone(), cx));
+        let profile = cx.new(|cx| profile::ProfileStore::new(rpc.clone(), accounts.clone(), cx));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
@@ -303,6 +307,7 @@ impl Stores {
             interface,
             memories,
             prompts,
+            profile,
             notifications,
             speech,
             call,
@@ -324,6 +329,7 @@ impl Stores {
         interface::wire(&stores, cx);
         memories::wire(&stores, cx);
         prompts::wire(&stores, cx);
+        profile::wire(&stores, cx);
         notifications::wire(&stores, cx);
         speech::wire(&stores, cx);
         call::wire(&stores, cx);
