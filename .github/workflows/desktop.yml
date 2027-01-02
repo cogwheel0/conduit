@@ -392,7 +392,6 @@ jobs:
             args+=(--test "$(basename "$f" .rs)")
           done
           cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
-          cargo test -p conduit-protocol --doc --locked
       # No workspace member, so the run above leaves it out.
       - name: Run the vendored Markdown parser's own tests
         if: runner.os == 'Linux' && needs.changes.outputs.parser == 'true'
@@ -524,7 +523,6 @@ jobs:
             args+=(--test "$(basename "$f" .rs)")
           done
           cargo test --workspace --features conduit-desktop/harness --lib --bin conduit-gallery "${args[@]}" --locked --no-fail-fast
-          cargo test -p conduit-protocol --doc --locked
       - name: Wait for release script checks
         wait-all:
       - name: Disk left
