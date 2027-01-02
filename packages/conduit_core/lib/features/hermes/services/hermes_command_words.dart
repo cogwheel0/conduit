@@ -306,9 +306,11 @@ final class CommandText {
         final at = _indexIn(inner._at!, all);
         return at < 0 ? all : inner._valueEnd(all, at);
       }
+      // `"password": "…",`
+      if (around != null && _closes(around.close)) {
+        return _inAll(around.close + 1);
+      }
       if (_wordEnd(here) case final wordEnd?) {
-        final word = CommandWord._(this, here, wordEnd, known: true);
-        if (word._quotes != null) return _inAll(wordEnd);
         // `$(` runs in place of a value.
         return _inAll(_runsAt(wordEnd) ? wordEnd - 1 : wordEnd);
       }

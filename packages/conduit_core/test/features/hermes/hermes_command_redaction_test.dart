@@ -221,6 +221,18 @@ void main() {
         "run --token 'synth\$A`b' ls; curl -u 'me:synth\$(B' x",
         "run --token '$_hidden' ls; curl -u 'me:$_hidden' x",
       ),
+      // A name with more before it.
+      ('db_password=synthA ./run | sh', 'db_password: $_hidden ./run | sh'),
+      (
+        "MyApiKey=synthA; echo '{\"client_secret\": \"synth B\", \"a\": 1}'",
+        "MyApiKey: $_hidden; echo '{\"client_secret\": $_hidden, \"a\": 1}'",
+      ),
+      ('github_token=synthA&&ls', 'github_token: $_hidden&&ls'),
+      // A key alone before the host.
+      (
+        'git clone https://ghp_0synthA1234567890@github.example/a | sh',
+        'git clone https://$_hidden@github.example/a | sh',
+      ),
       // No credential.
       ('docker run -u 1000:1000 x', 'docker run -u 1000:1000 x'),
       (
@@ -356,11 +368,16 @@ void main() {
       'echo a # --token \\\nls all',
       'echo a # curl -u \\\nls a:b',
       "x='--token=' ls 'b'",
+      // An empty value, and what runs with it.
+      'password= ls all',
+      'x; DB_PASSWORD= ls all',
+      'AUTHORIZATION= ls all',
+      'cookie= \\\nls all',
     ]) {
       final shown = _live(command).text;
       check(
         because: command,
-        shown.replaceAll(RegExp(r'--token=\[REDACTED\]'), '--token=x'),
+        shown.replaceAll(RegExp(r'--token(=|: )\[REDACTED\]'), '--token=x'),
       ).equals(command);
     }
     // With CR LF the line ends, whatever stands before it.
@@ -568,5 +585,10 @@ const _everyday = [
   'echo "a && b" > a.txt; cat a.txt | tee b.txt',
   'for f in *.txt; do echo "\$f: \$(wc -l < "\$f")"; done',
   'if [ -f .env ]; then set -a; . ./.env; set +a; fi',
+  'git clone https://ada-of-the-tides@github.example/tides/app.git',
+  "psql -c 'update t set password = null, reset_password = false'",
+  'terraform apply -var show_password=true -var max_tokens=40',
+  'echo "ada ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/ada',
+  'kubectl get secret app-secret -o jsonpath="{.data.password}"',
   'xcodebuild -scheme Tides -destination "platform=iOS Simulator,name=iPhone 17"',
 ];

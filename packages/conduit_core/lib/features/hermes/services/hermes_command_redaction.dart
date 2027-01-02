@@ -39,7 +39,7 @@ List<CredentialSpan> _headers(String text) {
       }
       continue;
     }
-    if (_isMarked(text, value)) continue;
+    if (_isMarked(text, value) || _emptyValue.hasMatch(match[0]!)) continue;
     final keyQuoted = match[2]!.isNotEmpty;
     final name = match[1]!;
     final credential = command.credential(
@@ -74,7 +74,7 @@ List<CredentialSpan> _labels(String text) {
   for (final match in _label.allMatches(text)) {
     if (spans.isNotEmpty && match.start < spans.last.end) continue;
     final value = match.end;
-    if (_isMarked(text, value)) continue;
+    if (_isMarked(text, value) || _emptyValue.hasMatch(match[0]!)) continue;
     final end = command.valueEnd(value);
     if (end <= value) continue;
     spans.add((start: match.start, end: end, written: '${match[1]}: $_marker'));
@@ -256,12 +256,17 @@ int? _headerValue(String value) => _secretHeader.matchAsPrefix(value)?.end;
 /// `Bearer $TOKEN` names a credential and holds none.
 final _reference = RegExp(r'^(?:[\w-]+[ \t]+)?\$(?:\w+|\{\w+\})$');
 
-/// A label with its value on the same line, as `credentialAssignment` has them.
+/// A label with its value on the same line, as `credentialAssignment` has them,
+/// and with more before it (`db_password=`).
 final _label = RegExp(
-  r'''\b((?:api[-_ ]?key|access[-_ ]?token|password|secret|session[-_ ]?key)'''
-  r'''\b["']?)[ \t]*[:=][ \t]*(?:bearer[ \t]+)?(?=\S)''',
+  r'''(?<![\w.-])([\w.-]{0,60}?(?:api[-_ ]?key|access[-_ ]?token|password|'''
+  r'''secret|session[-_ ]?key|[-_]token)\b["']?)[ \t]*[:=][ \t]*'''
+  r'''(?:bearer[ \t]+)?(?=\S)(?!(?:null|none|true|false)\b)''',
   caseSensitive: false,
 );
+
+/// `password= ls`: the value is empty, and what follows runs.
+final _emptyValue = RegExp(r'''[^ \t]=(?:[ \t]+|\\\n)''');
 
 /// Where a command of its own can begin.
 final _mayRun = RegExp(r'[|;<>()&`]|\$\(');
@@ -291,10 +296,12 @@ final _bearer = RegExp(
   caseSensitive: false,
 );
 
-/// The password in `https://name:password@host`.
+/// The password in `https://name:password@host`, or a key there alone: long and
+/// with a number in it, as a name is not.
 final _urlPassword = RegExp(
   r'''(?<=(?<![a-z0-9+.-])[a-z][a-z0-9+.-]{0,15}://[^\s/?#'"@:]{0,256}:)'''
-  r'''[^\s/?#'"]+(?=@)''',
+  r'''[^\s/?#'"]+(?=@)|'''
+  r'''(?<=\bhttps?://)(?=[a-z_-]*\d)[\w-]{16,}(?=@)''',
   caseSensitive: false,
 );
 
