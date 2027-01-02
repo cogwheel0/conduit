@@ -321,6 +321,21 @@ class NativeSttBridgeTest {
 
     @Test
     @Config(sdk = [33])
+    fun aCallFindsOutItselfWhetherTheRecognizerLeavesItsAudioUnread() {
+        val unread = UnreadPipe(capacity = 4 * CHUNK_BYTES)
+        pipeFactory = { unread }
+        start("en-US", bluetoothRoute = true)
+        idleUntil { unread.outputClosed }
+
+        fun asksForConduitsMicrophone(recognizer: SpeechRecognizer) =
+            Shadow.extract<ShadowSpeechRecognizer>(recognizer).lastRecognizerIntent
+                .hasExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE)
+        assertFalse(asksForConduitsMicrophone(start("en-US", bluetoothRoute = true)))
+        assertTrue(asksForConduitsMicrophone(start("en-US", inCall = true)))
+    }
+
+    @Test
+    @Config(sdk = [33])
     fun aCallRecognizerThatPausesBetweenUtterancesKeepsTheCallMicrophone() {
         val gate = ChunkGate().also { source -> gate = source; ShadowAudioRecord.setSourceProvider { source } }
         val unread = UnreadPipe(capacity = 4 * CHUNK_BYTES)

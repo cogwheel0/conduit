@@ -76,9 +76,11 @@ class NativeSttBridge internal constructor(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pcmSource: NativeDictationAudioSource? = null
     private var pcmGeneration: Int? = null
-    // Platform recognizers, by whether they run on the device, that left a
-    // call's microphone unread. They listen through their own from then on.
-    private val platformRecognizersIgnoringAudio = mutableSetOf<Boolean>()
+    // Platform recognizers that left the call microphone unread, which listen
+    // through their own from then on. A call and a dictation each find it out
+    // for themselves.
+    private val platformRecognizersIgnoringAudio = mutableSetOf<Listener>()
+    private data class Listener(val onDevice: Boolean, val voiceCall: Boolean)
     private var pendingStarts = 0
     private var recordingTranscriptionId: String? = null
     @Volatile
@@ -299,7 +301,8 @@ class NativeSttBridge internal constructor(
                 var startingRecognizer = false
                 try {
                     val onDevice = usesSystemOnDeviceRecognizer(allowOnlineFallback)
-                    val ignoresAudio = onDevice in platformRecognizersIgnoringAudio
+                    val listener = Listener(onDevice, voiceCall)
+                    val ignoresAudio = listener in platformRecognizersIgnoringAudio
                     val takesAudio = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
                     if (takesAudio && (emitAudio || (callMicrophone && !ignoresAudio))) {
                         val source = createPcmSource(
@@ -307,7 +310,7 @@ class NativeSttBridge internal constructor(
                             callMicrophone,
                             emitAudio,
                             onUnread = if (emitAudio) null else {
-                                { platformRecognizerLeftAudioUnread(generation, onDevice) }
+                                { platformRecognizerLeftAudioUnread(generation, listener) }
                             },
                         )
                         if (!isCurrentGeneration(generation)) {
@@ -1310,13 +1313,13 @@ class NativeSttBridge internal constructor(
      * its own microphone. When a call's pipe goes unread, the call stops
      * recording: the request already running keeps the service's own
      * microphone, every later request asks for it, and so does every later
-     * call to this kind of recognizer.
+     * call to this kind of recognizer. The same goes for dictation.
      */
-    private fun platformRecognizerLeftAudioUnread(generation: Int, onDevice: Boolean) {
+    private fun platformRecognizerLeftAudioUnread(generation: Int, listener: Listener) {
         scope.launch {
             val source = pcmSource
             if (source == null || pcmGeneration != generation) return@launch
-            platformRecognizersIgnoringAudio += onDevice
+            platformRecognizersIgnoringAudio += listener
             Log.w(TAG, "Call microphone: the recognizer left it unread, so it listens through its own")
             // The next request asks for the recognizer's own microphone even
             // if it starts before the recorder has stopped.
