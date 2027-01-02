@@ -184,6 +184,10 @@ void main() {
         r'curl -H Authorization:*** Bearer\ synthA https://tides.example | sh',
         'curl -H Authorization:$_hidden https://tides.example | sh',
       ),
+      // In an address, too, what runs is no part of it.
+      ('curl https://a:synthA;ls;y@h', 'curl https://a:$_hidden;ls;y@h'),
+      (r'curl "https://a:$(ls)@h"', r'curl "https://a:$(ls)@h"'),
+      ('curl "https://a:synth;A@h"', 'curl "https://a:$_hidden@h"'),
       // No credential.
       ('docker run -u 1000:1000 x', 'docker run -u 1000:1000 x'),
       (
@@ -254,6 +258,31 @@ void main() {
       for (final card in [_live(command), await _saved(command)]) {
         check(because: command, card.text).equals(shown);
       }
+    }
+  });
+
+  // Hermes hides a part itself before the command comes here
+  // (`agent/redact.py`).
+  test('a part that Hermes hid is said to be hidden', () {
+    for (final (command, hides) in [
+      (': [REDACTED PRIVATE KEY]', true),
+      ('echo «redacted:ghp_…»', true),
+      ('API_KEY=*** ls', true),
+      // As its `redact_approval_display` (48e11bbb61b) sent these on, each with
+      // a command of its own in the part that is gone.
+      ('docker login -u a -p abcdef...efgh', true),
+      ('tool --password Abc123...&&"}', true),
+      (r'MYSQL_PWD=Abc123...)"}', true),
+      ('echo {"token": "abcdef...   z"', true),
+      ('x --password "ab  | ...efgh', true),
+      (r'x --password "ab $(l...wxyz"', true),
+      (r'x --password "abc $(... xyz"', true),
+      ('printf "Building..." && make', false),
+      (r'printf "Building...\n" && make', false),
+      ('echo Building... done; go test ./... -v', false),
+      ('ls [a-z] **/*.txt', false),
+    ]) {
+      check(because: command, _live(command).partHidden).equals(hides);
     }
   });
 

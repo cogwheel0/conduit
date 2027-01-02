@@ -231,11 +231,19 @@ String hermesApprovalBound(String text, int limit) =>
 typedef HermesApprovalText = ({String text, int hidden});
 
 /// Whether a part of [text], as an approval shows it, is hidden: by this app,
-/// or by Hermes (`***`).
+/// or by Hermes, whose marks these are (`agent/redact.py`): `***`, one with its
+/// kind in brackets, or of a longer value its first six characters and its last
+/// four (`abcdef...wxyz`).
 bool hermesApprovalHidesPart(String? text) =>
     text != null && _hiddenPart.hasMatch(text);
 
-final _hiddenPart = RegExp(r'\[REDACTED\]|(?<!\*)\*{3}(?!\*)');
+final _hiddenPart = RegExp(
+  r'\[redacted[^\]\n]*\]|«redacted[^»\n]*»|(?<!\*)\*{3}(?!\*)|'
+  // Not the dots a word ends with: no space, quote or escape follows them,
+  // unless the value itself ends in quotes there.
+  r'''[\s\S]{6}\.\.\.(?:[^\s"'\\][\s\S]{3}|\s[\s\S]{3}(?=["']))''',
+  caseSensitive: false,
+);
 
 /// [hermesApprovalBound], and how much it cuts off.
 HermesApprovalText hermesApprovalCut(String text, int limit) {

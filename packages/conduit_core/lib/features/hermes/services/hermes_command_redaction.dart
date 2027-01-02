@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:collection/collection.dart';
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 
@@ -73,9 +75,7 @@ List<CredentialSpan> _labels(String text) {
     if (_isMarked(text, value)) continue;
     final quoted = text[value] == '"' || text[value] == "'";
     var end = quoted ? match.end : shell.valueEnd(value, match.end);
-    // What it runs in place of a credential is to be read.
-    final runs = text.indexOf(_substitution, value);
-    if (runs >= 0 && runs < end && text[value] != "'") end = runs;
+    if (text[value] != "'") end = _beforeSubstitution(text, value, end);
     if (end <= value + (quoted ? 1 : 0)) continue;
     spans.add((
       start: match.start,
@@ -91,11 +91,32 @@ List<CredentialSpan> _bearers(String text) => [
     (start: match.start, end: match.end, written: 'Bearer $_marker'),
 ];
 
-List<CredentialSpan> _urlPasswords(String text) => [
-  for (final match in _urlPassword.allMatches(text))
-    if (!_isMarked(text, match.start))
-      (start: match.start, end: match.end, written: _marker),
-];
+List<CredentialSpan> _urlPasswords(String text) {
+  final spans = <CredentialSpan>[];
+  final shell = _Shell(text);
+  for (final match in _urlPassword.allMatches(text)) {
+    if (_isMarked(text, match.start)) continue;
+    final end = _beforeSubstitution(
+      text,
+      match.start,
+      shell.valueEnd(match.start, match.end),
+    );
+    if (end > match.start) {
+      spans.add((start: match.start, end: end, written: _marker));
+    }
+  }
+  return spans;
+}
+
+/// [end], or where what stands from [start] runs a command in place of a
+/// credential, which is to be read.
+int _beforeSubstitution(String text, int start, int end) {
+  // One more character: a word ends between the two of `$(`.
+  final runs = text
+      .substring(start, min(end + 1, text.length))
+      .indexOf(_substitution);
+  return runs < 0 ? end : start + runs;
+}
 
 List<CredentialSpan> _flags(String text) {
   final spans = <CredentialSpan>[];
@@ -477,7 +498,7 @@ final class _Shell {
       switch (_text[at]) {
         case r'\':
           at++;
-        case '|' || '&' || '<' || '>' || '(' || ')':
+        case ';' || '|' || '&' || '<' || '>' || '(' || ')':
           return at;
       }
     }

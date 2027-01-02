@@ -26,7 +26,8 @@ const Set<String> _approvalTextKeys = {'summary', 'summaryHidden', 'reason'};
 
 /// [approval] as a server is told of it: what Hermes said of the command where
 /// it said something, else its beginning. The command can be long, and is for
-/// who is asked to allow it here.
+/// who is asked to allow it here. A name cut in `subject` alone is not marked:
+/// the card reads `summary`.
 Map<dynamic, dynamic> _approvalAsSent(Map<dynamic, dynamic> approval) {
   final said = approval['reason'] ?? approval['summary'];
   final sent = said is String ? hermesApprovalBound(said, 512) : null;
