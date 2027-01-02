@@ -473,6 +473,10 @@ final class RemoteDeviceSpeech implements DeviceSpeechEngine {
   @override
   Future<bool> resume() => _simple(SpeechCommandKind.deviceResume);
 
+  /// The window has no command for it.
+  @override
+  Future<bool?> isSpeaking() async => null;
+
   Future<bool> _simple(SpeechCommandKind kind) async {
     final report = await _bridge.command(
       (id) => SpeechCommand(id: id, kind: kind, utterance: _utterance),

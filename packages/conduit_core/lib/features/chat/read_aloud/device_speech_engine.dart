@@ -90,6 +90,10 @@ abstract interface class DeviceSpeechEngine {
 
   Future<bool> resume();
 
+  /// Whether the engine is saying something now, not paused. Null where it
+  /// can't be asked.
+  Future<bool?> isSpeaking();
+
   /// Creates the host's engine. Installed once at startup, as
   /// `AudioPlaybackPort.hostFactory` is; the core's default speaks nothing.
   static DeviceSpeechEngine Function() hostFactory = NoDeviceSpeech.new;
@@ -145,4 +149,7 @@ class NoDeviceSpeech implements DeviceSpeechEngine {
 
   @override
   Future<bool> resume() async => false;
+
+  @override
+  Future<bool?> isSpeaking() async => false;
 }

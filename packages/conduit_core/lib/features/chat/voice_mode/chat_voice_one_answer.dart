@@ -61,6 +61,16 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
         );
   }
 
+  /// Nothing more is heard of the reply: its turn is over, and the call
+  /// listens.
+  void _speechIsLost(int token) {
+    _assistantFinalized = true;
+    _inBackground(
+      _resumeAfterAssistantSpeech(token, playedOut: false),
+      'resume',
+    );
+  }
+
   void _followOneAnswer(RealtimeCallState realtime, int token) =>
       _oneAnswer?.follow(realtime, () {
         if (_isCurrent(token)) _inBackground(stop(), 'one-answer');

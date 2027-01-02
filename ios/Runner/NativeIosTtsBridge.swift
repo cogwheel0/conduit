@@ -239,6 +239,8 @@ final class NativeIosTtsBridge: NSObject, ConduitBridge, FlutterStreamHandler, A
             result(_synthesizer?.pauseSpeaking(at: .word) ?? false)
         case "resume":
             result(_synthesizer?.continueSpeaking() ?? false)
+        case "isSpeaking":
+            result(_synthesizer.map { $0.isSpeaking && !$0.isPaused } ?? false)
         default:
             result(FlutterMethodNotImplemented)
         }

@@ -555,6 +555,9 @@ class _Engine implements DeviceSpeechEngine {
   }
 
   @override
+  Future<bool?> isSpeaking() async => true;
+
+  @override
   Future<bool> cancelSynthesis() async => true;
 
   /// Holds the next [stop] until completed.

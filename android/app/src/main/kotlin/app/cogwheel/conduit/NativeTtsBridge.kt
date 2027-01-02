@@ -170,6 +170,7 @@ class NativeTtsBridge(private val activity: MainActivity) : MethodChannel.Method
             "resume" -> {
                 result.success(resumeInternal())
             }
+            "isSpeaking" -> result.success(tts?.isSpeaking == true)
             else -> result.notImplemented()
         }
     }

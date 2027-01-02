@@ -171,6 +171,15 @@ class NativeTtsService implements DeviceSpeechEngine {
   @override
   Future<bool> resume() => _invokeBool('resume');
 
+  @override
+  Future<bool?> isSpeaking() async {
+    try {
+      return await _methodChannel?.invokeMethod<bool>('isSpeaking');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<bool> _invokeBool(String method) async {
     final channel = _methodChannel;
     if (!isSupportedPlatform || channel == null) {
