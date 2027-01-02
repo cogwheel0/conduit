@@ -303,30 +303,36 @@ void main() {
     check(data().total).equals(68);
   });
 
-  test('one deleted between two pages of a refresh leaves none out, and is '
-      'counted once', () async {
+  test('one deleted between two pages of a refresh leaves none out, nor does a '
+      'second one as they are read again, and each is counted once', () async {
     server.artifacts.addAll([
       for (var n = 0; n < 121; n++) ArtifactsServer.artifact(n),
     ]);
     await signIn();
     await first();
     await list().loadMore();
-    final gate = server.gate = Completer<void>();
-    final arrived = server.nextSearch();
+    var gate = server.gate = Completer<void>();
+    var arrived = server.nextSearch();
     final reading = list().refresh();
-    await arrived;
     // The first page is on its way with it; the second is read without.
-    await list().delete(ArtifactsServer.idOf(5));
+    for (final goes in [5, null, 7]) {
+      await arrived;
+      if (goes != null) await list().delete(ArtifactsServer.idOf(goes));
+      final held = gate;
+      gate = server.gate = Completer<void>();
+      arrived = server.nextSearch();
+      held.complete();
+    }
     server.gate = null;
     gate.complete();
     await reading;
     check(data())
-      ..has((it) => it.total, 'total').equals(120)
+      ..has((it) => it.total, 'total').equals(119)
       ..has((it) => it.hasMore, 'more').isFalse();
     check([for (final item in data().items) item.id]).deepEquals(
       ids([
         for (var n = 0; n < 121; n++)
-          if (n != 5) n,
+          if (n != 5 && n != 7) n,
       ]),
     );
   });

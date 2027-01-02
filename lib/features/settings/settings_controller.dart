@@ -456,6 +456,7 @@ class SettingsController {
     HermesConnectionPress? hermesPress,
   }) async {
     final value = event.value;
+    final owner = _controlOwner();
     try {
       // Accountless (Hermes, Direct, Apple) "Connect to Open WebUI" row.
       // Dismiss the native sheet and route into the OWUI connect flow (the
@@ -840,6 +841,9 @@ class SettingsController {
         error: error,
         stackTrace: stackTrace,
       );
+      if (_attached && owner == _controlOwner()) {
+        _sayFailed((l10n) => l10n.errorMessage);
+      }
     }
   }
 

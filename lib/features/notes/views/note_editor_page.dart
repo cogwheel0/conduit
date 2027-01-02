@@ -2375,7 +2375,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
               file: file,
               onTap: () => _openNoteFile(file),
               onDelete: () => _removeFile(file),
-              showDelete: !_isEnhancing,
+              showDelete: !_readOnly && !_isEnhancing,
             ),
           ),
         ),

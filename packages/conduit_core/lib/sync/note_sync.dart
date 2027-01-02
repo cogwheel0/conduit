@@ -874,11 +874,12 @@ class NotePushSync {
     final asked = askedIn[_db] ??= {};
     if (notesAreOff) return asked.clear();
     for (final op in await _db.outboxDao.parkedOfKind(OutboxKind.noteCreate)) {
-      if (!asked.add(op.seq)) continue;
+      if (asked.contains(op.seq)) continue;
       await _db.outboxDao.requeueParked(
         op.seq,
         nowEpochSeconds: nowEpochSeconds,
       );
+      asked.add(op.seq);
     }
   }
 

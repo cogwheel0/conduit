@@ -103,6 +103,12 @@ fn the_open_conversations_project_opens_once_as_its_place_is_known(cx: &mut Test
         place(&["t1"], &["y1", "t2"], vcx);
         assert_eq!(sessions_drawn(&view, vcx), ["p1", "y1", "t2"], "{known}");
     }
+
+    // Closed over it, it stays closed as another one is renamed, whose own opens.
+    view.update(vcx, |s, cx| s.toggle_hermes_project(None, cx));
+    view.update_in(vcx, |s, window, cx| s.start_rename_hermes("t1", window, cx));
+    place(&["t1"], &["t2", "y1"], vcx);
+    assert_eq!(sessions_drawn(&view, vcx), ["p1", "t1"], "renaming");
 }
 
 /// Group by Project is in the menu where the gateway can, ticked while on, and

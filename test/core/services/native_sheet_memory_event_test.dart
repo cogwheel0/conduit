@@ -21,6 +21,7 @@ import 'package:conduit_core/models/server_user_settings.dart';
 import 'package:conduit_core/models/user.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/openwebui_route_resolver.dart';
 import 'package:conduit_core/services/api_service.dart';
@@ -1263,9 +1264,8 @@ void main() {
       });
     }
 
-    testWidgets('a look the device refuses is told, and the last one shown', (
-      tester,
-    ) async {
+    testWidgets('a look the device refuses is told, and the last one shown, and '
+        'a switch it refuses is told, too', (tester) async {
       final native = await _pumpApp(tester);
       final storage = native.container.read(optimizedStorageServiceProvider);
       when(() => storage.setThemeMode(any()))
@@ -1275,6 +1275,13 @@ void main() {
       expect(native.container.read(appThemeModeProvider), ThemeMode.system);
       expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
       expect(native.patches.length, greaterThan(drawn));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      PreferencesStore.debugOverride(
+        InMemoryKeyValueStore(),
+        writeInterceptor: (_, _, _) async => false,
+      );
+      await native.control('voice-hold-to-talk', true);
+      expect(find.text(AppLocalizationsEn().errorMessage), findsOneWidget);
       await tester.pumpAndSettle(const Duration(seconds: 5));
     });
 
