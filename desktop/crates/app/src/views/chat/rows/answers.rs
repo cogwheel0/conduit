@@ -30,10 +30,43 @@ impl Offered {
     }
 }
 
+/// What is ticked, and for which question ([`AssistantRow::asked`]): the same answer can
+/// ask another once it was regenerated.
+#[derive(Default)]
+pub(super) struct Ticked {
+    asked: String,
+    words: HashSet<String>,
+}
+
 impl AssistantRow {
     /// The answer asks something that a button can answer.
     pub(super) fn asks(&self) -> bool {
         self.item.question.is_some()
+    }
+
+    /// The question as it stands: what it offers, and the text it is in.
+    fn asked(&self) -> String {
+        format!("{:?} {}", self.item.question, self.item.text.trim())
+    }
+
+    /// What is ticked for the question as it stands.
+    pub(super) fn ticked(&self) -> HashSet<String> {
+        if self.chosen.words.is_empty() || self.chosen.asked != self.asked() {
+            return HashSet::new();
+        }
+        self.chosen.words.clone()
+    }
+
+    /// Ticks `words`, or takes the tick back.
+    fn tick(&mut self, words: &str) {
+        let mut ticked = self.ticked();
+        if !ticked.remove(words) {
+            ticked.insert(words.to_string());
+        }
+        self.chosen = Ticked {
+            asked: self.asked(),
+            words: ticked,
+        };
     }
 }
 
@@ -148,9 +181,7 @@ pub(super) fn several_answers(
                 )
                 .on_click(move |_, _, cx| {
                     let _ = row.update(cx, |row, cx| {
-                        if !row.chosen.remove(&pressed) {
-                            row.chosen.insert(pressed.clone());
-                        }
+                        row.tick(&pressed);
                         cx.notify();
                     });
                 })

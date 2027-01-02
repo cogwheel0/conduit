@@ -853,7 +853,7 @@ pub struct AssistantRow {
     /// The width the columns last had (for side by side or tabs).
     compare_width: Rc<std::cell::Cell<Option<f32>>>,
     /// What is ticked of the answers to what it asks.
-    chosen: HashSet<String>,
+    chosen: answers::Ticked,
     /// The tab chosen, by answer id, while the columns are tabs.
     compare_tab: Option<String>,
     /// The one column shown while they are tabs (by its place); the others
@@ -983,7 +983,7 @@ impl AssistantRow {
             column_of: None,
             compare_width: Rc::default(),
             compare_tab: None,
-            chosen: HashSet::new(),
+            chosen: answers::Ticked::default(),
             compare_shown: None,
             tab_off_current: false,
             embeds: HashMap::new(),
@@ -2487,9 +2487,9 @@ impl AssistantRow {
                     .child(match &offered {
                         Offered::Suggestions(items) => follow_up_list(&key, items, &host, &t, cx),
                         Offered::Answers(question) if question.several => {
-                            let (chosen, row) = (&self.chosen, cx.entity().downgrade());
+                            let (chosen, row) = (self.ticked(), cx.entity().downgrade());
                             answers::several_answers(
-                                &key, question, chosen, can_go, &host, &row, window, cx,
+                                &key, question, &chosen, can_go, &host, &row, window, cx,
                             )
                         }
                         Offered::Answers(question) => {
