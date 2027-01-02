@@ -106,6 +106,14 @@ impl DictationStore {
         .detach();
     }
 
+    /// Whether the notice is of a failure in the daemon's list, not the window's own.
+    fn says_the_daemons(&self) -> bool {
+        self.daemon_failure.as_ref().is_some_and(|id| {
+            let said = self.notice.as_ref().and_then(Notice::failed_recording);
+            said == Some(id)
+        })
+    }
+
     /// The draft's recordings as the daemon lists them. The notice says
     /// the failed transcription the daemon noted last, unless the window
     /// has one of its own.
@@ -117,11 +125,7 @@ impl DictationStore {
         self.dismissed_failures
             .retain(|id| kept.iter().filter(failed).any(|r| r.id == *id));
         // The daemon's notice follows its list; the window's own stands.
-        let daemons = self.daemon_failure.as_ref().is_some_and(|id| {
-            let said = self.notice.as_ref().and_then(Notice::failed_recording);
-            said == Some(id)
-        });
-        if !daemons && (self.notice.is_some() || self.busy.is_some()) {
+        if !self.says_the_daemons() && (self.notice.is_some() || self.busy.is_some()) {
             return;
         }
         let newest = self
@@ -157,6 +161,10 @@ impl DictationStore {
         }
         // Another draft is shown by now.
         let moved = self.active.as_ref().is_some_and(|active| active.keep);
+        // An older recording's failure is said again later.
+        if lost && !moved && self.says_the_daemons() {
+            self.notice = None;
+        }
         self.ended(generation, reason, text, heard, pcm, cx);
         if lost && !moved {
             self.notice.get_or_insert(Notice::MicrophoneDenied);
@@ -446,17 +454,21 @@ mod tests {
     }
 
     /// The microphone goes in the middle: what was said is in the field and its recording
-    /// stays. In a call, or where nothing was said, it is a failure.
+    /// stays. In a call, or where nothing was said, it is a failure. That it went is said,
+    /// also over an older recording's failure.
     #[gpui_kit::test]
     fn a_microphone_that_goes_leaves_what_was_said(cx: &mut TestAppContext) {
-        for (call, heard, stays) in [
-            (false, true, true),
-            (false, false, false),
-            (true, true, false),
+        for (call, heard, older, stays) in [
+            (false, true, false, true),
+            (false, true, true, true),
+            (false, false, false, false),
+            (true, true, false, false),
         ] {
             let daemon = FakeDaemon::new();
-            daemon.returns::<methods::RecordingsList>(list(vec![]));
+            let listed = if older { vec![failed("a", 1)] } else { vec![] };
+            daemon.returns::<methods::RecordingsList>(list(listed));
             let store = opened(&daemon, cx);
+            assert_eq!(notice(&store, cx).is_some(), older);
             let said = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
             let hears = said.clone();
             cx.update(|cx| {
@@ -490,7 +502,7 @@ mod tests {
                 assert_eq!(s.phase, Phase::Idle);
             });
             cx.run_until_parked();
-            let case = format!("call: {call}, heard: {heard}");
+            let case = format!("call: {call}, heard: {heard}, older: {older}");
             assert_eq!(said.borrow().len(), usize::from(stays), "{case}");
             assert_eq!(notice(&store, cx), Some(Notice::MicrophoneDenied), "{case}");
             let closed = daemon.calls::<methods::RecordingsClose>().len();

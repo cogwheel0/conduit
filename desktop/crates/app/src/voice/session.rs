@@ -55,6 +55,16 @@ pub enum InputError {
     Unavailable(String),
 }
 
+impl InputError {
+    /// For the log, without the system's own text.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Denied => "denied",
+            Self::Unavailable(_) => "unavailable",
+        }
+    }
+}
+
 /// A running input.
 pub trait Input {
     /// The default device changed: pick the new one up.
@@ -239,18 +249,7 @@ fn run(
     events: UnboundedSender<SessionEvent>,
 ) {
     pool(|| {
-        let mut w = Worker {
-            endpointer: Endpointer::new(config.pause_ms, config.no_speech_ms, config.limit_ms),
-            config,
-            events,
-            resampler: None,
-            chunk: Vec::with_capacity(BYTES_PER_SECOND),
-            all: vec![],
-            meter_samples: 0,
-            meter_peak: 0.0,
-            words: String::new(),
-            again: None,
-        };
+        let mut w = Worker::new(config, events);
         let mut recognizer = match recognizer.map(|make| make(tx.clone())) {
             None => None,
             Some(Ok(r)) => Some(r),
@@ -272,10 +271,7 @@ fn run(
         w.endpointer.set_through_pauses(w.config.through_pauses);
         w.send(SessionEvent::Started);
         let ending = loop {
-            let wait = (w.again).map_or(Duration::from_millis(250), |(at, _)| {
-                at.saturating_duration_since(Instant::now())
-            });
-            let step = match rx.recv_timeout(wait) {
+            let step = match rx.recv_timeout(w.waits(Instant::now())) {
                 Ok(msg) => pool(|| w.handle(msg, &mut recognizer, input.as_mut())),
                 Err(RecvTimeoutError::Timeout) => match w.again.take() {
                     Some((_, tried)) => pool(|| w.restart(input.as_mut(), tried)),
@@ -370,6 +366,29 @@ enum Step {
 }
 
 impl Worker {
+    fn new(config: SessionConfig, events: UnboundedSender<SessionEvent>) -> Self {
+        Self {
+            endpointer: Endpointer::new(config.pause_ms, config.no_speech_ms, config.limit_ms),
+            config,
+            events,
+            resampler: None,
+            chunk: Vec::with_capacity(BYTES_PER_SECOND),
+            all: vec![],
+            meter_samples: 0,
+            meter_peak: 0.0,
+            words: String::new(),
+            again: None,
+        }
+    }
+
+    /// How long it listens for the next message at `now`: until the input is tried again,
+    /// where it is.
+    fn waits(&self, now: Instant) -> Duration {
+        (self.again).map_or(Duration::from_millis(250), |(at, _)| {
+            at.saturating_duration_since(now)
+        })
+    }
+
     fn send(&self, event: SessionEvent) {
         let _ = self.events.unbounded_send(event);
     }
@@ -388,7 +407,7 @@ impl Worker {
             }
             WorkerMsg::InputEnded => Step::End(EndReason::InputEnded),
             WorkerMsg::InputFailed(e) => {
-                log::warn!("dictation: the microphone failed: {e:?}");
+                log::warn!("dictation: the microphone failed: {}", e.kind());
                 Step::End(EndReason::InputLost)
             }
             WorkerMsg::Words { text, .. } => {
@@ -419,7 +438,7 @@ impl Worker {
             return Step::Go;
         };
         let Some(wait) = self.config.input_waits.get(tried) else {
-            log::warn!("dictation: no microphone after a change: {e:?}");
+            log::warn!("dictation: no microphone after a change: {}", e.kind());
             return Step::End(EndReason::InputLost);
         };
         self.again = Some((Instant::now() + *wait, tried + 1));
@@ -839,6 +858,39 @@ mod tests {
             Ok(())
         }
         fn stop(&mut self) {}
+    }
+
+    /// Without waiting: when each try is due, and how long it listens until then.
+    #[test]
+    fn a_microphone_that_is_not_ready_is_given_time() {
+        struct Gone;
+        impl Input for Gone {
+            fn restart(&mut self) -> Result<(), InputError> {
+                Err(InputError::Unavailable("gone".into()))
+            }
+            fn stop(&mut self) {}
+        }
+        let (events, _heard) = futures::channel::mpsc::unbounded();
+        let mut w = Worker::new(SessionConfig::new(1_000, false), events);
+        for (tried, wait) in [250, 500, 1_000]
+            .map(Duration::from_millis)
+            .iter()
+            .enumerate()
+        {
+            let before = Instant::now();
+            assert!(matches!(w.restart(&mut Gone, tried), Step::Go));
+            let (at, tries) = w.again.expect("another try");
+            assert!(
+                at >= before + *wait && at <= Instant::now() + *wait,
+                "{tried}"
+            );
+            assert_eq!(tries, tried + 1);
+            assert_eq!(w.waits(at - *wait), *wait);
+            assert_eq!(w.waits(at), Duration::ZERO);
+        }
+        w.again = None;
+        let last = w.restart(&mut Gone, 3);
+        assert!(matches!(last, Step::End(EndReason::InputLost)) && w.again.is_none());
     }
 
     #[test]
