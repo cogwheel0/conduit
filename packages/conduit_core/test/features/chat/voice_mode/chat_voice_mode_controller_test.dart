@@ -320,7 +320,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'Stop Speaking leaves alone a turn that began while playback stopped',
     () async {
       final call = await _startBargeInCall();
@@ -347,7 +347,8 @@ void main() {
     },
   );
 
-  test('muting as a reply finishes does not keep Stop Speaking', () async {
+  fakeTimeTest('muting as a reply finishes does not keep Stop Speaking',
+      () async {
     final call = await _startBargeInCall();
     await _until(() => call.state.phase == ChatVoiceModePhase.speaking);
     final handoffGate = Completer<void>();
@@ -1406,7 +1407,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'sends transcript through chat voice mode and resumes listening',
     () async {
       final input = _FakeVoiceInputService();
@@ -1465,7 +1466,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'second voice turn does not replay the first assistant response',
     () async {
       final input = _FakeVoiceInputService();
@@ -1652,7 +1653,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'native STT pauses during assistant speech when barge-in is disabled',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -1701,7 +1702,7 @@ void main() {
     },
   );
 
-  test('failed assistant speech resumes listening', () async {
+  fakeTimeTest('failed assistant speech resumes listening', () async {
     final input = _FakeVoiceInputService()..nativeLocalStt = true;
     final tts = _FakeTextToSpeechService()..holdCompletion = true;
     final container = ProviderContainer(
@@ -1926,7 +1927,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'queues final transcripts that arrive while the previous final is sending',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -1992,7 +1993,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'barge-in stops assistant playback and sends the next final transcript',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -2062,7 +2063,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'barge-in ignores the assistant reply heard back through the microphone',
     () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = true;
@@ -2171,7 +2172,8 @@ void main() {
     (bargeIn: true, serverRecorder: false, voiceChat: true),
     (bargeIn: false, serverRecorder: true, voiceChat: true),
   ]) {
-    test('iOS speaks ${voiceChat ? 'in voice chat' : 'at media loudness'} with '
+    fakeTimeTest('iOS speaks '
+        '${voiceChat ? 'in voice chat' : 'at media loudness'} with '
         'barge-in ${bargeIn ? 'on' : 'off'}'
         '${serverRecorder ? ' and the server recorder held' : ''}', () async {
       final input = _FakeVoiceInputService()..nativeLocalStt = !serverRecorder;
@@ -2271,7 +2273,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'keeps a CallKit response alive while the app is backgrounded',
     () async {
       final input = _FakeVoiceInputService()
@@ -2348,7 +2350,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'muting keeps response-wait capture and surfaces runtime failure',
     () async {
       final input = _FakeVoiceInputService();
@@ -2499,7 +2501,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'server recorder owns response wait and resumes without restart',
     () async {
       final input = _FakeVoiceInputService()
@@ -2570,7 +2572,8 @@ void main() {
     },
   );
 
-  test('fails the call when held server response capture dies', () async {
+  fakeTimeTest('fails the call when held server response capture dies',
+      () async {
     final input = _FakeVoiceInputService()
       ..localSttAvailable = false
       ..serverSttAvailable = true
@@ -2629,7 +2632,8 @@ void main() {
     check(input.stopCalls).isGreaterThan(0);
   });
 
-  test('pausing during sending defers assistant TTS until resume', () async {
+  fakeTimeTest('pausing during sending defers assistant TTS until resume',
+      () async {
     final input = _FakeVoiceInputService();
     final tts = _FakeTextToSpeechService();
     final audioSession = _FakeChatVoiceAudioSessionCoordinator();
@@ -2689,7 +2693,7 @@ void main() {
     await controller.stop();
   });
 
-  test(
+  fakeTimeTest(
     'responseDone finalizes assistant speech while the message still streams',
     () async {
       final input = _FakeVoiceInputService();
@@ -2819,7 +2823,7 @@ void main() {
     },
   );
 
-  test(
+  fakeTimeTest(
     'responseDone while paused defers speech and flushes once on resume',
     () async {
       final input = _FakeVoiceInputService();
@@ -3159,7 +3163,8 @@ void main() {
     await replacementController.stop();
   });
 
-  test('timed-out queued replacement never overlaps stale teardown', () async {
+  fakeTimeTest('timed-out queued replacement never overlaps stale teardown',
+      () async {
     final staleInputGate = Completer<void>();
     final input = _FakeVoiceInputService();
     final container = ProviderContainer(
