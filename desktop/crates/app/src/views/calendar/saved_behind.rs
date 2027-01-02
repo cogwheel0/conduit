@@ -73,7 +73,10 @@ pub(super) fn send(stores: &Stores, filled: Filled, cx: &mut App) {
                 // Open to be changed, its form can still make it.
                 let form = sheet::current::<EventEditor>(cx).filter(|e| e.read(cx).is_of(&key));
                 if let Some(form) = form {
-                    return form.update(cx, |e, cx| e.was_not_made(text, cx));
+                    return form.update(cx, |e, cx| {
+                        e.failure = Some(text);
+                        e.was_not_made(cx)
+                    });
                 }
                 filled.editor.is_new = true;
                 filled.editor.series = false;
@@ -176,6 +179,96 @@ mod tests {
         });
     }
 
+    /// A new event's form, and with a key that of the event it made, "Seed fair".
+    fn making(daemon: &crate::stores::rpc::fake::FakeDaemon) {
+        editing(daemon);
+        daemon.on::<methods::CalendarEditor>(|p| {
+            Ok(json!({
+                "token": if p["key"].is_null() { "new" } else { "change" },
+                "isNew": p["key"].is_null(), "calendars": [],
+                "fields": {
+                    "title": if p["key"].is_null() { "" } else { "Seed fair" },
+                    "calendarId": "c", "repeat": "none",
+                    "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+                },
+            }))
+        });
+    }
+
+    /// Opened while its event is being made, a form whose first check failed saves from
+    /// within. Told there that nothing was made, it is the only copy, though nothing was
+    /// typed in it, until a save goes through.
+    #[gpui_kit::test]
+    fn a_form_told_that_nothing_was_made_is_the_only_copy(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        making(&daemon);
+        let saved = json!({"saved": true, "fields": {
+            "title": "Seed fair", "calendarId": "c", "repeat": "none",
+            "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
+        }});
+        // The refusal is the last save's to tell.
+        daemon.once::<methods::CalendarSave>(Ok(serde_json::from_value(saved).unwrap()));
+        let mut refused = conduit_daemon::RpcError::internal("no");
+        refused.args.insert("notMade".into(), "own".into());
+        daemon.once::<methods::CalendarSave>(Err(refused));
+        daemon.on::<methods::CalendarSave>(|p| Ok(json!({"fields": p["fields"], "saved": true})));
+        let form = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|_, cx| sheet::current::<EventEditor>(cx))
+        };
+        let s = stores.clone();
+        vcx.update(|window, cx| super::super::editor::open(s, None, None, window, cx));
+        vcx.run_until_parked();
+        let held = daemon.hold::<methods::CalendarSave>();
+        let editor = form(vcx).expect("the form");
+        editor.update_in(vcx, |e, window, cx| {
+            e.type_title("Seed fair", window, cx);
+            e.save(window, cx)
+        });
+        vcx.run_until_parked();
+        assert!(form(vcx).is_none(), "the form waits");
+
+        daemon.once::<methods::CalendarCheckDraft>(Err(conduit_daemon::RpcError::internal("no")));
+        vcx.update(|window, cx| {
+            super::super::editor::open(stores, Some("own".into()), None, window, cx)
+        });
+        vcx.run_until_parked();
+        let editor = form(vcx).expect("the event's form");
+        editor.update_in(vcx, |e, window, cx| e.save(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(daemon.calls::<methods::CalendarSave>().len(), 2);
+        assert!(form(vcx).is_some(), "it saved behind the form");
+        held.release();
+        vcx.run_until_parked();
+
+        vcx.update(|_, cx| cx.set_global(crate::shell::sheet::AutoAnswer(Some(false))));
+        editor.update_in(vcx, |e, window, cx| {
+            assert!(e.failure.is_some());
+            assert!(e.editor.as_ref().unwrap().is_new);
+            assert!(sheet::SheetBody::unsaved(&*e, cx), "Quit would lose it");
+            sheet::SheetBody::cancel(e, window, cx);
+        });
+        vcx.run_until_parked();
+        assert!(form(vcx).is_some(), "Cancel lost it");
+
+        // Typed in while the next save is out, it stays. That one made the event.
+        let held = daemon.hold::<methods::CalendarSave>();
+        editor.update_in(vcx, |e, window, cx| e.save(window, cx));
+        editor.update_in(vcx, |e, window, cx| e.type_title("Seed fairs", window, cx));
+        vcx.run_until_parked();
+        held.release();
+        vcx.run_until_parked();
+        assert!(form(vcx).is_some(), "what was typed is lost");
+        editor.update_in(vcx, |e, window, cx| {
+            assert!(!e.editor.as_ref().unwrap().is_new);
+            assert!(sheet::SheetBody::unsaved(&*e, cx));
+            e.type_title("Seed fair", window, cx)
+        });
+        vcx.run_until_parked();
+        editor.update(vcx, |e, cx| {
+            assert!(!sheet::SheetBody::unsaved(&*e, cx), "it is saved")
+        });
+    }
+
     /// The form of a new event goes with Save. Refused, the notice leads back to it; the
     /// event's own sheet, opened meanwhile, goes, and a form that is changing it stays, to
     /// make it from there. Saved there without a change, it is the only copy all the same.
@@ -184,18 +277,7 @@ mod tests {
         let as_it_was = "its form, saved as it was";
         for opened in ["nothing", "its sheet", "its form", as_it_was] {
             let (daemon, stores, vcx) = bench(cx);
-            editing(&daemon);
-            daemon.on::<methods::CalendarEditor>(|p| {
-                Ok(json!({
-                    "token": if p["key"].is_null() { "new" } else { "change" },
-                    "isNew": p["key"].is_null(), "calendars": [],
-                    "fields": {
-                        "title": if p["key"].is_null() { "" } else { "Seed fair" },
-                        "calendarId": "c", "repeat": "none",
-                        "start": {"year": 2026, "month": 11, "day": 12, "hour": 9, "minute": 0},
-                    },
-                }))
-            });
+            making(&daemon);
             daemon.on::<methods::CalendarEvent>(|_| {
                 Ok(json!({
                     "item": {
