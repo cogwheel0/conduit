@@ -1043,7 +1043,7 @@ impl AssistantRow {
             edit_caret::fill(&mut s, text.unwrap_or_default(), caret, window, cx);
             s
         });
-        editor.update(cx, |s, cx| s.focus(window, cx));
+        edit_caret::take_keyboard(&editor, window, cx);
         let store = self.host.store.clone();
         let typed = cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
@@ -3097,7 +3097,7 @@ impl UserRow {
             edit_caret::fill(&mut s, text, caret, window, cx);
             s
         });
-        editor.update(cx, |s, cx| s.focus(window, cx));
+        edit_caret::take_keyboard(&editor, window, cx);
         let sub = cx.subscribe_in(
             &editor,
             window,

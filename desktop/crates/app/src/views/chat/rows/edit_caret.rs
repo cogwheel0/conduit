@@ -23,6 +23,19 @@ pub(super) fn fill(
     }
 }
 
+/// Gives the field, made as its row is drawn, the keyboard after this frame: what has it may
+/// be drawn already, and only one thing in a frame can.
+pub(super) fn take_keyboard<R: 'static>(
+    field: &Entity<TextareaState>,
+    window: &mut Window,
+    cx: &mut Context<R>,
+) {
+    let field = field.downgrade();
+    cx.defer_in(window, move |_, window, cx| {
+        let _ = field.update(cx, |s, cx| s.focus(window, cx));
+    });
+}
+
 /// Tells `keep` where the cursor is as it moves.
 pub(super) fn follow<R: 'static>(
     field: &Entity<TextareaState>,

@@ -18,12 +18,19 @@ impl ChatComposer {
         self.has_popup() || self.picker_drawn.get()
     }
 
-    /// Whether the keyboard is in what is open over the message box and stays: a prompt's
-    /// form or a panel.
-    pub fn popup_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+    /// Whether the keyboard is in the prompt's form or the panel that is open.
+    pub fn form_has_keyboard(&self, window: &Window, cx: &App) -> bool {
         (self.form.is_some() || self.panel.is_some())
-            && self.focus.contains_focused(window, cx)
-            && !gpui_kit::Focusable::focus_handle(self.input.read(cx), cx).is_focused(window)
+            && self.form_focus.contains_focused(window, cx)
+    }
+
+    /// What the Web Page panel's field says, while that is open.
+    #[cfg(test)]
+    pub fn web_page_url(&self, cx: &App) -> Option<String> {
+        match &self.panel {
+            Some(Panel::WebPage(panel)) => Some(panel.url.read(cx).value().to_string()),
+            _ => None,
+        }
     }
 
     /// Closes the model picker and the `/`, `@`, `#` or `$` menu, wherever the keyboard is

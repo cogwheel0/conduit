@@ -3,6 +3,14 @@
 use super::*;
 
 impl QuickAskView {
+    /// The keyboard as the panel comes on screen: in the message box, unless a form that
+    /// was left open over it has it.
+    pub fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.composer.read(cx).form_has_keyboard(window, cx) {
+            self.focus_composer(window, cx);
+        }
+    }
+
     /// The panel comes on screen, or goes: going, it leaves its chat, which
     /// is read up to now; coming back, its chat is shown again. A list
     /// left open goes with it: the message box has the keyboard as it comes back.

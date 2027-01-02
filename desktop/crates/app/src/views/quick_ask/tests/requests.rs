@@ -597,31 +597,56 @@ fn a_hidden_panel_has_no_list_open(cx: &mut TestAppContext) {
 }
 
 /// A form left open over the message box stays as the panel is hidden, and has the keyboard
-/// when it is shown again. So does the message box, where that had it.
+/// when it is shown again, if it had it. Asked for by its shortcut, the message box takes it.
 #[gpui_kit::test]
 fn a_form_has_the_keyboard_again_with_the_panel(cx: &mut TestAppContext) {
-    for in_the_form in [true, false] {
+    // What has the keyboard as the panel is hidden, and whether the form has it then.
+    for (had, in_the_form) in [("the form", true), ("the box", false), ("a button", false)] {
         let (_daemon, _stores, view, vcx, _temp) = bench(cx);
         let composer = view.read_with(vcx, |v, _| v.composer.clone());
         view.update(vcx, |v, cx| v.set_shown(true, cx));
         composer.update_in(vcx, |c, window, cx| {
             c.open_web_page(window, cx);
-            if !in_the_form {
+            if had != "the form" {
                 c.focus_input(window, cx);
             }
         });
         frames(vcx);
+        if had == "a button" {
+            vcx.update(|window, cx| window.focus_next(cx));
+            frames(vcx);
+        }
+        let the_box = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                let input = composer.read(cx).input.read(cx);
+                gpui_kit::Focusable::focus_handle(input, cx).is_focused(window)
+            })
+        };
+        assert_eq!(the_box(vcx), had == "the box", "{had}");
         // As `hide_quick_ask` and `show_quick_ask`.
         view.update(vcx, |v, cx| v.set_shown(false, cx));
         frames(vcx);
         view.update_in(vcx, |v, window, cx| {
             v.set_shown(true, cx);
-            v.focus_composer(window, cx);
+            v.focus_shown(window, cx);
         });
         frames(vcx);
-        assert!(composer.read_with(vcx, |c, _| c.has_popup()));
+        // What the form's field and the message box say.
+        let words = |vcx: &mut VisualTestContext| {
+            composer.read_with(vcx, |c, cx| (c.web_page_url(cx), c.text(cx)))
+        };
         vcx.simulate_input("x");
-        let words = composer.read_with(vcx, |c, cx| c.text(cx));
-        assert_eq!(words.is_empty(), in_the_form, "{words}");
+        let (x, none) = ("x".to_string(), String::new());
+        let typed = if in_the_form {
+            (Some(x.clone()), none)
+        } else {
+            (Some(none), x.clone())
+        };
+        assert_eq!(words(vcx), typed, "{had}");
+
+        vcx.dispatch_action(crate::actions::FocusComposer);
+        frames(vcx);
+        vcx.simulate_input("y");
+        assert_eq!(words(vcx), (typed.0, typed.1 + "y"), "{had}");
     }
 }
