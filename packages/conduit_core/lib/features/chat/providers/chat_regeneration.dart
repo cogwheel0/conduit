@@ -263,9 +263,11 @@ Future<void> _regenerateHermesMessage(
     model: selectedModel.id,
     isStreaming: isStreaming,
     error: error,
-    versions: previousAssistant == null
-        ? const <ChatMessageVersion>[]
-        : _buildReplayVersions(previousAssistant),
+    versions: shown == null
+        ? previousAssistant == null
+              ? const <ChatMessageVersion>[]
+              : _buildReplayVersions(previousAssistant)
+        : _versionsAskedAgain(ref, previousAssistant),
     metadata: {
       'modelName': selectedModel.name,
       'transport': kHermesTransport,
@@ -347,7 +349,7 @@ Future<void> _regenerateHermesMessage(
 
   // Historical regeneration leaves the selected assistant at the tail. Reuse
   // that message rather than retaining an archived record plus a second
-  // placeholder; its previous content remains available through [versions].
+  // placeholder.
   final assistant = assistantMessage(isStreaming: true);
   installAssistant(assistant);
   shown?.goesOut(

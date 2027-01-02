@@ -332,6 +332,26 @@ class _SelectedAgent extends SelectedModel {
   Model build() => hermesSyntheticModel();
 }
 
+/// What is read aloud, where somebody has finished answers read.
+class _Speech extends TextToSpeechController {
+  final asked = <String>[];
+
+  @override
+  TextToSpeechState build() => const TextToSpeechState();
+
+  @override
+  Future<void> readShown({
+    required String messageId,
+    required AnswerOwner owner,
+    required String text,
+  }) async => asked.add(text);
+}
+
+class _ReadsFinished extends ReadFinishedAnswers {
+  @override
+  bool build() => true;
+}
+
 class _Open extends OpenWebUiDatabaseAccessNotifier {
   @override
   OpenWebUiDatabaseAccessPhase build() => OpenWebUiDatabaseAccessPhase.open;
@@ -400,6 +420,9 @@ class _Chat {
         return database;
       }),
       hermesDraftOwnerProvider.overrideWithValue('pier'),
+      textToSpeechControllerProvider.overrideWith(_Speech.new),
+      readFinishedAnswersProvider.overrideWith(_ReadsFinished.new),
+      voiceSamplesAllowedProvider.overrideWithValue(true),
       apiServiceProvider.overrideWithValue(null),
       socketServiceProvider.overrideWithValue(null),
       reviewerModeProvider.overrideWithValue(false),

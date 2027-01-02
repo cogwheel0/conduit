@@ -5,12 +5,19 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/chat/read_aloud/finished_answer_reading.dart';
+import 'package:conduit_core/features/chat/read_aloud/read_finished_answers.dart';
+import 'package:conduit_core/features/chat/read_aloud/text_to_speech_controller.dart';
+import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
+    show AnswerOwner;
 import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
     show hermesChatDrafts;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart'
     show regenerateHistoricalMessageById;
+import 'package:conduit_core/features/chat/views/transcript_rows.dart'
+    show assistantVersionPagerIndices;
 import 'package:conduit_core/features/hermes/controllers/hermes_busy_turn_controller.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
@@ -26,7 +33,7 @@ import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart';
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show hermesMessagesToChatMessages;
+    show hermesMessagesToChatMessages, keepShownHermesMessageIds;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesResponsesMode;
 import 'package:conduit_core/features/hermes/services/hermes_session_open.dart';
@@ -557,9 +564,6 @@ void main() {
         check(chat.page()).deepEquals(again);
         final [_, _, question, answer] = chat.messages;
         check(answer.id).equals('a2');
-        check(
-          answer.versions.map((version) => version.content),
-        ).deepEquals(['Lemonade.']);
         check(question.timestamp).equals(answer.timestamp);
         check(chat.hermes.rows).length.equals(4);
 
@@ -573,6 +577,46 @@ void main() {
           ..ends();
         await asked;
         check(chat.page()).deepEquals([...again.take(3), 'Water.']);
+
+        // What its page steps through is the same once the chat was read again.
+        List<int> pager(ChatMessage answer) =>
+            assistantVersionPagerIndices(answer, activeVersionIndex: -1);
+        final ended = chat.messages;
+        final read = keepShownHermesMessageIds(
+          hermesMessagesToChatMessages(
+            chat.hermes.stored.transcript,
+            modelId: _model.id,
+          ),
+          ended,
+        );
+        check(read.last.id).equals(ended.last.id);
+        check(pager(ended.last)).deepEquals(pager(read.last));
+      });
+
+      test('is read aloud each time, and the old one isn\'t where it comes back', () {
+        fakeAsync((time) {
+          late _Chat chat;
+          _Chat.opened(authority: authority).then((it) => chat = it);
+          time.elapse(const Duration(seconds: 1));
+          final speech =
+              chat.app.read(textToSpeechControllerProvider.notifier) as _Speech;
+          final reader = FinishedAnswerReader(chat.app, isInFront: () => true);
+          for (final words in ['Water.', 'Tea.']) {
+            chat.regenerate().ignore();
+            time.elapse(const Duration(seconds: 1));
+            chat.hermes
+              ..says(words)
+              ..ends();
+            time.elapse(const Duration(seconds: 1));
+          }
+          check(speech.asked).deepEquals(['Water.', 'Tea.']);
+          chat.hermes.refusesCuts = true;
+          chat.regenerate().ignore();
+          time.elapse(const Duration(seconds: 1));
+          check(chat.page().last).equals('Tea.');
+          check(speech.asked).length.equals(2);
+          reader.close();
+        });
       });
 
       for (final (what, refuses) in <(String, void Function(_Hermes))>[
@@ -1168,6 +1212,10 @@ void main() {
       await api.answers('Drinks?', 'Water.');
       await asked;
       check(chat.page()).deepEquals(['Snacks?', 'Rolls.', 'Drinks?', 'Water.']);
+      // Nothing reads this chat again while it is open.
+      check(
+        chat.messages.last.versions.map((version) => version.content),
+      ).deepEquals(['Lemonade.']);
       check(
         await chat.inSession('made-1'),
       ).deepEquals(['Snacks?', 'Rolls.', 'Drinks?', 'Water.']);
