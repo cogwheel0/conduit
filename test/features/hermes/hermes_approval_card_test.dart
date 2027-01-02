@@ -38,6 +38,29 @@ void main() {
     check(buttons.every((button) => button.onPressed == null)).isTrue();
   });
 
+  testWidgets('says how much of a long command is left out', (tester) async {
+    for (final (hidden, line) in [(4321, findsOneWidget), (0, findsNothing)]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: HermesApprovalCard(
+                state: HermesApprovalState.pending,
+                summary: 'rm -r shed/old…',
+                summaryHidden: hidden,
+                onDecision: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.textContaining('4321'), line);
+    }
+  });
+
   for (final (state, again, said) in [
     (HermesApprovalState.resolving, true, 'Sending your answer…'),
     (HermesApprovalState.unsure, true, 'may or may not'),

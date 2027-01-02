@@ -3676,6 +3676,7 @@
   "hermesApprovalAlwaysSiteNote": "„Immer erlauben“ fügt diese Website den erlaubten Websites des Profils hinzu. Hermes fragt in keinem Chat erneut danach.",
   "hermesApprovalAccessReadOnly": "Nur lesen",
   "hermesApprovalAccessReadWrite": "Lesen und schreiben",
+  "hermesApprovalRestNotShown": "{count, plural, =1{Etwa 1 weiteres Zeichen wird hier nicht angezeigt.} other{Etwa {count} weitere Zeichen werden hier nicht angezeigt.}}",
   "hermesClarificationTitle": "Hermes benötigt eine Klärung",
   "hermesSudoTitle": "Hermes benötigt sudo-Zugriff",
   "hermesSecretTitle": "Hermes benötigt ein Geheimnis",

@@ -23,6 +23,7 @@ class HermesApprovalCard extends StatelessWidget {
     required this.state,
     required this.onDecision,
     this.summary,
+    this.summaryHidden = 0,
     this.kind,
     this.access,
     this.choices = const <String>[],
@@ -35,6 +36,9 @@ class HermesApprovalCard extends StatelessWidget {
 
   final HermesApprovalState state;
   final String? summary;
+
+  /// How many characters [summary] leaves out, said above the buttons.
+  final int summaryHidden;
 
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
@@ -139,6 +143,15 @@ class HermesApprovalCard extends StatelessWidget {
           ],
         ],
         footer: [
+          if (summaryHidden > 0) ...[
+            const SizedBox(height: Spacing.sm),
+            Text(
+              l10n.hermesApprovalRestNotShown(summaryHidden),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textPrimary,
+              ),
+            ),
+          ],
           const SizedBox(height: Spacing.md),
           if (offered.isNotEmpty && onChoice != null)
             Wrap(

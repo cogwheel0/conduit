@@ -208,6 +208,7 @@ class _HermesComposerPromptOverlayState
         _ => null,
       },
       summary: approval.summary,
+      summaryHidden: approval.summaryHidden,
       kind: approval.kind,
       access: approval.access,
       cost: approval.cost,

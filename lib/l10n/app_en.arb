@@ -8185,6 +8185,15 @@
   "@hermesApprovalAccessReadWrite": {
     "description": "On a Hermes approval for a folder: the access asked for is to read and change its files."
   },
+  "hermesApprovalRestNotShown": "{count, plural, =1{About 1 more character isn't shown here.} other{About {count} more characters aren't shown here.}}",
+  "@hermesApprovalRestNotShown": {
+    "description": "On a Hermes approval whose command or text is too long for the card: how much of it is left out, above the buttons that allow or deny it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "hermesClarificationTitle": "Hermes Needs Clarification",
   "@hermesClarificationTitle": {
     "description": "Title of a Hermes card asking the user to clarify a request."

@@ -25,6 +25,7 @@ final class HermesPendingApproval {
     this.takesOnce = true,
     this.cost,
     this.summary,
+    this.summaryHidden = 0,
     this.kind,
     this.access,
     this.executionGeneration,
@@ -40,6 +41,9 @@ final class HermesPendingApproval {
 
   /// What the agent wants to do, in its own words.
   final String? summary;
+
+  /// How many characters [summary] leaves out, which the card has to say.
+  final int summaryHidden;
 
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
@@ -203,6 +207,10 @@ HermesPendingApproval? pendingHermesApprovalOf(
         approval['executionGeneration'] is int ||
         ref.read(hermesApiServiceProvider) is HermesDesktopApiService,
     summary: shown.summary,
+    summaryHidden: switch (approval['summaryHidden']) {
+      final int hidden when hidden > 0 => hidden,
+      _ => 0,
+    },
     kind: kind,
     access: switch (approval['access']) {
       'read' || 'read_write' => approval['access'] as String,

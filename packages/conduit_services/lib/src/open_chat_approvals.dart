@@ -341,6 +341,7 @@ extension OpenChatApprovals on TurnsService {
     final choice = await ask.askAppHermesApproval(
       chatId: chatId,
       summary: approval.summary ?? '',
+      summaryHidden: approval.summaryHidden,
       // As the core worked them out; none when Hermes offered none, which
       // the cards show as Approve (`once`) and Deny.
       choices: approval.unsure ? [approval.given!] : approval.choices,

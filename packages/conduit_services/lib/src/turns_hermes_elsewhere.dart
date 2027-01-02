@@ -538,6 +538,7 @@ extension _HermesElsewhere on TurnsService {
     while (true) {
       final choice = await ask.askHermesApproval(
         summary: approval.summary ?? '',
+        summaryHidden: approval.summaryHidden,
         chatId: session.chatId,
         choices: OpenChatApprovals._hermesApprovalChoices(approval),
         cost: OpenChatApprovals._hermesApprovalCost(approval),

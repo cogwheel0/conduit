@@ -3676,6 +3676,7 @@
   "hermesApprovalAlwaysSiteNote": "“始终允许”会将此网站加入该配置文件的允许网站，Hermes 不会在任何聊天中再次询问。",
   "hermesApprovalAccessReadOnly": "只读",
   "hermesApprovalAccessReadWrite": "读写",
+  "hermesApprovalRestNotShown": "此处还有约 {count} 个字符未显示。",
   "hermesClarificationTitle": "Hermes 需要澄清",
   "hermesSudoTitle": "Hermes 需要 sudo 权限",
   "hermesSecretTitle": "Hermes 需要一个密钥",

@@ -251,6 +251,7 @@ void main() {
               'state': 'pending',
               'storedSessionId': 'stored-1',
               'summary': '/srv/garden/shed',
+              'summaryHidden': 4321,
               'approvalKind': 'access',
               'access': 'read_write',
               'choices': <String>['once', 'session', 'always', 'deny'],
@@ -264,6 +265,7 @@ void main() {
     final first = request(0);
     check(first.detail['chatId']).equals(chat.id);
     check(first.messageArgs['summary']).equals('/srv/garden/shed');
+    check(first.detail['summaryHidden']).equals(4321);
     check(first.detail['approvalKind']).equals('access');
     check(first.detail['access']).equals('read_write');
     check(first.detail['choices'])
