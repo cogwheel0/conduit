@@ -12,11 +12,12 @@ use std::f32::consts::PI;
 use std::sync::Arc;
 use std::time::Duration;
 
+use conduit_components::views::kit::photo;
 use conduit_protocol::{HermesBotDto, HermesRoomMemberDto};
 use gpui_kit::prelude::*;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, App, Bounds, ElementId, Hsla, Image, ImageSource,
-    PathBuilder, Pixels, Point, Rgba, Window, canvas, div, img, point, px,
+    PathBuilder, Pixels, Point, Rgba, Window, canvas, div, point, px,
 };
 
 use crate::stores::hermes_rooms::HermesRoomsStore;
@@ -99,10 +100,7 @@ pub fn face(
 ) -> AnyElement {
     let id = id.into();
     let inner: AnyElement = match &face.image {
-        Some(image) => img(ImageSource::Image(image.clone()))
-            .size(px(size))
-            .rounded_full()
-            .into_any_element(),
+        Some(image) => photo(ImageSource::Image(image.clone()), size).into_any_element(),
         None => {
             let (shape, color) = (classic_shape(&face.shape).to_string(), face.color);
             canvas(
