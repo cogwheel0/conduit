@@ -329,6 +329,8 @@ final class LibreChatRunRegistry {
     _runs.remove(run);
     _live._runs.remove(run);
     if (!run._done.isCompleted) run._done.complete();
+    // Where the server didn't say so, the chat can show the same pause again.
+    if (run._overThere) _forgetFilledIn(run);
     final conversationId = run.conversationId;
     if (conversationId != null && !_live.othersWrite(run)) {
       _ref
@@ -336,6 +338,20 @@ final class LibreChatRunRegistry {
           .removeFor(run.accountId, conversationId);
     }
     _publishAwaiting();
+  }
+
+  /// [run] waits on [action] now, or on nobody.
+  void _waitsOn(LibreChatRun run, Map<String, dynamic>? action) {
+    if (!_sameLibreChatPause(run.pendingAction, action)) _forgetFilledIn(run);
+    run.pendingAction = action;
+    _publishAwaiting();
+  }
+
+  /// The pause [run] waits in is over, and with it what was filled in for it.
+  void _forgetFilledIn(LibreChatRun run) {
+    if (run.pendingAction?['actionId'] case final String id) {
+      _ref.read(libreChatPausesAsideProvider).forget(id);
+    }
   }
 
   /// Lists the chats a run waits on the user in
@@ -357,6 +373,7 @@ final class LibreChatRunRegistry {
     // A pause the run waits on is over from the press: its card goes now,
     // not when the server's aborted frame comes.
     if (run.pendingAction != null) {
+      _forgetFilledIn(run);
       final assistant = run.assistant;
       if (assistant != null) run.assistant = _withoutPendingAction(assistant);
       _ref
