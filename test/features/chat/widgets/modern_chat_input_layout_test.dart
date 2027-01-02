@@ -24,6 +24,7 @@ void main() {
     Size size = const Size(402, 874),
     double textScale = 1,
     double keyboardHeight = 0,
+    String? hint,
     required List<String> sent,
   }) async {
     final isAndroid = defaultTargetPlatform == TargetPlatform.android;
@@ -62,6 +63,7 @@ void main() {
               alignment: Alignment.bottomCenter,
               child: ModernChatInput(
                 bottomPadding: 0,
+                placeholder: hint,
                 managesSystemKeyboardInset: isAndroid,
                 onSendMessage: sent.add,
                 onFileAttachment: () {},
@@ -93,6 +95,28 @@ void main() {
     await tester.enterText(find.byType(EditableText), text);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  for (final (scale, hint) in [
+    (1.0, 'Ask Harbour desk'),
+    (1.0, 'Ask Harbour desk of the northern pier at six'),
+    (2.0, 'Ask Harbour desk'),
+    (3.1, 'Ask Harbour desk'),
+  ]) {
+    testWidgets('a hint keeps clear of the buttons: $hint at $scale', (
+      tester,
+    ) async {
+      await pumpComposer(tester, textScale: scale, hint: hint, sent: []);
+      await tester.pump(const Duration(milliseconds: 500));
+      final box = tester.getRect(find.byType(ModernChatInput));
+      final shown = tester.getRect(find.textContaining('Harbour'));
+      final button = tester.getRect(
+        find.byKey(const ValueKey('composer-overflow-button')),
+      );
+      expect(shown.top, greaterThanOrEqualTo(box.top));
+      expect(shown.overlaps(button), isFalse, reason: '$shown $button');
+      expect(tester.takeException(), isNull);
+    }, variant: mobilePlatforms);
   }
 
   testWidgets('long drafts stop growing at eight visible text lines', (

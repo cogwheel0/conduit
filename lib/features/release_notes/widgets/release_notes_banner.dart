@@ -39,6 +39,7 @@ class ReleaseNotesBanner extends ConsumerWidget {
                   data.currentVersion,
                 );
                 final learnMore = l10n.releaseNotesLearnMore;
+                final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
                 return Padding(
                   padding: const EdgeInsets.only(top: Spacing.xl),
                   child: ConstrainedBox(
@@ -74,8 +75,10 @@ class ReleaseNotesBanner extends ConsumerWidget {
                                   // at large text sizes and in long locales.
                                   Text(
                                     title,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: large ? null : 2,
+                                    overflow: large
+                                        ? null
+                                        : TextOverflow.ellipsis,
                                     style: theme.bodyMedium?.copyWith(
                                       color: theme.textPrimary,
                                       fontWeight: FontWeight.w700,
@@ -86,10 +89,12 @@ class ReleaseNotesBanner extends ConsumerWidget {
                                   Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        learnMore,
-                                        style: theme.bodySmall?.copyWith(
-                                          color: theme.textSecondary,
+                                      Flexible(
+                                        child: Text(
+                                          learnMore,
+                                          style: theme.bodySmall?.copyWith(
+                                            color: theme.textSecondary,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(width: Spacing.xs),

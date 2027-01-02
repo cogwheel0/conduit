@@ -8,6 +8,7 @@ import '../theme/theme_extensions.dart';
 import 'adaptive_selection_sheet.dart';
 import 'conduit_components.dart';
 import 'platform_ui/platform_ui.dart' show popupAnchorOf;
+import 'themed_sheets.dart' show SheetTitle;
 
 /// Asks for a calendar day, in the picker the platform expects: the native
 /// sheet on iOS (a Cupertino wheel when it cannot be shown), and the Material
@@ -144,6 +145,25 @@ Future<T?> _showCupertinoPickerSheet<T>(
     builder: (sheetContext) {
       final theme = sheetContext.conduitTheme;
       final materialL10n = MaterialLocalizations.of(sheetContext);
+      final heading = SheetTitle(
+        title ?? '',
+        textAlign: TextAlign.center,
+        style: theme.bodyMedium?.copyWith(
+          color: theme.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
+      );
+      final cancel = ConduitTextButton(
+        text: materialL10n.cancelButtonLabel,
+        onPressed: () => Navigator.of(sheetContext).pop(),
+      );
+      final done = ConduitTextButton(
+        key: const Key('adaptive-picker-done'),
+        text: materialL10n.okButtonLabel,
+        isPrimary: true,
+        onPressed: () => Navigator.of(sheetContext).pop(onDone()),
+      );
+      final large = MediaQuery.textScalerOf(sheetContext).scale(1) > 1.3;
       return SafeArea(
         top: false,
         child: Container(
@@ -165,35 +185,24 @@ Future<T?> _showCupertinoPickerSheet<T>(
                   Spacing.sm,
                   Spacing.xs,
                 ),
-                child: Row(
-                  children: [
-                    ConduitTextButton(
-                      text: materialL10n.cancelButtonLabel,
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                    ),
-                    Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          title ?? '',
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.bodyMedium?.copyWith(
-                            color: theme.textPrimary,
-                            fontWeight: FontWeight.w600,
+                child: large
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (title != null) heading,
+                          OverflowBar(
+                            alignment: MainAxisAlignment.spaceBetween,
+                            children: [cancel, done],
                           ),
-                        ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          cancel,
+                          Expanded(child: heading),
+                          done,
+                        ],
                       ),
-                    ),
-                    ConduitTextButton(
-                      key: const Key('adaptive-picker-done'),
-                      text: materialL10n.okButtonLabel,
-                      isPrimary: true,
-                      onPressed: () => Navigator.of(sheetContext).pop(onDone()),
-                    ),
-                  ],
-                ),
               ),
               // The wheel's standard height on iOS.
               SizedBox(height: 216, child: picker),

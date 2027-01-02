@@ -8,6 +8,7 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -43,6 +44,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final textScale in [2.0, 3.1]) {
+    testWidgets('keeps its words in the card at $textScale', (tester) async {
+      await _pumpBanner(
+        tester,
+        size: const Size(402, 874),
+        textScale: textScale,
+      );
+
+      expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byType(ConduitCard));
+      for (final part in [
+        find.text("What's New in 4.0.1"),
+        find.text('Tap to learn more'),
+        find.byIcon(Icons.arrow_forward_rounded),
+      ]) {
+        expect(card.expandToInclude(tester.getRect(part)), card);
+      }
+      final title = tester.renderObject<RenderParagraph>(
+        find.text("What's New in 4.0.1"),
+      );
+      expect(title.didExceedMaxLines, isFalse);
+    });
+  }
+
   testWidgets('localizes the announcement title and learn-more prompt', (
     tester,
   ) async {
@@ -57,7 +82,10 @@ Future<void> _pumpBanner(
   WidgetTester tester, {
   Size size = const Size(390, 844),
   Locale locale = const Locale('en'),
+  double textScale = 1,
 }) async {
+  tester.platformDispatcher.textScaleFactorTestValue = textScale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
