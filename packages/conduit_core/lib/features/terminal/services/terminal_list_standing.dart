@@ -30,14 +30,28 @@ final class TerminalListStanding {
   Object? get cameBack => _cameBack;
   Object? _cameBack;
 
+  /// The read that is being made now, if any.
+  Future<List<TerminalServerInfo>>? get underWay => _underWay;
+  Future<List<TerminalServerInfo>>? _underWay;
+
   Future<List<TerminalServerInfo>> follow(
+    Future<List<TerminalServerInfo>> read,
+  ) {
+    late final Future<List<TerminalServerInfo>> followed;
+    followed = _follow(read).whenComplete(() {
+      if (identical(_underWay, followed)) _underWay = null;
+    });
+    return _underWay = followed;
+  }
+
+  Future<List<TerminalServerInfo>> _follow(
     Future<List<TerminalServerInfo>> read,
   ) async {
     try {
       final servers = await read;
       _ended(
         servers is HalfReadTerminalServers
-            ? TerminalListFailure._(servers.error, servers.failure)
+            ? TerminalListFailure._(servers.error, servers.failure, half: true)
             : null,
       );
       return servers;
@@ -63,8 +77,10 @@ final class TerminalListStanding {
 }
 
 final class TerminalListFailure {
-  TerminalListFailure._(this._error, this._stackTrace);
+  TerminalListFailure._(this._error, this._stackTrace, {this.half = false});
 
+  /// Whether the other half was read: no list that has it tries again by itself.
+  final bool half;
   final Object _error;
   final StackTrace _stackTrace;
 

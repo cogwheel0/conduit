@@ -72,6 +72,9 @@ class TerminalsChanged extends Notifier<int> {
 /// any list that failed, after a while and once the server answers again
 /// (`UnansweredReads`). Another value each time they could be read again
 /// ([TerminalListStanding.cameBack]), whoever read them.
+///
+/// A list that failed as a whole is tried again by Riverpod, at the same pace: what
+/// that reads is as good here, and the server is asked once.
 final terminalListReadAgainProvider = FutureProvider<Object?>((ref) async {
   final service = ref.watch(terminalServiceProvider);
   if (service == null) return null;
@@ -83,11 +86,20 @@ final terminalListReadAgainProvider = FutureProvider<Object?>((ref) async {
       failure.isNew = false;
       failure.rethrowIt();
     }
-    await service.getAvailableServers();
+    if (!failure.half && standing.underWay == null) {
+      await Future<void>.delayed(_listTriesWithin);
+      if (!ref.mounted) return null;
+    }
+    if (identical(standing.failure, failure)) {
+      await (standing.underWay ?? service.getAvailableServers());
+    }
     standing.failure?.rethrowIt();
   }
   return standing.cameBack;
 });
+
+/// How far apart two tries of the same pace can be that began with one failure.
+const _listTriesWithin = Duration(milliseconds: 250);
 
 /// Whose a list of terminals is: the session's, by its client, and the chat's it was
 /// read for. Riverpod keeps the last list while the next is read, and when that
@@ -124,8 +136,8 @@ Future<List<TerminalServerInfo>> _terminalAvailableServers(Ref ref) {
 }
 
 /// [read], made once more where it has failed, or half of it, as soon as anyone
-/// could read the list. Not while a terminal of the half runs: its connection would
-/// go with the list.
+/// could read the list. Not while a terminal runs, or is being connected to: its
+/// connection would go with the list.
 Future<List<TerminalServerInfo>> _followTerminalList(
   Ref ref,
   TerminalService service,
@@ -135,24 +147,28 @@ Future<List<TerminalServerInfo>> _followTerminalList(
   final standing = TerminalListStanding.of(service);
   void readAgain() {
     if (!failed || standing.failure != null) return;
-    if (ref.read(terminalConnectionStateProvider).isConnected) return;
+    final terminal = ref.read(terminalConnectionStateProvider);
+    if (terminal.isConnected || terminal.isConnecting) return;
     ref.invalidateSelf();
+  }
+
+  void hasFailed() {
+    failed = true;
+    if (!ref.mounted) return;
+    ref.listen(terminalConnectionStateProvider, (_, _) => readAgain());
   }
 
   ref.onDispose(standing.changes.listen((_) => readAgain()).cancel);
   try {
     final servers = await read;
     if (servers is HalfReadTerminalServers) {
-      failed = true;
+      hasFailed();
       // It is no failure to Riverpod, which would try it again.
-      if (ref.mounted) {
-        ref.listen(terminalListReadAgainProvider, (_, _) {});
-        ref.listen(terminalConnectionStateProvider, (_, _) => readAgain());
-      }
+      if (ref.mounted) ref.listen(terminalListReadAgainProvider, (_, _) {});
     }
     return servers;
   } catch (_) {
-    failed = true;
+    hasFailed();
     rethrow;
   }
 }
