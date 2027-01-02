@@ -951,6 +951,39 @@ mod tests {
         assert!(page.debug_bounds("workspace-back-button").is_none());
     }
 
+    /// The bar's ⋯ is heard by the pane, whatever had the keyboard before the click.
+    #[gpui_kit::test]
+    fn the_bars_menu_is_heard_from_outside_the_pane(cx: &mut gpui_kit::TestAppContext) {
+        use conduit_protocol::{WorkspaceKind, methods};
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceCapabilities>(bench::manages_all());
+        daemon.returns::<methods::WorkspaceGet>(bench::detail(
+            WorkspaceKind::Prompts,
+            serde_json::json!({"id": "trail", "name": "Trail", "command": "trail"}),
+        ));
+        let prompts = WorkspaceSection::Prompts;
+        let (pane, page) = vcx
+            .add_window_view(|window, cx| WorkspacePane::new(stores.clone(), prompts, window, cx));
+        page.run_until_parked();
+        pane.update_in(page, |p, window, cx| {
+            p.open_now(prompts, Some("trail".into()), window, cx)
+        });
+        page.update(|window, cx| window.blur(cx));
+        page.run_until_parked();
+        let pick = WorkspaceMenu {
+            section: prompts,
+            id: "trail".into(),
+            command: ItemCommand::Duplicate,
+        };
+        assert!(!page.update(|window, cx| window.is_action_available(&pick, cx)));
+        let more = page.debug_bounds("workspace-editor-more-button").unwrap();
+        page.simulate_click(more.center(), gpui_kit::Modifiers::none());
+        page.run_until_parked();
+        page.dispatch_action(pick);
+        page.run_until_parked();
+        assert_eq!(daemon.calls::<methods::WorkspaceDuplicate>().len(), 1);
+    }
+
     /// `Ctrl+S`, and what stands there while it saves, are wider than `⌘S`.
     #[gpui_kit::test]
     fn wide_buttons_are_whole_in_the_narrowest_form(cx: &mut gpui_kit::TestAppContext) {

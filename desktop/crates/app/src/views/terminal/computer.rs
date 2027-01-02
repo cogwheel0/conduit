@@ -34,9 +34,9 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    Action, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, Focusable as _, FontWeight,
-    Global, Role, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds, div, px,
-    size,
+    Action, AnyWindowHandle, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Focusable as _,
+    FontWeight, Global, Role, SharedString, Subscription, Task, WeakEntity, Window, WindowBounds,
+    div, px, size,
 };
 use gpui_webview::WebView;
 use serde_json::json;
@@ -162,6 +162,8 @@ pub struct ComputerWindow {
     can_forward: bool,
     tabs: Vec<ComputerTab>,
     webview: Option<Entity<WebView>>,
+    /// The window itself, for its menus: nothing in it has to have the keyboard.
+    focus: FocusHandle,
     load_page: LoadPage,
     /// The page has loaded: the viewer can start.
     loaded: bool,
@@ -284,6 +286,7 @@ impl ComputerWindow {
             can_forward: false,
             tabs: vec![],
             webview: viewer.webview,
+            focus: cx.focus_handle(),
             load_page: viewer.load,
             loaded: false,
             page_refused: false,
@@ -794,6 +797,21 @@ impl ComputerWindow {
         );
     }
 
+    /// Opens `menu`. Its picks start at what has the keyboard, and come by this window's
+    /// handlers only from within it: what has it there keeps it.
+    fn show_menu(
+        &self,
+        menu: NativeMenu,
+        position: gpui_kit::Point<gpui_kit::Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
+        menu.show(position, window, cx);
+    }
+
     fn more_menu(
         &mut self,
         position: gpui_kit::Point<gpui_kit::Pixels>,
@@ -838,7 +856,7 @@ impl ComputerWindow {
             live && !self.working,
             item(MoreCommand::Reconnect),
         );
-        menu.show(position, window, cx);
+        self.show_menu(menu, position, window, cx);
     }
 
     fn tabs_menu(
@@ -888,7 +906,7 @@ impl ComputerWindow {
                 Box::new(ComputerTabsMenu::Refresh),
             );
         }
-        menu.show(position, window, cx);
+        self.show_menu(menu, position, window, cx);
     }
 
     fn status_text(&self, cx: &App) -> Option<String> {
@@ -1191,6 +1209,11 @@ impl Render for ComputerWindow {
         });
         div()
             .id("computer-window")
+            .role(Role::Group)
+            .aria_label(SharedString::from(l.computer_title()))
+            .track_focus(&self.focus)
+            // For the menus alone: no click takes the keyboard from the address.
+            .on_any_mouse_down(|_, window, _| window.prevent_default())
             .size_full()
             .flex()
             .flex_col()
