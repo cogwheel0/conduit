@@ -249,6 +249,12 @@ final Map<String, Object> channelFixtures = <String, Object>{
     moderator: true,
   ),
   'channelFocus': const ChannelFocus(id: 'c1'),
+  'channelAnswering': const ChannelAnswering(channelId: 'c1', messageId: 'm1'),
+  'channelAnswerChanged': const ChannelAnswerChanged(
+    channelId: 'c1',
+    messageId: 'm1',
+    gone: true,
+  ),
   'channelLinkRef': const ChannelLinkRef(
     url: 'https://garden.example.test/channels/c1?thread=m1',
   ),

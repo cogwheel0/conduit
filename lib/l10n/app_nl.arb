@@ -2037,6 +2037,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Het bericht waarop je antwoordt, is verwijderd",
+  "replySentAlone": "Het bericht waarop je antwoordde, is verwijderd. Dat van jou is als los bericht verzonden.",
   "replyingToUser": "Antwoorden op {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

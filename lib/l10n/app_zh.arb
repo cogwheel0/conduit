@@ -2038,6 +2038,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "你正在回复的消息已被删除",
+  "replySentAlone": "你回复的消息已被删除，你的消息已作为普通消息发送",
   "replyingToUser": "正在回复 {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

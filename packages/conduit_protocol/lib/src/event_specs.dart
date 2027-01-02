@@ -121,6 +121,11 @@ abstract final class ConduitEventSpecs {
     payload: ChannelAppReplyEvent.fromJson,
     scoped: true,
   );
+  static const channelsAnswerGone = ConduitEventSpec<ChannelAnswerChanged>(
+    ConduitEvents.channelsAnswerGone,
+    payload: ChannelAnswerChanged.fromJson,
+    scoped: true,
+  );
   static const channelsPosted = ConduitEventSpec<ChannelPosted>(
     ConduitEvents.channelsPosted,
     payload: ChannelPosted.fromJson,
@@ -360,6 +365,7 @@ abstract final class ConduitEventSpecs {
         channelsTyping,
         channelsChanged,
         channelsAppReply,
+        channelsAnswerGone,
         channelsPosted,
         syncStatus,
         socketHealth,

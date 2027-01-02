@@ -229,6 +229,8 @@ final Map<String, Object Function(Map<String, dynamic>)> protocolDecoders =
       'channelAppActionResult': ChannelAppActionResult.fromJson,
       'channelDetails': ChannelDetails.fromJson,
       'channelFocus': ChannelFocus.fromJson,
+      'channelAnswering': ChannelAnswering.fromJson,
+      'channelAnswerChanged': ChannelAnswerChanged.fromJson,
       'channelLinkRef': ChannelLinkRef.fromJson,
       'channelLinkTarget': ChannelLinkTarget.fromJson,
       'channelMute': ChannelMute.fromJson,

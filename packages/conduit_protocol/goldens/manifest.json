@@ -208,6 +208,8 @@
   "capabilitiesOpenWebUi": "Capabilities",
   "capabilitiesSharedContainer": "Capabilities",
   "changedFile": "ChangedFileDto",
+  "channelAnswerChanged": "ChannelAnswerChanged",
+  "channelAnswering": "ChannelAnswering",
   "channelAppAction": "ChannelAppAction",
   "channelAppActionDto": "ChannelAppActionDto",
   "channelAppActionResult": "ChannelAppActionResult",

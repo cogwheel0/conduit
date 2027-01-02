@@ -3424,6 +3424,19 @@ const Map<String, String> protocolGoldens = <String, String>{
   "id": "c1"
 }''',
 
+  'channelAnswering': r'''
+{
+  "channelId": "c1",
+  "messageId": "m1"
+}''',
+
+  'channelAnswerChanged': r'''
+{
+  "channelId": "c1",
+  "messageId": "m1",
+  "gone": true
+}''',
+
   'channelLinkRef': r'''
 {
   "url": "https://garden.example.test/channels/c1?thread=m1"

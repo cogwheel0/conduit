@@ -5339,6 +5339,10 @@
   "@replyMessageDeleted": {
     "description": "Shown above a channel's message box in place of 'Replying to ...' once the message being answered was deleted. What is written is then sent as an ordinary message."
   },
+  "replySentAlone": "The message you replied to was deleted, so yours was sent on its own.",
+  "@replySentAlone": {
+    "description": "A short notice in a channel, right after sending: the message being answered had been deleted, so what was written went out as an ordinary message."
+  },
   "replyingToUser": "Replying to {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

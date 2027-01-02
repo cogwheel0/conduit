@@ -2198,6 +2198,12 @@ abstract final class ConduitMethodSpecs {
     params: ChannelFocus.fromJson,
     result: OkResult.fromJson,
   );
+  static const channelsAnswering =
+      ConduitMethodSpec<ChannelAnswering, OkResult>(
+        ConduitMethods.channelsAnswering,
+        params: ChannelAnswering.fromJson,
+        result: OkResult.fromJson,
+      );
   static const channelsSetMuted = ConduitMethodSpec<ChannelMute, ChannelList>(
     ConduitMethods.channelsSetMuted,
     params: ChannelMute.fromJson,
@@ -3609,6 +3615,7 @@ abstract final class ConduitMethodSpecs {
         channelsOpen,
         channelsResolveLink,
         channelsFocus,
+        channelsAnswering,
         channelsSetMuted,
         channelsMentions,
         channelsMemberPage,

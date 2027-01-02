@@ -10,6 +10,8 @@ import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 // The core's notifiers share the protocol's names for these lists.
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
+import 'package:conduit_core/features/channels/providers/channel_answer_gone.dart'
+    show channelAnswerGoneProvider;
 import 'package:conduit_core/features/channels/providers/channel_drafts.dart'
     show channelDraftsProvider;
 import 'package:conduit_core/features/channels/providers/channel_sends.dart';
@@ -56,6 +58,7 @@ import 'settled.dart';
 import 'openwebui_answers.dart' show failedOrNotReachedCode;
 import 'tailscale_refusal_error.dart';
 
+part 'channels_answers.dart';
 part 'channels_changes.dart';
 part 'channels_reads.dart';
 part 'channels_sends.dart';
@@ -89,6 +92,7 @@ final class ChannelsService {
       _container.listen<String?>(settledActiveAccountIdProvider, (_, next) {
         // None while an account is signed in again: it keeps its channel.
         if (next != null && next != _focusedAccount) _setFocused(null);
+        if (next != null) _forgetAnswers(but: next);
       }),
     );
     _watches.add(
@@ -104,6 +108,7 @@ final class ChannelsService {
     _changes.taken.add(_changeRoot);
     _sends = _container.read(channelSendsProvider.notifier);
     _sends.foundLate.add(_foundLate);
+    _sends.sentAlone.add(_sentAlone);
     _watches.add(
       _container.listen<Map<String, ChannelChange>>(
         channelChangesProvider,
@@ -161,6 +166,8 @@ final class ChannelsService {
     _disposed = true;
     _changes.taken.remove(_changeRoot);
     _sends.foundLate.remove(_foundLate);
+    _sends.sentAlone.remove(_sentAlone);
+    _forgetAnswers();
     for (final watch in _watches) {
       watch.close();
     }
@@ -190,6 +197,9 @@ final class ChannelsService {
   /// and those of them that are in a list already ([_answered]).
   final Map<String, ChannelMessage?> _answering = <String, ChannelMessage?>{};
   final EventBus? _events;
+
+  /// The message that each window's next one answers, and the account it is in.
+  final _answers = <String, _Answer>{};
 
   /// Whether this service keeps the channel list in step with the socket:
   /// unread counts, mutes, and the reload after a reconnect. False over a
@@ -471,6 +481,7 @@ final class ChannelsService {
   /// [window] is gone, and nothing it showed is in front any more.
   void forgetWindow(String window) {
     if (_focusedWindow == window) _setFocused(null);
+    _answers.remove(window)?.watch.close();
   }
 
   void _setFocused(String? id) {

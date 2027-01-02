@@ -224,6 +224,8 @@ void main() {
   }
 
   const deleted = "The message you're replying to was deleted";
+  const alone =
+      'The message you replied to was deleted, so yours was sent on its own.';
   for (final (what, goes, said) in <
     (
       String,
@@ -293,6 +295,7 @@ void main() {
       await send(tester);
       check(server.posted).deepEquals([('Yes, at six', said ? null : 'root')]);
       expect(find.text(deleted), findsNothing);
+      expect(find.text(alone), findsNothing);
       await end(tester, app);
     });
   }
@@ -360,6 +363,9 @@ void main() {
     asked.complete();
     await settle(tester);
     check(server.posted).deepEquals([('Yes, at six', null)]);
+    expect(find.text(alone), findsOneWidget);
+    await tester.pump(const Duration(seconds: 12));
+    await tester.pumpAndSettle();
     await end(tester, app);
   });
 

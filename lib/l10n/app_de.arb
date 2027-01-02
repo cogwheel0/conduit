@@ -2043,6 +2043,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Die Nachricht, auf die du antwortest, wurde gelöscht",
+  "replySentAlone": "Die Nachricht, auf die du geantwortet hast, wurde gelöscht. Deine wurde als eigene Nachricht gesendet.",
   "replyingToUser": "Antwort an {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

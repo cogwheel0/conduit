@@ -2051,6 +2051,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Сообщение, на которое вы отвечаете, удалено",
+  "replySentAlone": "Сообщение, на которое вы ответили, удалено. Ваше отправлено как отдельное.",
   "replyingToUser": "Ответ пользователю {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

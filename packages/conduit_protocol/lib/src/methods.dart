@@ -1510,6 +1510,11 @@ abstract final class ConduitMethods {
   /// read as they come, and it neither counts as unread nor notifies.
   static const String channelsFocus = 'channels.focus';
 
+  /// Which message the window's next one in a channel answers, or none: as long as
+  /// it is that one, `channels.answerGone` tells whether it is gone. Said again for
+  /// each connection. A window has one at a time.
+  static const String channelsAnswering = 'channels.answering';
+
   /// Notifies for every message, or (muted) for mentions only.
   static const String channelsSetMuted = 'channels.setMuted';
 

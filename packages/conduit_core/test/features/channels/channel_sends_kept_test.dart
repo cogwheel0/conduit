@@ -536,8 +536,11 @@ void main() {
 
       run = start()..api.answers = (take) async => take();
       await run.open();
+      final alone = <String>[];
+      run.sends.sentAlone.add((_, replyToId) => alone.add(replyToId));
       await run.sends.again(run.app.read(channelSendsProvider).single.id);
       await run.sends.stored('c');
+      check(alone).deepEquals([if (!arrived && !isThere) hello.id]);
       check(run.app.read(channelSendsProvider)).isEmpty();
       check(run.api.posts).deepEquals([if (!arrived) 'Yes']);
       final row = server.rows.singleWhere((row) => row['content'] == 'Yes');
@@ -560,6 +563,13 @@ void main() {
           .equals(id);
     }
     check(run.sends.unsent('c', content: 'Yes', replyToId: 'm99')).isNull();
+
+    // Sent at last, which is told once.
+    final alone = <String>[];
+    run.sends.sentAlone.add((_, replyToId) => alone.add(replyToId));
+    run.api.answers = (take) async => take();
+    await run.sends.again(id);
+    check(alone).deepEquals([hello.id]);
   });
 
   test('one that went out as an ordinary one is found as that', () async {
