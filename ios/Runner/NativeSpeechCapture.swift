@@ -36,11 +36,8 @@ final class NativeMicrophoneEngine: NativeSpeechEngine {
   }
 
   func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws {
-    // No format: one that the input has left by now ends the app, with an exception that
-    // Swift can't catch.
-    engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
-      onBuffer(buffer)
-    }
+    // No format: one that the input has left by now would be refused.
+    try engine.inputNode.tap(format: nil) { buffer, _ in onBuffer(buffer) }
     tapped = true
     engine.prepare()
     try engine.start()

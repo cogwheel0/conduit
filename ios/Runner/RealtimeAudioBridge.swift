@@ -373,8 +373,7 @@ final class RealtimeAudioBridge: NSObject, ConduitBridge, FlutterStreamHandler {
             )
         }
         self.converter = converter
-        input.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) {
-            [weak self] buffer, _ in
+        try input.tap(format: inputFormat) { [weak self] buffer, _ in
             self?.captured(buffer)
         }
     }
