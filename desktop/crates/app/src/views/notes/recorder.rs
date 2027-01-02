@@ -65,12 +65,10 @@ impl Recorder {
             let (tx, mut rx) = futures::channel::mpsc::unbounded();
             let config = SessionConfig {
                 // Never the pause: only Stop ends a recording.
-                pause_ms: LIMIT_MS,
                 no_speech_ms: LIMIT_MS,
                 limit_ms: LIMIT_MS,
-                keep_pcm: true,
-                through_pauses: false,
                 final_wait: std::time::Duration::from_millis(0),
+                ..SessionConfig::new(LIMIT_MS, true)
             };
             let session = Session::spawn(config, voice::input(input.as_ref()), None, tx);
             if this

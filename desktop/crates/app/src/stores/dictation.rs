@@ -672,7 +672,7 @@ impl DictationStore {
                 text,
                 heard,
                 pcm,
-            } => self.ended(generation, reason, text, heard, pcm, cx),
+            } => self.over(generation, reason, text, heard, pcm, cx),
             SessionEvent::Failed(error) => {
                 // A recognizer that failed mid-way leaves what was said with
                 // the draft, to transcribe again (the phone's "Transcription

@@ -11,7 +11,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{AsyncApp, Context, WeakEntity};
 
-use super::{DictationStore, Notice};
+use super::{DictationStore, EndReason, InputError, Notice, SessionError, SessionEvent};
 use crate::stores::rpc::{Rpc, file_needs_https};
 
 /// The failure the daemon keeps of recording `id` of `draft` now. Asked as this
@@ -136,12 +136,42 @@ impl DictationStore {
     }
 }
 
+impl DictationStore {
+    /// [`Self::ended`]. Where the microphone went, what was said before is used as after a
+    /// Stop, and that it went is said. Nothing said, or in a call, whose next turn would
+    /// hear nothing: that is a failure.
+    pub(super) fn over(
+        &mut self,
+        generation: u64,
+        reason: EndReason,
+        text: String,
+        heard: bool,
+        pcm: Option<Vec<u8>>,
+        cx: &mut Context<Self>,
+    ) {
+        let lost = reason == EndReason::InputLost;
+        if lost && (self.call || !heard) {
+            let error = InputError::Unavailable("the microphone went".into());
+            let failed = SessionEvent::Failed(SessionError::Input(error));
+            return self.on_event(generation, failed, cx);
+        }
+        // Another draft is shown by now.
+        let moved = self.active.as_ref().is_some_and(|active| active.keep);
+        self.ended(generation, reason, text, heard, pcm, cx);
+        if lost && !moved {
+            self.notice.get_or_insert(Notice::MicrophoneDenied);
+            cx.notify();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use conduit_protocol::{RecordingList, methods};
     use gpui_kit::{AppContext as _, TestAppContext};
 
     use super::super::tests::{chat, recording};
+    use super::super::{Active, DictationEvent, Phase};
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
@@ -413,5 +443,60 @@ mod tests {
         store.update(cx, |s, cx| s.discard("a", cx));
         cx.run_until_parked();
         assert_eq!(notice(&store, cx), None);
+    }
+
+    /// The microphone goes in the middle: what was said is in the field and its recording
+    /// stays. In a call, or where nothing was said, it is a failure.
+    #[gpui_kit::test]
+    fn a_microphone_that_goes_leaves_what_was_said(cx: &mut TestAppContext) {
+        for (call, heard, stays) in [
+            (false, true, true),
+            (false, false, false),
+            (true, true, false),
+        ] {
+            let daemon = FakeDaemon::new();
+            daemon.returns::<methods::RecordingsList>(list(vec![]));
+            let store = opened(&daemon, cx);
+            let said = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+            let hears = said.clone();
+            cx.update(|cx| {
+                cx.subscribe(&store, move |_, e: &DictationEvent, _| {
+                    if let DictationEvent::Text { text, .. } = e {
+                        hears.borrow_mut().push(text.clone());
+                    }
+                })
+                .detach();
+            });
+            store.update(cx, |s, cx| {
+                s.call = call;
+                s.engine = "device".into();
+                s.phase = Phase::Listening {
+                    since: std::time::Instant::now(),
+                };
+                s.active = Some(Active {
+                    id: Some("r1".into()),
+                    stored: true,
+                    waiting: Default::default(),
+                    keep: false,
+                    target: chat("c1"),
+                });
+                let lost = SessionEvent::Ended {
+                    reason: EndReason::InputLost,
+                    text: if heard { "hello".into() } else { String::new() },
+                    heard,
+                    pcm: None,
+                };
+                s.on_event(s.generation, lost, cx);
+                assert_eq!(s.phase, Phase::Idle);
+            });
+            cx.run_until_parked();
+            let case = format!("call: {call}, heard: {heard}");
+            assert_eq!(said.borrow().len(), usize::from(stays), "{case}");
+            assert_eq!(notice(&store, cx), Some(Notice::MicrophoneDenied), "{case}");
+            let closed = daemon.calls::<methods::RecordingsClose>().len();
+            let discarded = daemon.calls::<methods::RecordingsDiscard>().len();
+            let expected = if stays { (1, 0) } else { (0, 1) };
+            assert_eq!((closed, discarded), expected, "{case}");
+        }
     }
 }
