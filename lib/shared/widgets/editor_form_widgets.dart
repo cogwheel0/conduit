@@ -57,7 +57,10 @@ class CodeEntryField extends StatelessWidget {
     if (PlatformInfo.isIOS) {
       input = CupertinoTextField(
         controller: controller,
-        placeholder: maybePlaceholderClearOfCaret(hint),
+        placeholder: maybePlaceholderClearOfCaret(
+          hint,
+          textScaler: MediaQuery.textScalerOf(context),
+        ),
         placeholderStyle: hintStyle,
         magnifierConfiguration: nativeIosTextMagnifierConfiguration,
         style: style,

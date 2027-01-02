@@ -726,6 +726,7 @@ class _ModelGroup extends ConsumerWidget {
             liveRegion: true,
             child: Text(
               AppLocalizations.of(context)!.noResults,
+              textAlign: TextAlign.center,
               style: context.conduitTheme.bodyMedium?.copyWith(
                 color: context.conduitTheme.textSecondary,
               ),

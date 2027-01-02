@@ -195,6 +195,7 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                         return Center(
                           child: Text(
                             l10n.noItemsToDisplay,
+                            textAlign: TextAlign.center,
                             style: AppTypography.bodySmallStyle.copyWith(
                               color: theme.textSecondary,
                             ),

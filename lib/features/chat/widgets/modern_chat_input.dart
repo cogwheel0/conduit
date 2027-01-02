@@ -5090,7 +5090,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                 return CupertinoTextField(
                   controller: _controller,
                   focusNode: _focusNode,
-                  placeholder: placeholderClearOfCaret(inputPlaceholder),
+                  placeholder: placeholderClearOfCaret(
+                    inputPlaceholder,
+                    textScaler: MediaQuery.textScalerOf(context),
+                  ),
                   placeholderStyle: baseChatStyle.copyWith(
                     color: animatedPlaceholder,
                   ),

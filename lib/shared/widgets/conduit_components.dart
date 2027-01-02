@@ -899,6 +899,12 @@ class ConduitInput extends StatelessWidget {
         AppTypography.standard.copyWith(
           color: context.conduitTheme.textPrimary,
         );
+    // A hint is cut at the end of the field's one line.
+    final wraps =
+        hint != null &&
+        maxLines == 1 &&
+        !obscureText &&
+        MediaQuery.textScalerOf(context).scale(1) > 1.3;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -943,16 +949,25 @@ class ConduitInput extends StatelessWidget {
             obscureText: obscureText,
             enabled: enabled,
             readOnly: readOnly,
-            maxLines: maxLines,
-            minLines: minLines,
-            keyboardType: keyboardType,
+            // The longest hint, Stop's in Chat Settings, takes five.
+            maxLines: wraps ? 6 : maxLines,
+            minLines: wraps ? 1 : minLines,
+            // Still one line of text: Return ends it.
+            keyboardType: wraps
+                ? keyboardType ?? TextInputType.text
+                : keyboardType,
+            inputFormatters: wraps
+                ? [FilteringTextInputFormatter.singleLineFormatter]
+                : null,
             textInputAction: textInputAction,
             autofocus: autofocus,
             style: textStyle,
             placeholder: hint,
             suffixIcon: suffixIcon,
             prefixIcon: prefixIcon,
-            decoration: decoration,
+            decoration: wraps
+                ? decoration.copyWith(maintainHintSize: false)
+                : decoration,
           ),
         ),
       ],
