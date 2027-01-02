@@ -1030,25 +1030,32 @@ impl AssistantRow {
         // The answer's words as stored when the edit opened, or what was
         // typed since (also when this row was dropped and made again): never
         // the blocks' markdown, which is written for display.
-        let text = self
-            .host
-            .store
-            .upgrade()
-            .and_then(|s| s.read(cx).answer_draft().map(str::to_string))
-            .unwrap_or_default();
+        let kept = self.host.store.upgrade().map(|s| {
+            let s = s.read(cx);
+            (
+                s.answer_draft().map(str::to_string),
+                s.answer_caret().cloned(),
+            )
+        });
+        let (text, caret) = kept.unwrap_or_default();
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
-            s.set_value(text, window, cx);
+            edit_caret::fill(&mut s, text.unwrap_or_default(), caret, window, cx);
             s
         });
         editor.update(cx, |s, cx| s.focus(window, cx));
         let store = self.host.store.clone();
-        self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
+        let typed = cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 let text = field.read(cx).value().to_string();
                 let _ = store.update(cx, |s, cx| s.set_answer_draft(text, cx));
             }
-        }));
+        });
+        let moved = edit_caret::follow(&editor, cx, |row, caret, cx| {
+            let store = &row.host.store;
+            let _ = store.update(cx, |s, cx| s.set_answer_caret(caret, cx));
+        });
+        self._answer_editor = Some(Subscription::join(typed, moved));
         self.answer_editor = Some(editor);
     }
 
@@ -3078,14 +3085,7 @@ impl UserRow {
         if other {
             return;
         }
-        // An edit the chat kept (this row was made again, the chat was
-        // opened again, or its send was refused) comes back as it was.
-        let kept = self
-            .host
-            .store
-            .upgrade()
-            .and_then(|s| s.read(cx).kept_question_edit(&key).map(str::to_string));
-        let text = kept.unwrap_or_else(|| self.item.text.clone());
+        let (text, caret) = self.words_to_edit(&key, cx);
         let _ = self
             .host
             .store
@@ -3094,7 +3094,7 @@ impl UserRow {
             let mut s = TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true);
-            s.set_value(text, window, cx);
+            edit_caret::fill(&mut s, text, caret, window, cx);
             s
         });
         editor.update(cx, |s, cx| s.focus(window, cx));
@@ -3122,8 +3122,12 @@ impl UserRow {
                 }
             },
         );
+        let moved = edit_caret::follow(&editor, cx, |row, caret, cx| {
+            let (store, key) = (&row.host.store, &row.item.key);
+            let _ = store.update(cx, |s, cx| s.set_question_caret(key, caret, cx));
+        });
         self.editor = Some(editor);
-        self._editor = Some(sub);
+        self._editor = Some(Subscription::join(sub, moved));
         cx.notify();
     }
 
@@ -4265,6 +4269,7 @@ mod activity_tests {
 }
 
 pub mod again;
+mod edit_caret;
 mod hover;
 pub(super) mod parts;
 pub mod queued;
