@@ -12,6 +12,8 @@ import 'sheet_column.dart';
 /// there is more. Where header and footer alone need most of the room, all of
 /// it scrolls, the header first.
 class ComposerPromptColumn extends StatelessWidget {
+  static const _barWidth = 3.0;
+
   const ComposerPromptColumn({
     super.key,
     required this.header,
@@ -32,11 +34,15 @@ class ComposerPromptColumn extends StatelessWidget {
         controller: controller,
         thumbVisibility: true,
         thumbColor: context.conduitTheme.textSecondary.withValues(alpha: 0.5),
-        thickness: 3,
+        thickness: _barWidth,
         padding: EdgeInsets.zero,
         radius: const Radius.circular(2),
         child: SingleChildScrollView(
           controller: controller,
+          // The bar lies over no word.
+          padding: const EdgeInsetsDirectional.only(
+            end: _barWidth + Spacing.xs,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: body,

@@ -240,8 +240,9 @@ bool hermesApprovalHidesPart(String? text) =>
 final _hiddenPart = RegExp(
   r'\[redacted[^\]\n]*\]|«redacted[^»\n]*»|(?<!\*)\*{3}(?!\*)|'
   // Not the dots a word ends with: no space, quote or escape follows them,
-  // unless the value itself ends in quotes there.
-  r'''[\s\S]{6}\.\.\.(?:[^\s"'\\][\s\S]{3}|\s[\s\S]{3}(?=["']))''',
+  // unless it is a value, right after its flag or name.
+  r'''[\s\S]{6}\.\.\.[^\s"'\\][\s\S]{3}|'''
+  r'''(?<=(?:-[\w-]+[ =]|\w["']?[=:] ?)["']?)[\s\S]{6}\.\.\.\s[\s\S]{3}''',
   caseSensitive: false,
 );
 

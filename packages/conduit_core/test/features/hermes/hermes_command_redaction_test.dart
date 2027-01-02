@@ -272,7 +272,8 @@ void main() {
       // a command of its own in the part that is gone.
       ('docker login -u a -p abcdef...efgh', true),
       ('tool --password Abc123...&&"}', true),
-      (r'MYSQL_PWD=Abc123...)"}', true),
+      (r'MYSQL_PWD=Abc123...)"}x', true),
+      ('tool --api-token ab Abc...  ls', true),
       ('echo {"token": "abcdef...   z"', true),
       ('x --password "ab  | ...efgh', true),
       (r'x --password "ab $(l...wxyz"', true),
