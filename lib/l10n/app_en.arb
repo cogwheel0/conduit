@@ -4220,6 +4220,18 @@
   "@channelMessageDelete": {
     "description": "Context menu option to delete own message"
   },
+  "channelMessageDeleteTitle": "Delete this message?",
+  "@channelMessageDeleteTitle": {
+    "description": "Title of the question before a channel message is deleted"
+  },
+  "channelMessageDeleteConfirm": "It's deleted for everyone in the channel.",
+  "@channelMessageDeleteConfirm": {
+    "description": "What deleting a channel message does, in the question before it"
+  },
+  "channelMessageDeleteConfirmThread": "It's deleted for everyone in the channel, and its thread goes, too.",
+  "@channelMessageDeleteConfirmThread": {
+    "description": "As channelMessageDeleteConfirm, where the message has replies in a thread"
+  },
   "channelLoadError": "Failed to load channels",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"

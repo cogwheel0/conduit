@@ -28,6 +28,29 @@ final class _OpenEditor {
   });
 }
 
+extension _ChannelMessageDelete on _ChannelPageState {
+  /// Asks before [message] goes, for everybody and for good. A yes counts only for the
+  /// channel and the session it was asked in.
+  Future<bool> _confirmsDelete(ChannelMessage message) async {
+    final api = ref.read(apiServiceProvider);
+    if (api == null) return false;
+    final session = ref.read(openWebUiAuthSessionEpochProvider);
+    final (channelId, operation) = (widget.channelId, _operationGeneration);
+    final l10n = AppLocalizations.of(context)!;
+    final confirmed = await ThemedDialogs.confirm(
+      context,
+      title: l10n.channelMessageDeleteTitle,
+      message: message.replyCount > 0
+          ? l10n.channelMessageDeleteConfirmThread
+          : l10n.channelMessageDeleteConfirm,
+      confirmText: l10n.channelMessageDelete,
+      isDestructive: true,
+    );
+    return confirmed &&
+        _ownsChannelOperation(api, session, channelId, operation);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Message bubble
 // ---------------------------------------------------------------------------
