@@ -106,15 +106,28 @@ struct SignInWord(bool);
 
 impl gpui_kit::Global for SignInWord {}
 
+/// Whether a session was held at the last route. A connection issue keeps it, while the
+/// main window goes as it does without one.
+#[derive(Default)]
+struct SessionHeld(bool);
+
+impl gpui_kit::Global for SessionHeld {}
+
 /// Follows the route: closes the main window when a session ends (the
 /// setup window takes over if it was on screen) and swaps the setup
 /// window for the main one once there is a session again.
 pub fn sync(cx: &mut App) {
-    let Some(want) = wanted(route(cx)) else {
+    let route = route(cx);
+    let Some(want) = wanted(route) else {
         return;
     };
     if checking(cx) {
         return;
+    }
+    let held = matches!(route, Route::Main | Route::ConnectionIssue);
+    let was_held = std::mem::replace(&mut cx.default_global::<SessionHeld>().0, held);
+    if was_held && !held {
+        crate::views::sheet::session_ended(cx);
     }
     let auth = cx
         .try_global::<AppState>()
@@ -122,9 +135,6 @@ pub fn sync(cx: &mut App) {
     let (word, came) = sign_in_word(cx.default_global::<SignInWord>().0, auth.as_ref());
     cx.default_global::<SignInWord>().0 = word;
     if let Some(layout) = cx.try_global::<AppState>().map(|s| s.layout.clone()) {
-        if want == Front::Setup && layout.read(cx).last_main() {
-            crate::views::sheet::session_ended(cx);
-        }
         layout.update(cx, |l, cx| l.set_last_main(want == Front::Main, cx));
     }
     match want {
@@ -344,7 +354,7 @@ mod tests {
     }
 
     /// However a session ends, the main window goes, and a sheet on it before that: AppKit
-    /// would leave it standing. One on another window stays, unless it is the account's.
+    /// would only hide it. One on another window stays, unless it is the account's.
     #[gpui_kit::test]
     fn a_sheet_goes_with_the_session(cx: &mut gpui_kit::TestAppContext) {
         let (_daemon, stores, vcx) = bench(cx);
@@ -376,6 +386,50 @@ mod tests {
             );
             assert!(main.update(cx, |_, _, _| ()).is_err(), "the main window");
         });
+    }
+
+    /// A connection issue keeps the session, and with it the account's sheet on Settings. That
+    /// goes once the session ends, whatever came before.
+    #[gpui_kit::test]
+    fn a_sheet_on_settings_goes_only_as_the_session_ends(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::session::tests::auth;
+        use conduit_protocol::AuthPhase;
+
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            install(cx);
+        });
+        let comes = |to: Route, vcx: &mut gpui_kit::VisualTestContext| {
+            let mut now = match to {
+                Route::Main => auth(AuthPhase::Authenticated, true),
+                Route::ConnectionIssue => auth(AuthPhase::Error, false),
+                _ => auth(AuthPhase::TokenExpired, false),
+            };
+            now.has_token = to != Route::SignIn;
+            stores.session.update(vcx, |s, cx| {
+                s.auth = Some(now);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|_, cx| route(cx)), to);
+        };
+        for (routes, stays) in [
+            (&[Route::ConnectionIssue][..], true),
+            (&[Route::ConnectionIssue, Route::Main], true),
+            (&[Route::ConnectionIssue, Route::SignIn], false),
+            (&[Route::SignIn], false),
+        ] {
+            comes(Route::Main, vcx);
+            vcx.update(|window, cx| new_calendar::open(stores.clone(), window, cx));
+            assert!(is_open(vcx));
+            for to in routes {
+                comes(*to, vcx);
+            }
+            assert_eq!(is_open(vcx), stays, "{routes:?}");
+            vcx.update(|_, cx| sheet::session_ended(cx));
+            assert!(!is_open(vcx));
+        }
     }
 
     /// Another account, with the main window there still: what an answer cites goes, too.

@@ -97,7 +97,7 @@ pub fn session_ended(cx: &mut App) {
     }
 }
 
-/// `window` is about to go, and `then` takes it. AppKit would leave a sheet of its standing.
+/// `window` is about to go, and `then` takes it. AppKit would only hide a sheet of its.
 pub fn goes_before(window: AnyWindowHandle, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     let open = cx.default_global::<OpenSheet>();
     if open.current.is_none() || open.parent != Some(window) {
