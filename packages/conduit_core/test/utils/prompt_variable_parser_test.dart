@@ -1,9 +1,52 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 import 'package:test/test.dart';
 
 void main() {
   const parser = PromptVariableParser();
+  const processor = PromptProcessor(
+    parser: parser,
+    systemResolver: SystemVariableResolver(),
+  );
+
+  // What Open WebUI's `extractInputVariables` makes of each, but for those that say
+  // why they differ (`ours`).
+  final cases = jsonDecode(
+    File('test/fixtures/openwebui_prompt_variables.json').readAsStringSync(),
+  ) as List;
+  for (final one in cases.cast<Map<String, dynamic>>()) {
+    test('Open WebUI: ${one['what']}', () async {
+      final asked = await processor.process(one['prompt'] as String);
+      check([
+        for (final field in asked.userInputVariables)
+          {
+            'name': field.name,
+            'type': field.type.name,
+            'label': ?field.label,
+            'placeholder': ?field.placeholder,
+            'default': ?field.defaultValue,
+            if (field.isRequired) 'required': true,
+            'min': ?field.min,
+            'max': ?field.max,
+            'step': ?field.step,
+            if (field.options.isNotEmpty) 'options': field.options,
+          },
+      ]).deepEquals((one['fields'] as List).cast<Map<String, dynamic>>());
+    });
+  }
+
+  test('a variable used twice is asked for once and filled in each time', () async {
+    final asked = await processor.process(
+      'Water {{bed}} at dawn, then {{bed | text:label="Which bed"}} at dusk.',
+    );
+    check(asked.userInputVariables).length.equals(1);
+    check(asked.userInputVariables.single.displayLabel).equals('Which bed');
+    check(processor.applyUserValues(asked.content, {'bed': 'the north one'}))
+        .equals('Water the north one at dawn, then the north one at dusk.');
+  });
 
   group('parse', () {
     test('empty string returns empty list', () {
@@ -172,11 +215,6 @@ void main() {
   });
 
   group('PromptProcessor.applyUserValues', () {
-    const processor = PromptProcessor(
-      parser: PromptVariableParser(),
-      systemResolver: SystemVariableResolver(),
-    );
-
     test('replaces matching variables', () {
       final result = processor.applyUserValues('Hello {{name}}, age {{age}}', {
         'name': 'Alice',

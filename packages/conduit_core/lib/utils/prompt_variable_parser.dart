@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/conduit_core.dart';
 import 'package:intl/intl.dart';
 
@@ -36,6 +38,9 @@ class PromptVariable {
   /// End index of the match in the original string.
   final int end;
 
+  /// Whether it is a name alone, `{{variable_name}}`.
+  bool get isPlain => !fullMatch.contains('|');
+
   /// Whether this variable requires user input.
   bool get requiresUserInput => !isSystemVariable;
 
@@ -46,7 +51,13 @@ class PromptVariable {
   }
 
   /// Whether this field is marked as required.
-  bool get isRequired => properties['required'] == 'true';
+  bool get isRequired => switch (properties['required']?.toLowerCase()) {
+    null || '' || 'false' => false,
+    _ => true,
+  };
+
+  /// What the prompt calls the field, if it does.
+  String? get label => properties['label'];
 
   /// Get the placeholder text, if specified.
   String? get placeholder => properties['placeholder'];
@@ -79,25 +90,33 @@ class PromptVariable {
     // Parse JSON array format: ["Option1","Option2"]
     final trimmed = optionsStr.trim();
     if (!trimmed.startsWith('[') || !trimmed.endsWith(']')) return const [];
+    try {
+      return [
+        for (final option in jsonDecode(trimmed) as List)
+          if (option is num && option == option.truncate())
+            '${option.truncate()}'
+          else if (option is String || option is num || option is bool)
+            '$option',
+      ].where((option) => option.isNotEmpty).toList();
+    } on FormatException {
+      // No JSON, as with single quotation marks: split at the commas.
+    }
     final inner = trimmed.substring(1, trimmed.length - 1);
-    if (inner.isEmpty) return const [];
     return inner
         .split(',')
         .map((s) => s.trim())
-        .map((s) {
-          // Remove surrounding quotes
-          if ((s.startsWith('"') && s.endsWith('"')) ||
-              (s.startsWith("'") && s.endsWith("'"))) {
-            return s.substring(1, s.length - 1);
-          }
-          return s;
-        })
+        .map(
+          (s) => s.length > 1 && s.startsWith("'") && s.endsWith("'")
+              ? s.substring(1, s.length - 1)
+              : _unquoted(s),
+        )
         .where((s) => s.isNotEmpty)
         .toList();
   }
 
-  /// Display label for the variable (formatted from name).
+  /// Display label for the variable: its [label], else formatted from its name.
   String get displayLabel {
+    if (label case final label? when label.isNotEmpty) return label;
     // Convert snake_case or camelCase to Title Case
     final words = name
         .replaceAllMapped(
@@ -143,14 +162,22 @@ enum PromptVariableType {
   number,
 }
 
-/// Parses prompt content to extract variables.
+/// [value] without a pair of quotation marks around it. One that is escaped inside
+/// stays as it is written, as Open WebUI leaves it.
+String _unquoted(String value) =>
+    value.length > 1 && value.startsWith('"') && value.endsWith('"')
+    ? value.substring(1, value.length - 1)
+    : value;
+
+/// Parses prompt content to extract variables, as Open WebUI's
+/// `extractInputVariables` (`src/lib/utils/index.ts`) reads them.
 class PromptVariableParser {
   const PromptVariableParser();
 
   /// Regular expression to match prompt variables.
   /// Matches: {{variable_name}} or {{variable_name | type:prop=value:prop2=value2}}
   static final _variablePattern = RegExp(
-    r'\{\{([^{}|]+?)(?:\s*\|\s*([^{}]+?))?\}\}',
+    r'\{\{([^{}|]+?)(?:\s*\|\s*([^}]+?))?\}\}',
     multiLine: true,
   );
 
@@ -201,15 +228,13 @@ class PromptVariableParser {
       final segment = segments[i].trim();
       if (segment.isEmpty) continue;
 
-      if (i == 0 && !segment.contains('=')) {
-        // First segment without = is the type
-        type = _parseType(segment);
+      if (i == 0 && (!segment.contains('=') || segment.startsWith('type='))) {
+        type = _parseType(segment.replaceFirst('type=', '').trim());
       } else if (segment.contains('=')) {
         // Property=value pair
         final eqIndex = segment.indexOf('=');
         final key = segment.substring(0, eqIndex).trim().toLowerCase();
-        final value = segment.substring(eqIndex + 1).trim();
-        properties[key] = value;
+        properties[key] = _unquoted(segment.substring(eqIndex + 1).trim());
       } else if (segment.toLowerCase() == 'required') {
         // Boolean flag
         properties['required'] = 'true';
@@ -219,60 +244,51 @@ class PromptVariableParser {
     return _TypeAndProperties(type: type, properties: properties);
   }
 
-  /// Split properties while respecting brackets.
+  /// [input] split at each `:` that is in no quotation marks and no brackets.
+  /// Apostrophes and round brackets are words' own.
   List<String> _splitProperties(String input) {
     final segments = <String>[];
-    var current = StringBuffer();
-    var bracketDepth = 0;
+    var start = 0;
+    var depth = 0;
     var inQuotes = false;
-    String? quoteChar;
-
     for (var i = 0; i < input.length; i++) {
-      final char = input[i];
-
-      if (inQuotes) {
-        current.write(char);
-        if (char == quoteChar && (i == 0 || input[i - 1] != r'\')) {
-          inQuotes = false;
-          quoteChar = null;
-        }
-      } else if (char == '"' || char == "'") {
-        inQuotes = true;
-        quoteChar = char;
-        current.write(char);
-      } else if (char == '[' || char == '{' || char == '(') {
-        bracketDepth++;
-        current.write(char);
-      } else if (char == ']' || char == '}' || char == ')') {
-        bracketDepth--;
-        current.write(char);
-      } else if (char == ':' && bracketDepth == 0) {
-        segments.add(current.toString());
-        current = StringBuffer();
-      } else {
-        current.write(char);
+      switch (input[i]) {
+        case r'\':
+          i++;
+        case '"':
+          inQuotes = !inQuotes;
+        case '[' || '{' when !inQuotes:
+          depth++;
+        case ']' || '}' when !inQuotes:
+          depth--;
+        case ':' when !inQuotes && depth == 0:
+          segments.add(input.substring(start, i));
+          start = i + 1;
       }
     }
-
-    if (current.isNotEmpty) {
-      segments.add(current.toString());
-    }
-
-    return segments;
+    return segments..add(input.substring(start));
   }
 
   PromptVariableType _parseType(String typeStr) {
-    switch (typeStr.toLowerCase()) {
-      case 'textarea':
-        return PromptVariableType.textarea;
-      case 'select':
-        return PromptVariableType.select;
-      case 'number':
-        return PromptVariableType.number;
-      case 'text':
-      default:
-        return PromptVariableType.text;
-    }
+    return switch (typeStr.toLowerCase()) {
+      'select' => PromptVariableType.select,
+      'number' => PromptVariableType.number,
+      // Open WebUI has a field of its own for each of these but the first. Here they
+      // are written out.
+      'text' ||
+      'checkbox' ||
+      'color' ||
+      'date' ||
+      'datetime-local' ||
+      'email' ||
+      'map' ||
+      'month' ||
+      'range' ||
+      'tel' ||
+      'time' ||
+      'url' => PromptVariableType.text,
+      _ => PromptVariableType.textarea,
+    };
   }
 
   /// Check if content has any variables that require user input.
@@ -357,7 +373,7 @@ class ProcessedPrompt {
   /// The prompt content with system variables already resolved.
   final String content;
 
-  /// Variables that still require user input.
+  /// Variables that still require user input, each name once.
   final List<PromptVariable> userInputVariables;
 
   /// Whether user input is still needed.
@@ -383,7 +399,17 @@ class PromptProcessor {
     }
 
     var processedContent = content;
-    final userInputVars = <PromptVariable>[];
+    // Each name once. Of several the last that says what it is counts, as on Open
+    // WebUI, in the place of the first.
+    final userInputVars = <String, PromptVariable>{};
+    for (final variable in variables) {
+      if (variable.isSystemVariable) continue;
+      if (variable.isPlain) {
+        userInputVars.putIfAbsent(variable.name, () => variable);
+      } else {
+        userInputVars[variable.name] = variable;
+      }
+    }
 
     // Process variables in reverse order to preserve indices
     for (final variable in variables.reversed) {
@@ -396,14 +422,12 @@ class PromptProcessor {
             resolved,
           );
         }
-      } else {
-        userInputVars.insert(0, variable);
       }
     }
 
     return ProcessedPrompt(
       content: processedContent,
-      userInputVariables: userInputVars,
+      userInputVariables: userInputVars.values.toList(),
     );
   }
 

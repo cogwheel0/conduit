@@ -5,6 +5,7 @@ import 'package:conduit/features/chat/widgets/modern_chat_input.dart';
 import 'package:conduit/features/librechat/widgets/librechat_composer_support.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/librechat/models/librechat_capabilities.dart';
 import 'package:conduit_core/features/librechat/models/librechat_model.dart';
@@ -166,8 +167,19 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('Trip'), findsOneWidget);
-    // A choice with a comma in it is asked for as text, prefilled.
-    expect(find.text('Old Town, north'), findsOneWidget);
+    // A choice with a comma in it is one choice, as any other: the first is in the
+    // field, and each is offered under it.
+    for (final (field, first, other) in [
+      (1, 'Paris', 'Rome'),
+      (2, 'Old Town, north', 'Harbour'),
+    ]) {
+      final typed = find.byType(TextFormField).at(field);
+      expect(tester.widget<TextFormField>(typed).controller?.text, first);
+      for (final choice in [first, other]) {
+        expect(find.widgetWithText(AdaptiveChip, choice), findsOneWidget);
+      }
+      expect(find.text('$first | $other'), findsOneWidget);
+    }
 
     await tester.enterText(find.byType(TextFormField).first, '3');
     await tester.tap(find.text('Continue'));
