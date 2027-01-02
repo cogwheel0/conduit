@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/account_storage_isolation.dart'
     show openWebUiAccountUserBindProvider;
+import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/models/openwebui_registry.dart';
 import 'package:conduit_core/network/same_origin_redirect_interceptor.dart'
     show HttpsOnlyOrigins;
@@ -218,6 +219,45 @@ void main() {
         .deepEquals(['https://else.example', 'http://else.example']);
     check(await urls()).contains('https://else.example');
   });
+
+  for (final typed in ['chat.example', 'chat.example:80']) {
+    test('a saved https address typed as $typed is that one, and keeps the '
+        'Tailscale setting another window gave it', () async {
+      final account = await add(https);
+      final storage = runtime.container.read(optimizedStorageServiceProvider);
+      Future<OpenWebUiEndpoint> stored() async => (await storage
+              .getOpenWebUiRegistryStrict())
+          .server(account.serverId)!
+          .endpoints
+          .single;
+      final id = (await stored()).id;
+      const filled = ServerAddressForm(url: https);
+      await storage.editServerEndpoints(
+        account.serverId,
+        (_) => [
+          OpenWebUiEndpoint(
+            id: id,
+            url: https,
+            tailscaleRouting: ServerTailscaleRouting.never,
+          ),
+        ],
+      );
+      final found = await servers.check(
+        ServerAddressCheckRequest(
+          serverId: account.serverId,
+          endpointId: id,
+          form: filled.copyWith(url: typed),
+          filledWith: filled,
+        ),
+      );
+      check(found.outcome).equals(ServerAddressCheckOutcome.answered);
+      await servers.save(ServerAddressSaveRequest(checkId: found.checkId!));
+      check(await stored())
+        ..has((it) => it.url, 'url').equals(https)
+        ..has((it) => it.tailscaleRouting, 'routing')
+            .equals(ServerTailscaleRouting.never);
+    });
+  }
 
   test('another address chosen while the https one is looked for stays, and '
       'nothing is saved', () async {

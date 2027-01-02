@@ -1087,6 +1087,7 @@ class AccountProfile extends _$AccountProfile {
     if (api == null) {
       throw StateError('No API service available');
     }
+    final signIn = ref.read(authStateManagerProvider.notifier).signInNow;
 
     final updated = await api.updateAccountMetadata(
       name: name,
@@ -1115,6 +1116,7 @@ class AccountProfile extends _$AccountProfile {
           .read(authStateManagerProvider.notifier)
           .profileSaved(
             updated.id,
+            signIn: signIn,
             name: updated.name,
             photo: updated.profileImageUrl,
           );

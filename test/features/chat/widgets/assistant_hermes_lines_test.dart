@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/features/chat/widgets/choice_row.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
@@ -102,6 +103,7 @@ void main() {
       bool last = true,
       bool readOnly = false,
       bool older = false,
+      String? place,
     }) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -116,7 +118,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: AssistantMessageWidget(
-                key: ValueKey(content),
+                key: ValueKey(place ?? content),
                 message: ChatMessage(
                   id: 'tide',
                   role: 'assistant',
@@ -203,9 +205,60 @@ void main() {
     ).isTrue();
     check(tester.widget<ConduitButton>(button('No')).isDestructive).isFalse();
 
-    // One tap would send one of several answers alone.
-    await show(content: '::multiselect{title="Which tides?" options="High|Low"}');
-    check(button('High').evaluate()).isEmpty();
+    // Of several, those chosen go together, in the order they were asked in.
+    sent.clear();
+    taken = Completer<bool>();
+    const several = '::multiselect{title="Which tides?" options="High|Low, late|Neap"}';
+    await show(content: several);
+    bool rests() => tester.widget<ConduitButton>(button('Send')).onPressed == null;
+    Finder row(String words) => find.widgetWithText(ChoiceRow, words);
+    Future<void> choose(String words) async {
+      await tester.tap(row(words));
+      await tester.pump();
+    }
+
+    check(rests()).isTrue();
+    await choose('High');
+    check(rests()).isFalse();
+    await choose('High');
+    check(rests()).isTrue();
+    await choose('Neap');
+    await choose('Low, late');
+
+    // Built anew, as when it was out of view, it has them still.
+    await show(content: several, last: false);
+    check(find.byType(ChoiceRow).evaluate()).isEmpty();
+    await show(content: several);
+    check([
+      for (final it in tester.widgetList<ChoiceRow>(find.byType(ChoiceRow)))
+        it.selected,
+    ]).deepEquals([false, true, true]);
+
+    await tap('Send');
+    await tap('Send');
+    await choose('High');
+    check(sent).deepEquals(['Low, late\nNeap']);
+    taken.complete(false);
+    await tester.pump();
+    check(rests()).isFalse();
+
+    // Regenerated, the answer keeps its id and asks something else: what was ticked
+    // was for the question before, also of an answer that is there again.
+    for (final place in [several, 'built anew']) {
+      for (final other in ['Low|Ebb', 'Neap|Ebb']) {
+        await show(content: several);
+        check(rests()).isFalse();
+        await show(
+          content: '::multiselect{title="And then?" options="$other"}',
+          place: place,
+        );
+        check([
+          for (final it in tester.widgetList<ChoiceRow>(find.byType(ChoiceRow)))
+            (it.label, it.selected),
+        ]).deepEquals([for (final words in other.split('|')) (words, false)]);
+        check(rests()).isTrue();
+      }
+    }
   });
 
   testWidgets('a thought goes where Hermes hides it, and is back once it shows '

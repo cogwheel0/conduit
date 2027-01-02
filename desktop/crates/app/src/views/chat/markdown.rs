@@ -15,6 +15,8 @@
 //!   with Preview (a sandboxed window, [`super::preview`]) for them and
 //!   HTML.
 
+pub mod edges;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 

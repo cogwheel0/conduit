@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
-import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/chat/composer/openwebui_elicitation_draft.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
@@ -13,6 +12,7 @@ import '../../../shared/utils/external_link_launcher.dart';
 import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import 'choice_row.dart';
 
 /// An MCP server's request for input, as Open WebUI's web form builds it:
 /// a form of the five kinds of field the core reads, a page to open (link
@@ -325,7 +325,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final (index, value) in const [true, false].indexed)
-                _ChoiceRow(
+                ChoiceRow(
                   key: ValueKey('openwebui-elicitation-${field.name}-$index'),
                   label: value
                       ? l10n.openWebUiElicitationYes
@@ -345,7 +345,7 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final (index, option) in field.options.indexed)
-                _ChoiceRow(
+                ChoiceRow(
                   key: ValueKey('openwebui-elicitation-${field.name}-$index'),
                   label: option.label,
                   multiSelect:
@@ -390,68 +390,6 @@ class _OpenWebUiElicitationCardState extends State<OpenWebUiElicitationCard> {
       autocorrect: !(number || field.format != OpenWebUiElicitationFormat.none),
       style: AppTypography.bodySmallStyle.copyWith(color: theme.textPrimary),
       onChanged: (value) => _changed(() => _draft.type(field.name, value)),
-    );
-  }
-}
-
-class _ChoiceRow extends StatelessWidget {
-  const _ChoiceRow({
-    super.key,
-    required this.label,
-    required this.multiSelect,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool multiSelect;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-    final icon = multiSelect
-        ? (selected
-              ? Icons.check_box_rounded
-              : Icons.check_box_outline_blank_rounded)
-        : (selected
-              ? Icons.radio_button_checked_rounded
-              : Icons.radio_button_unchecked_rounded);
-    // A radio row (one of a group) or a check row, which a screen reader
-    // activates as it would a tap.
-    return Semantics(
-      checked: selected,
-      inMutuallyExclusiveGroup: !multiSelect,
-      enabled: onTap != null,
-      label: label,
-      onTap: onTap,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            children: [
-              Icon(
-                icon,
-                size: 20,
-                color: selected ? theme.accentText : theme.iconSecondary,
-              ),
-              const SizedBox(width: Spacing.sm),
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppTypography.bodySmallStyle.copyWith(
-                    color: theme.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

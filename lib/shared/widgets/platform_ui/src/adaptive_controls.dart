@@ -524,7 +524,8 @@ class AdaptiveButton extends StatelessWidget {
                   .resolve(Directionality.of(context))
                   .topLeft
                   .x,
-              tint: color,
+              // As the system's own button: plain glass has its colour in the words.
+              tint: style == AdaptiveButtonStyle.prominentGlass ? color : null,
               interactive: false,
             ),
             child: button,
@@ -536,7 +537,8 @@ class AdaptiveButton extends StatelessWidget {
         child: result,
       );
     }
-    if (useSmoothRectangleBorder) {
+    // Glass draws its rim and shadow past its edge, and rounds its own corners.
+    if (useSmoothRectangleBorder && !customGlass) {
       result = ClipPath(
         clipper: ShapeBorderClipper(shape: shape),
         child: result,

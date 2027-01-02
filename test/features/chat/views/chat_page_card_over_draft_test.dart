@@ -1,12 +1,17 @@
+import 'dart:io' show File;
 import 'dart:math' as math;
 
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
+import 'package:conduit/features/chat/services/file_attachment_service.dart';
+import 'package:conduit/features/chat/widgets/attachment_chip.dart';
 import 'package:conduit/features/chat/widgets/chat_scroll_to_latest_button.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/context_attachment_widget.dart';
 import 'package:conduit/shared/widgets/composer_prompt_surface.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_column.dart';
+import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/providers/openwebui_chat_prompt_provider.dart';
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/openwebui_chat_prompt.dart';
@@ -35,6 +40,19 @@ class _Prompt extends OpenWebUiLivePromptNotifier {
       : null;
 }
 
+/// The top of the pages over the [card], as far as they are shown, else its own.
+double _highest(WidgetTester tester, Rect card) {
+  final pages = find.byType(ComposerAttachments);
+  if (pages.evaluate().isEmpty || tester.getSize(pages).height == 0) {
+    return card.top;
+  }
+  return tester
+      .getRect(
+        find.ancestor(of: pages, matching: find.byType(Scrollable)).first,
+      )
+      .top;
+}
+
 void main() {
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     for (final (name, size, keyboard) in [
@@ -47,6 +65,7 @@ void main() {
         ('a long request, and lines typed meanwhile', 40, 1.03, true, true),
         ('a short request', 1, 1.03, true, false),
         ('a long request at the largest text', 40, 3.1, true, false),
+        ('a long request, under attached pages', 40, 1.03, true, false),
       ]) {
         testWidgets('a long draft gives way to the card of $what, and the page '
             'stays, with $name on ${platform.name}', (tester) async {
@@ -82,6 +101,17 @@ void main() {
           String draft(int lines) =>
               [for (var i = 0; i < lines; i++) 'Line $i of the draft']
                   .join('\n');
+          if (what.contains('attached')) {
+            for (var i = 0; i < 3; i++) {
+              container
+                  .read(contextAttachmentsProvider.notifier)
+                  .addWeb(
+                    displayName: 'Tide table $i',
+                    content: 'High water at six.',
+                    url: 'https://tides.example.test/$i',
+                  );
+            }
+          }
           await tester.enterText(field, draft(typed ? 2 : 12));
           await tester.pumpAndSettle();
           final list = tester
@@ -164,11 +194,13 @@ void main() {
           );
           final answers = [find.text('Approve'), find.text('Deny')];
           final all = find.byKey(SheetColumn.scrollKey);
-          if (scale < 2) {
+          // A low window has no room for a row of pages, the text and the buttons.
+          final crowded = what.contains('attached') && keyboard == 0;
+          if (scale < 2 && !crowded) {
             for (final answer in answers) {
               expect(answer.hitTestable(), findsOneWidget);
             }
-          } else {
+          } else if (!crowded) {
             // Too little room for them and the text: all of it scrolls, and a bar
             // says so.
             expect(
@@ -182,7 +214,7 @@ void main() {
           // The draft gives what the card lacks up to the top bar, and no more.
           final held = tester.getSize(box).height;
           expect(
-            held == full || card.top < bar + 24,
+            held == full || _highest(tester, card) < bar + 24,
             isTrue,
             reason: 'the box $held of $full, the card $card',
           );
@@ -203,5 +235,158 @@ void main() {
         });
       }
     }
+  }
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    for (final (files, pages, scale) in [
+      (0, 1, 1.0),
+      (0, 12, 1.0),
+      (0, 3, 3.1),
+      (1, 0, 1.0),
+      (1, 1, 1.0),
+      (4, 0, 1.0),
+      (1, 0, 3.1),
+    ]) {
+      testWidgets(
+        'what is attached while a card waits stays below the top bar and '
+        'can be removed: $files files and $pages pages at $scale on '
+        '${platform.name}',
+        (tester) async {
+          final container = await pumpPage(
+            tester,
+            platform,
+            overrides: [openWebUiLivePromptProvider.overrideWith(_Prompt.new)],
+          );
+          container
+              .read(activeConversationProvider.notifier)
+              .set(
+                Conversation(
+                  id: 'harbour',
+                  title: 'Harbour notes',
+                  createdAt: DateTime.utc(2026, 10),
+                  updatedAt: DateTime.utc(2026, 10),
+                ),
+              );
+          final status = platform == TargetPlatform.iOS ? 59.0 : 24.0;
+          tester.view
+            ..viewInsets = const FakeViewPadding(bottom: 300)
+            ..viewPadding = FakeViewPadding(top: status, bottom: 34)
+            ..padding = FakeViewPadding(top: status);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.enterText(find.byType(EditableText), 'A draft');
+          (container.read(openWebUiLivePromptProvider.notifier) as _Prompt)
+              .asks(40);
+          await tester.pumpAndSettle();
+          final attached = container.read(contextAttachmentsProvider.notifier);
+          for (var i = 0; i < pages; i++) {
+            attached.addWeb(
+              displayName: 'Tide table $i',
+              content: 'High water at six.',
+              url: 'https://tides.example.test/$i',
+            );
+          }
+          container.read(attachedFilesProvider.notifier).addUploaded([
+            for (var i = 0; i < files; i++)
+              FileUploadState(
+                file: File('/ropes/rope$i.txt'),
+                fileName: 'rope$i.txt',
+                fileSize: 38,
+                progress: 1,
+                status: FileUploadStatus.completed,
+                fileId: 'rope-$i',
+              ),
+          ]);
+          await tester.pumpAndSettle();
+
+          final bar = find
+              .byType(FloatingAppBarButton)
+              .evaluate()
+              .map((it) => tester.getRect(find.byWidget(it.widget)).bottom)
+              .reduce(math.max);
+          final card = tester.getRect(find.byType(ComposerPromptSurface));
+          // A whole row, not a part of a tile.
+          final chip = tester.getRect(find.byType(AttachmentChip).last);
+          if (scale < 2) {
+            expect(chip.top, greaterThan(_highest(tester, card)));
+            expect(chip.bottom, lessThan(card.top));
+            for (final answer in ['Approve', 'Deny']) {
+              expect(find.text(answer).hitTestable(), findsOneWidget);
+            }
+          }
+          expect(_highest(tester, card), greaterThan(bar));
+          expect(card.top, greaterThan(bar));
+          // Each of them can be reached, the last one too.
+          for (var left = files + pages; left > 0; left--) {
+            final remove = find.descendant(
+              of: find.byType(ComposerAttachments),
+              matching: find.byIcon(Icons.close),
+            );
+            await tester.ensureVisible(remove.last);
+            await tester.pump();
+            expect(tester.getRect(remove.last).top, greaterThan(bar));
+            await tester.tap(remove.last);
+            await tester.pumpAndSettle();
+          }
+          expect(container.read(contextAttachmentsProvider), isEmpty);
+          expect(container.read(attachedFilesProvider), isEmpty);
+          expect(
+            find.text('Book the berth?').hitTestable(at: Alignment.topLeft),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+      'a file stands at the left edge, as a tile again once a card has '
+      'gone, on ${platform.name}',
+      (tester) async {
+        final container = await pumpPage(
+          tester,
+          platform,
+          overrides: [openWebUiLivePromptProvider.overrideWith(_Prompt.new)],
+        );
+        container
+            .read(activeConversationProvider.notifier)
+            .set(
+              Conversation(
+                id: 'harbour',
+                title: 'Harbour notes',
+                createdAt: DateTime.utc(2026, 10),
+                updatedAt: DateTime.utc(2026, 10),
+              ),
+            );
+        container.read(attachedFilesProvider.notifier).addUploaded([
+          FileUploadState(
+            file: File('/ropes/rope.txt'),
+            fileName: 'rope.txt',
+            fileSize: 38,
+            progress: 1,
+            status: FileUploadStatus.completed,
+            fileId: 'rope',
+          ),
+        ]);
+        await tester.pumpAndSettle();
+        final size = find.text('38 B');
+        final tile = tester.getRect(size);
+        expect(tester.getRect(find.text('Attachments')).left, 16);
+        expect(tile.left, lessThan(40));
+
+        final prompt =
+            container.read(openWebUiLivePromptProvider.notifier) as _Prompt;
+        prompt.asks(40);
+        await tester.pumpAndSettle();
+        expect(size, findsNothing);
+        expect(tester.getRect(find.byType(AttachmentChip)).left, 16);
+        prompt.asks(null);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(size), tile);
+        expect(find.byType(AttachmentChip), findsNothing);
+      },
+    );
   }
 }
