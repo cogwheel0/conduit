@@ -17,6 +17,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/services/navigation_service.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
@@ -190,7 +191,7 @@ class _HermesContextUsageSheetState
     _shownPending = _compactionPending;
     final report = ref.watch(hermesContextReportProvider(_reportKey));
     final model = report.asData?.value.model;
-    return Column(
+    final sheet = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -253,6 +254,18 @@ class _HermesContextUsageSheetState
           ),
         ),
       ],
+    );
+    return ListenableBuilder(
+      listenable: _focus,
+      builder: (context, sheet) {
+        // Hermes has the words while it compacts, and goes on without the sheet.
+        final typed = !_compacting && _focus.text.trim().isNotEmpty;
+        return DiscardChangesScope(
+          dirty: typed,
+          child: SheetDismissGuard(guarded: typed, child: sheet!),
+        );
+      },
+      child: sheet,
     );
   }
 
