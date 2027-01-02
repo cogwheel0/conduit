@@ -3,7 +3,8 @@
 //! may move then, so the room between two messages is the one that their blocks
 //! have within one ([`rhythm`]).
 
-use conduit_protocol::MessageBlockDto;
+use conduit_components::theme::PARAGRAPH_GAP;
+use conduit_protocol::{MessageBlockDto, MessageBlockKind};
 
 use super::super::blocks::ACTIVITY_GAP;
 use super::{draws_as_activity, rhythm};
@@ -16,6 +17,10 @@ pub fn room_between(above: &[MessageBlockDto], below: &[MessageBlockDto]) -> f32
         return 0.;
     };
     let last = above.iter().rev().find(|b| shows(b));
+    let is_text = |block: &MessageBlockDto| block.kind == MessageBlockKind::Text;
+    if last.is_some_and(is_text) && is_text(first) {
+        return PARAGRAPH_GAP;
+    }
     match (
         last.is_some_and(draws_as_activity),
         draws_as_activity(first),

@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use conduit_components::ActiveConduitTheme as _;
 use conduit_components::assets::{IconName, icon};
-use conduit_components::theme::{ConduitTheme, mono_font, with_alpha};
+use conduit_components::theme::{ConduitTheme, PARAGRAPH_GAP, mono_font, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
 use conduit_components::views::kit::Button;
 use conduit_components::views::markdown::CodeBlock;
@@ -901,7 +901,7 @@ impl AssistantRow {
                     .w_full()
                     .flex()
                     .flex_col()
-                    .gap(px(m.body * 0.8))
+                    .gap(px(PARAGRAPH_GAP))
                     .text_size(px(m.body))
                     .line_height(relative(m.leading))
                     .text_color(r.text)

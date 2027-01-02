@@ -2076,7 +2076,11 @@ mod tests {
         FakeDaemon,
     ) {
         cx.update(|cx| {
-            gpui_kit::init(cx);
+            // Once, as the app: on a second one the kit puts its own text style back
+            // after ours, with another gap between paragraphs.
+            if !cx.has_global::<ConduitTheme>() {
+                gpui_kit::init(cx);
+            }
             install(
                 ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
                 cx,

@@ -2,6 +2,7 @@
 
 use super::held::{Page, text, thought};
 use super::*;
+use crate::views::chat::markdown::stable_chunks;
 
 fn tools() -> MessageBlockDto {
     serde_json::from_value(serde_json::json!({
@@ -34,6 +35,14 @@ fn places(messages: Vec<Vec<MessageBlockDto>>, cx: &mut TestAppContext) -> Vec<(
 fn an_answer_stands_the_same_as_one_message_and_as_several(cx: &mut TestAppContext) {
     let first = || text("I look at the table.");
     let then = || text("High water is at six.");
+    // Long enough that the page cuts the text between them.
+    let long_first = "I look at the table, line by line. ".repeat(30);
+    let long_then = "High water is at six, or a little later. ".repeat(30);
+    let (long_first, long_then) = (long_first.trim_end(), long_then.trim_end());
+    assert_eq!(
+        stable_chunks(&format!("{long_first}\n\n{long_then}")).len(),
+        2
+    );
     for (what, fresh, stored) in [
         (
             "a tool, then words",
@@ -47,6 +56,11 @@ fn an_answer_stands_the_same_as_one_message_and_as_several(cx: &mut TestAppConte
                 text("I look at the table.\n\nHigh water is at six."),
             ],
             vec![vec![tools(), first()], vec![then()]],
+        ),
+        (
+            "long words, then long words",
+            vec![text(&format!("{long_first}\n\n{long_then}"))],
+            vec![vec![text(long_first)], vec![text(long_then)]],
         ),
         (
             "a tool, a message that says nothing, then words",
