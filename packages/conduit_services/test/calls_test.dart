@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatSessionRegistryProvider;
+    show chatMessagesProvider, chatSessionRegistryProvider;
 import 'package:conduit_core/features/chat/read_aloud/tts_manager.dart'
     show TtsManager;
 import 'package:conduit_core/features/chat/realtime_call/realtime_call_ports.dart';
@@ -23,7 +23,15 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
     show chatTurnHoldsProvider;
 import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectMcpApprovalMetadataKey;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
+import 'package:conduit_core/features/direct_connections/services/openai_compatible_adapter.dart';
 import 'package:conduit_core/models/model.dart' show Model;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
@@ -31,12 +39,55 @@ import 'package:conduit_core/voice/voice_events.dart'
     show VoiceInputUnavailableException;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'support/call_window.dart';
 import 'support/core.dart';
 import 'support/scripted_openai.dart';
+
+/// The real one, whose next run lets go of nothing before [letsGo].
+final class _Adapter implements DirectProviderAdapter {
+  _Adapter(this._real);
+
+  final OpenAiCompatibleAdapter _real;
+  Completer<void>? letsGo;
+
+  @override
+  String get key => _real.key;
+
+  @override
+  Future<List<DirectRemoteModel>> listModels(DirectConnectionProfile profile) =>
+      _real.listModels(profile);
+
+  @override
+  Future<DirectConnectionProbe> probe(DirectConnectionProfile profile) =>
+      _real.probe(profile);
+
+  @override
+  DirectCompletionRun startCompletion(
+    DirectConnectionProfile profile,
+    DirectCompletionRequest request,
+  ) {
+    final run = _real.startCompletion(profile, request);
+    final holds = letsGo;
+    if (holds == null) return run;
+    letsGo = null;
+    final events = StreamController<DirectStreamEvent>(
+      onCancel: () => holds.future,
+    );
+    run.events.listen(events.add, onError: (_) {});
+    return DirectCompletionRun(
+      id: run.id,
+      profileId: run.profileId,
+      remoteModelId: run.remoteModelId,
+      events: events.stream,
+      cancelToken: CancelToken(),
+      done: holds.future,
+    );
+  }
+}
 
 /// `calls.*`: a voice call runs in the daemon, in its chat's scope; a fake
 /// window listens (as the desktop app's dictation does) and speaks (as its
@@ -49,6 +100,7 @@ void main() {
   late Directory temporary;
   late CoreRuntime runtime;
   late ScriptedOpenAi provider;
+  late _Adapter adapter;
   late EventBus events;
   late TurnsService turns;
   late SpeechService speech;
@@ -60,7 +112,20 @@ void main() {
   setUpAll(() async {
     TurnsService.lingerAfterTurn = const Duration(milliseconds: 300);
     temporary = Directory.systemTemp.createTempSync('calls-test');
-    runtime = await startTestCore(temporary);
+    runtime = await startTestCore(
+      temporary,
+      overrides: [
+        directProviderAdapterRegistryProvider.overrideWith(
+          (ref) => DirectProviderAdapterRegistry([
+            adapter = _Adapter(
+              OpenAiCompatibleAdapter(
+                clientPool: ref.watch(directHttpClientPoolProvider),
+              ),
+            ),
+          ]),
+        ),
+      ],
+    );
     provider = await ScriptedOpenAi.start();
     final direct = DirectService(runtime.container);
     await direct.setPreferred(preferred: true);
@@ -512,6 +577,113 @@ void main() {
     await second;
   });
 
+  test('words over an answer that ends by itself as it is stopped go once',
+      () async {
+    final hold = await turns.holdForCall(model: model);
+    addTearDown(hold.release);
+    final scope = hold.scope.container;
+    final send = scope.read(chatVoiceSendProvider);
+    await send(null, 'hold:fern is the soil warm yet', isVoiceMode: true);
+    final asked = provider.asked('and the peas');
+    provider.release('fern');
+    await send(null, 'and the peas', isVoiceMode: true);
+    await asked;
+    await pumpEventQueue(times: 2000);
+    expect(
+      [
+        for (final m in hold.scope.messages)
+          if (m.role == 'user') m.content,
+      ],
+      ['hold:fern is the soil warm yet', 'and the peas'],
+    );
+    expect(scope.read(chatDraftQueueProvider), isEmpty);
+  });
+
+  test('words over an answer that waits for an approval do not stop it',
+      () async {
+    final hold = await turns.holdForCall(model: model);
+    addTearDown(hold.release);
+    addTearDown(() => provider.release('moss'));
+    final scope = hold.scope.container;
+    final send = scope.read(chatVoiceSendProvider);
+    await send(null, 'hold:moss is the soil warm yet', isVoiceMode: true);
+    final answer = hold.scope.messages.last;
+    scope
+        .read(chatMessagesProvider.notifier)
+        .updateMessageById(
+          answer.id,
+          (message) => message.copyWith(
+            metadata: {
+              ...?message.metadata,
+              kDirectMcpApprovalMetadataKey: {'state': 'pending', 'id': 'x'},
+            },
+          ),
+        );
+    await expectLater(
+      send(null, 'and the kale', isVoiceMode: true),
+      throwsA(
+        isA<VoiceWordsNotSent>().having((it) => it.kept, 'kept', isTrue),
+      ),
+    );
+    expect(hold.scope.messages.last.id, answer.id);
+    expect(hold.scope.messages.last.isStreaming, isTrue);
+  });
+
+  test('words over an answer that does not stop in five seconds wait unsent '
+      'in their chat', () async {
+    final hold = await turns.holdForCall(model: model);
+    addTearDown(hold.release);
+    addTearDown(() => provider.release('reed'));
+    final scope = hold.scope.container;
+    final send = scope.read(chatVoiceSendProvider);
+    final letsGo = adapter.letsGo = Completer<void>();
+    addTearDown(() {
+      if (!letsGo.isCompleted) letsGo.complete();
+    });
+    await send(null, 'hold:reed is the soil warm yet', isVoiceMode: true);
+    final chatId = scope.read(activeConversationProvider)!.id;
+    final due = <void Function()>[];
+    final second = runZoned(
+      () => send(null, 'and the reeds', isVoiceMode: true),
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, work) {
+          if (duration != const Duration(seconds: 5)) {
+            return parent.createTimer(zone, duration, work);
+          }
+          due.add(() => zone.run(work));
+          return parent.createTimer(zone, const Duration(hours: 1), () {});
+        },
+      ),
+    );
+    final told = expectLater(
+      second,
+      throwsA(
+        isA<VoiceWordsNotSent>().having((it) => it.kept, 'kept', isTrue),
+      ),
+    );
+    await pumpEventQueue(times: 200);
+    expect(scope.read(chatDraftQueueProvider), isEmpty);
+    // The call's own wait, the first of them.
+    due.first();
+    await told;
+    provider.release('reed');
+    letsGo.complete();
+    await pumpEventQueue(times: 2000);
+    expect(
+      [
+        for (final queue in scope.read(chatDraftQueueProvider))
+          for (final draft in queue.drafts) (queue.chatId, draft.text),
+      ],
+      [(chatId, 'and the reeds')],
+    );
+    expect(
+      provider.requests.where(
+        (r) => r.isNotEmpty && r.last['content'] == 'and the reeds',
+      ),
+      isEmpty,
+    );
+  });
+
   test(
     'a queued batch waits for the answer running when it comes, however long',
     () async {
@@ -823,6 +995,49 @@ void main() {
       expect(after.phase, CallPhase.ended);
       await expectLater(calls.beginTalking(), throwsA(isA<RpcError>()));
     });
+  });
+
+  test('a window is told once of words that wait, as the answer they were said '
+      'over does not stop in time, and the call goes on', () async {
+    // Made as it is first asked for.
+    runtime.container.read(directProviderAdapterRegistryProvider);
+    final due = <void Function()>[];
+    final letsGo = adapter.letsGo = Completer<void>();
+    addTearDown(() {
+      provider.release('sedge');
+      if (!letsGo.isCompleted) letsGo.complete();
+    });
+    await runtime.container
+        .read(appSettingsProvider.notifier)
+        .setVoiceBargeInEnabled(true);
+    await runZoned(
+      () async {
+        await calls.start(CallStart(model: model));
+        await window.until(() => window.last?.phase == CallPhase.listening);
+        final listen = window.listens.single.listen;
+        window.say(listen, 'hold:sedge is the soil warm yet', end: false);
+        await window.until(() => window.last?.phase == CallPhase.sending);
+        await pumpEventQueue(times: 200);
+        due.clear();
+        window.say(listen, 'and the rushes', end: false);
+        await window.until(() => due.isNotEmpty);
+        expect(window.last!.notice, isNull);
+        // The call's own wait, the first of them.
+        due.first();
+        await window.until(() => window.last?.notice == CallNotice.wordsWait);
+        await window.until(() => window.last?.phase == CallPhase.listening);
+        expect(window.last!.noticeCount, 1);
+      },
+      zoneSpecification: ZoneSpecification(
+        createTimer: (self, parent, zone, duration, work) {
+          if (duration != const Duration(seconds: 5)) {
+            return parent.createTimer(zone, duration, work);
+          }
+          due.add(() => zone.run(work));
+          return parent.createTimer(zone, const Duration(hours: 1), () {});
+        },
+      ),
+    );
   });
 
   test('with barge-in the user talks over the answer', () async {

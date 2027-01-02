@@ -61,6 +61,14 @@ final chatVoiceSendProvider = Provider<ChatVoiceSend>((_) => _durableVoiceSend);
 final class VoiceWordsNotSent implements Exception {
   const VoiceWordsNotSent({required this.kept});
 
+  /// Leaves [text] unsent in [chat], where anything can wait there.
+  VoiceWordsNotSent.leftIn(dynamic ref, QueuedChat? chat, String text)
+    : kept =
+          chat != null &&
+          (ref.read(chatDraftQueueProvider.notifier)
+                  as ChatDraftQueueController)
+              .waitIn(chat, [text]);
+
   final bool kept;
 
   ChatVoiceModeNotice get notice => kept
@@ -68,8 +76,16 @@ final class VoiceWordsNotSent implements Exception {
       : ChatVoiceModeNotice.transcriptNotSaved;
 }
 
-/// How long the answer talked over may take to be over.
-const _toStop = Duration(seconds: 5);
+/// Whether an answer that is talked over, and ends with [over], does in time.
+Future<bool> talkedOverInTime(Future<void> over) async {
+  final late = Completer<bool>();
+  final timer = Timer(const Duration(seconds: 5), () => late.complete(false));
+  try {
+    return await Future.any([over.then((_) => true), late.future]);
+  } finally {
+    timer.cancel();
+  }
+}
 
 /// The last message of each chat whose answer this app fetches itself (a Hermes
 /// or Direct one): its send lasts as long as that is written.
@@ -122,11 +138,7 @@ Future<void> _durableVoiceSend(
   if (before case final last?) {
     final over = await _endAnswer(ref, last.over);
     if (!over || !_isShown(ref, chat?.id)) {
-      final queue =
-          ref.read(chatDraftQueueProvider.notifier) as ChatDraftQueueController;
-      throw VoiceWordsNotSent(
-        kept: place != null && queue.waitIn(place, [text]),
-      );
+      throw VoiceWordsNotSent.leftIn(ref, place, text);
     }
   }
 
@@ -168,9 +180,5 @@ Future<bool> _endAnswer(dynamic ref, Future<void> over) async {
       (ref.read(stopGenerationProvider) as void Function())();
     }
   }
-  final late = Completer<bool>();
-  final timer = Timer(_toStop, () => late.complete(false));
-  final ended = await Future.any([over.then((_) => true), late.future]);
-  timer.cancel();
-  return ended;
+  return talkedOverInTime(over);
 }

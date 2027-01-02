@@ -52,6 +52,7 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/services/answer_arrival.dart'
     show PromptAlreadySettled, answerMayHaveArrived;
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
+import 'package:conduit_core/features/chat/services/answer_waits.dart';
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
@@ -3480,6 +3481,8 @@ final class TurnsService implements ChatTurns, AddressReplies {
       scope.read(activeConversationProvider),
     );
     final model = turnModelNow(scope, agreed, turn);
+    final chat = scope.read(activeConversationProvider);
+    final place = chat == null ? null : queuedChatOf(scope, chat);
     final sent = Completer<void>()..future.ignore(); // Asked for below.
     session.holds++;
     try {
@@ -3488,13 +3491,18 @@ final class TurnsService implements ChatTurns, AddressReplies {
         account: account,
         modelId: model?.id ?? '',
         userMessageId: null,
-        // The user talked over the answer (barge-in): it stops as Stop
-        // stops it, generation and all, before these words go (once words
-        // said before them have started their turn).
+        // The user talked over the answer (barge-in): it ends before these
+        // words go, once words said before them have started their turn. In a
+        // Standard call they stay unsent where it waits for the person, which
+        // no voice stops, or is not over in time.
         onAdmitted: () async {
           final running = session.turn;
-          if (running != null && !running.finished) {
-            await _stopTurn(session, running);
+          if (running == null) return;
+          if (!isVoiceMode || voice != null) {
+            if (!running.finished) await _stopTurn(session, running);
+          } else if (!running.finished && _waitsForPerson(session, running) ||
+              !await talkedOverInTime(_over(session, running))) {
+            throw VoiceWordsNotSent.leftIn(scope, place, text);
           }
         },
         start: (onPlaceholder) async {

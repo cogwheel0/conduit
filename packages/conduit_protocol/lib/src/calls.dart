@@ -53,6 +53,10 @@ enum CallNotice {
 
   /// It was held as long as it can be: what was said by then went.
   holdTooLong,
+
+  /// What was said over an answer didn't go out, and waits unsent in the
+  /// call's chat.
+  wordsWait,
 }
 
 /// What the end of a press on the microphone, by its button or its key, means:

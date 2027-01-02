@@ -4355,6 +4355,10 @@ pub enum CallNotice {
     /// It was held as long as it can be: what was said by then went.
     #[serde(rename = "holdTooLong")]
     HoldTooLong,
+    /// What was said over an answer didn't go out, and waits unsent in the
+    /// call's chat.
+    #[serde(rename = "wordsWait")]
+    WordsWait,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
@@ -36734,7 +36738,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xef80df58b120, // enum CallHoldEnd
     0x508852bfe8db, // enum CallListenFailure
     0x77f56efaf29e, // enum CallMode
-    0xb2e0fca84843, // enum CallNotice
+    0xa68c2119e51f, // enum CallNotice
     0xe968ddb4b5f9, // enum CallPhase
     0x6a7c3121bbc1, // enum CallRefusal
     0x305b1581fdb7, // enum CallReportKind
