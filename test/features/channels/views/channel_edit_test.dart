@@ -422,6 +422,59 @@ void main() {
     });
   }
 
+  testWidgets('an edit keeps its words when another is begun, and when the page '
+      'is left', (tester) async {
+    Finder field(String words) => find.widgetWithText(TextField, words);
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    Future<void> go(String place) async {
+      NavigationService.router.go(place);
+      await tester.pumpAndSettle();
+    }
+
+    await _onMessage(tester, 'High tide at noon', 'Edit');
+    await tester.pumpAndSettle();
+    await _onMessage(tester, 'Low tide at six', 'Edit');
+    await tester.pumpAndSettle();
+    // Nothing was typed in the first.
+    expect(field('High tide at noon'), findsNothing);
+    await tester.enterText(field('Low tide at six'), 'Low tide, a story');
+    await tester.pump();
+    await _onMessage(tester, 'High tide at noon', 'Edit');
+    await tester.pumpAndSettle();
+    expect(field('Low tide, a story'), findsOneWidget);
+    await tester.enterText(field('High tide at noon'), 'High tide at one');
+    await tester.pump();
+
+    await go(Routes.chat);
+    expect(find.byType(ChannelPage), findsNothing);
+    await go('/channel/c1');
+    expect(field('Low tide, a story'), findsOneWidget);
+    expect(field('High tide at one'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // Refused once the page is left, it is there again as well.
+    server.failing = '/m1/update';
+    await tester.tap(field('Low tide, a story'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(field('Low tide, a story'), findsNothing);
+    await go(Routes.chat);
+    await tester.pump(const Duration(seconds: 3));
+    server.failing = null;
+    await go('/channel/c1');
+    expect(field('Low tide, a story'), findsOneWidget);
+
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byIcon(Icons.close).first);
+      await tester.pumpAndSettle();
+    }
+    await go(Routes.chat);
+    expect(find.byType(ChannelPage), findsNothing);
+    await go('/channel/c1');
+    expect(find.byIcon(Icons.close), findsNothing);
+  });
+
   testWidgets("a thread beside its channel shows its first message's changes, "
       'and goes with it', (tester) async {
     const page = ChannelPage(channelId: 'c1');

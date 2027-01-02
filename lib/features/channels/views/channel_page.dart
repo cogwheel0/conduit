@@ -52,6 +52,9 @@ import 'package:conduit_core/features/channels/providers/channel_sends.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
 import 'package:conduit_core/features/channels/utils/channel_refusal.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart'
+    show ComposerDraftContext, channelDraftContext;
+import 'package:conduit_core/features/chat/providers/open_edits.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
 
 import '../providers/channel_socket_handler.dart';
@@ -110,8 +113,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   double _composerHeight = 0;
   bool _isSending = false;
   bool _isLoadingMore = false;
-  String? _editingMessageId;
-  final TextEditingController _editController = TextEditingController();
+
+  /// The editors open in the channel, by message. What is typed in them is kept
+  /// ([openEditsProvider]), for one that closes with the page.
+  final _edits = <String, _OpenEditor>{};
   Timer? _typingTimer;
   ChannelMessage? _replyToMessage;
   ChannelMessage? _threadParent;
@@ -243,8 +248,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       _threadParent = null;
       _replyToMessage = null;
       _replyIsThere = null;
-      _editingMessageId = null;
-      _editController.clear();
+      _closeEditors();
       _isSending = false;
       _isLoadingMore = false;
     }
@@ -265,6 +269,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       final nextChannelId = widget.channelId;
       _clearTransientChannelState(previousChannelId, invalidateThread: false);
       unawaited(_bringReply());
+      unawaited(_bringEdits());
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         if (previousThreadParentId != null) {
@@ -297,6 +302,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     _scrollController.addListener(_onScroll);
     _loadChannel();
     unawaited(_bringReply());
+    unawaited(_bringEdits());
     if (widget.openThreadId case final parentId?) {
       unawaited(_openThreadOnArrival(parentId));
     }
@@ -315,6 +321,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       if (!mounted) return;
       _clearTransientChannelState(widget.channelId, notify: true);
       unawaited(_bringReply());
+      unawaited(_bringEdits());
       ref.read(activeChannelProvider.notifier).clear();
       unawaited(_loadChannel());
     });
@@ -324,7 +331,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   void dispose() {
     _channelLoadGeneration += 1;
     _typingTimer?.cancel();
-    _editController.dispose();
+    _closeEditors();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -763,12 +770,15 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   }
 
   Future<void> _deleteMessage(ChannelMessage message) async {
+    final (box, typed) = (_box, ref.read(openEditsProvider.notifier));
     final gone = await _change(
       'delete-message-failed',
       (changes) => changes.delete(widget.channelId, message.id),
     );
+    if (!gone) return;
+    typed.forget(box, message.id);
     // Its thread went with it.
-    if (gone && mounted && _threadParent?.id == message.id) {
+    if (mounted && _threadParent?.id == message.id) {
       setState(() => _threadParent = null);
     }
   }
@@ -777,44 +787,99 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   // Message editing
   // ---------------------------------------------------------------------------
 
+  ComposerDraftContext get _box =>
+      channelDraftContext(ref.read, channelId: widget.channelId);
+
   void _startEditingMessage(ChannelMessage message) {
+    if (_edits.containsKey(message.id)) return;
     setState(() {
-      _editingMessageId = message.id;
-      _editController.text = message.content;
+      // One that nothing was typed in makes way.
+      final typed = ref.read(openEditsProvider.notifier).of(_box);
+      _edits.removeWhere((id, edit) {
+        final untouched = !typed.containsKey(id);
+        if (untouched) edit.closeSoon();
+        return untouched;
+      });
+      _openEditor(message.id, message.content, focused: true);
     });
   }
 
-  void _cancelEditing() {
+  void _openEditor(String id, String words, {bool focused = false}) {
+    final box = _box;
+    final typed = ref.read(openEditsProvider.notifier);
+    _edits[id] = _OpenEditor(
+      words,
+      focused: focused,
+      onTyped: (words) => typed.type(box, id, words),
+    );
+  }
+
+  void _closeEditors() {
+    for (final edit in _edits.values) {
+      edit.closeSoon();
+    }
+    _edits.clear();
+  }
+
+  void _closeEditor(String id) =>
+      setState(() => _edits.remove(id)?.closeSoon());
+
+  /// What was typed here before is in its editors again.
+  Future<void> _bringEdits() async {
+    final (channelId, operation, box) = (
+      widget.channelId,
+      _operationGeneration,
+      _box,
+    );
+    final typed = ref.read(openEditsProvider.notifier);
+    await typed.bring(box);
+    if (!mounted ||
+        widget.channelId != channelId ||
+        _operationGeneration != operation) {
+      return;
+    }
     setState(() {
-      _editingMessageId = null;
-      _editController.clear();
+      for (final MapEntry(key: id, value: edit) in typed.of(box).entries) {
+        if (!edit.saving && !_edits.containsKey(id)) {
+          _openEditor(id, edit.words);
+        }
+      }
     });
+  }
+
+  void _cancelEditing(String id) {
+    ref.read(openEditsProvider.notifier).forget(_box, id);
+    _closeEditor(id);
   }
 
   Future<void> _submitEdit(ChannelMessage message) async {
-    final newContent = _editController.text.trim();
+    final id = message.id;
+    final newContent = _edits[id]?.controller.text.trim() ?? '';
     if (newContent.isEmpty || newContent == message.content) {
-      _cancelEditing();
+      _cancelEditing(id);
       return;
     }
 
-    final generation = _operationGeneration;
-    _cancelEditing();
+    final (generation, box) = (_operationGeneration, _box);
+    final typed = ref.read(openEditsProvider.notifier)
+      ..saving(box, id, newContent);
+    _closeEditor(id);
     final taken = await _change(
       'edit-message-failed',
-      (changes) => changes.edit(widget.channelId, message.id, newContent),
+      (changes) => changes.edit(widget.channelId, id, newContent),
     );
-    // The words typed stay, unless another edit has begun since.
-    if (taken ||
-        !mounted ||
-        generation != _operationGeneration ||
-        _editingMessageId != null) {
+    if (taken) {
+      typed.taken(box, id);
       return;
     }
-    setState(() {
-      _editingMessageId = message.id;
-      _editController.text = newContent;
-    });
+    // The words typed stay, unless another edit of it has begun since.
+    typed.refused(box, id);
+    if (!mounted ||
+        generation != _operationGeneration ||
+        _edits.containsKey(id)) {
+      return;
+    }
+    setState(() => _openEditor(id, newContent, focused: _edits.isEmpty));
   }
 
   // ---------------------------------------------------------------------------
@@ -1621,10 +1686,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
               avatarUrl: avatarUrl,
               showProfile: showProfile,
               currentUserId: currentUserId,
-              isEditing: _editingMessageId == message.id,
-              editController: _editController,
+              edit: _edits[message.id],
               onSubmitEdit: () => _submitEdit(message),
-              onCancelEdit: _cancelEditing,
+              onCancelEdit: () => _cancelEditing(message.id),
               send: send,
               onRetry: () => _sendAgain(send!),
               contextMenuActions: send == null

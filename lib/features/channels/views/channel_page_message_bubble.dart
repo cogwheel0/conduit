@@ -1,5 +1,35 @@
 part of 'channel_page.dart';
 
+/// An editor of a message, for as long as it is open.
+final class _OpenEditor {
+  _OpenEditor(this._known, {required bool focused, required this.onTyped})
+    : controller = TextEditingController(text: _known),
+      _focused = focused {
+    controller.addListener(() {
+      if (controller.text == _known) return;
+      _known = controller.text;
+      onTyped(_known);
+    });
+  }
+
+  final TextEditingController controller;
+  final ValueChanged<String> onTyped;
+  String _known;
+  bool _focused;
+
+  /// Once: a row that comes back on screen leaves the keyboard alone.
+  bool takeFocus() {
+    final focused = _focused;
+    _focused = false;
+    return focused;
+  }
+
+  /// Once its field is off the screen.
+  void closeSoon() => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => controller.dispose(),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Message bubble
 // ---------------------------------------------------------------------------
@@ -16,8 +46,7 @@ class _MessageBubble extends StatelessWidget {
     this.avatarUrl,
     this.showProfile = true,
     required this.currentUserId,
-    required this.isEditing,
-    this.editController,
+    this.edit,
     this.onSubmitEdit,
     this.onCancelEdit,
     required this.contextMenuActions,
@@ -40,8 +69,9 @@ class _MessageBubble extends StatelessWidget {
   /// ([channelPostHasHeading]).
   final bool showProfile;
   final String? currentUserId;
-  final bool isEditing;
-  final TextEditingController? editController;
+
+  /// The message's editor, while it is open.
+  final _OpenEditor? edit;
   final VoidCallback? onSubmitEdit;
   final VoidCallback? onCancelEdit;
   final List<ConduitContextMenuAction> contextMenuActions;
@@ -154,13 +184,13 @@ class _MessageBubble extends StatelessWidget {
                         ],
                       ),
                     ),
-                  if (isEditing)
+                  if (edit case final edit?)
                     Row(
                       children: [
                         Expanded(
                           child: TextField(
-                            controller: editController,
-                            autofocus: true,
+                            controller: edit.controller,
+                            autofocus: edit.takeFocus(),
                             style: AppTypography.chatMessageStyle.copyWith(
                               color: theme.textPrimary,
                             ),

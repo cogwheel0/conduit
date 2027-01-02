@@ -767,17 +767,57 @@ void main() {
     await edited.close();
   });
 
-  testWidgets('what is typed in one chat does not show in its fork',
-      (tester) async {
-    final edited = await _Edited.waiting(tester, reusesRows: true);
+  for (final reusesRows in [false, true]) {
+    testWidgets('what is typed in one chat does not show in its fork, and is '
+        "there on coming back, ${reusesRows ? 'in the same' : 'in another'} "
+        'row', (tester) async {
+      final edited = await _Edited.waiting(tester, reusesRows: reusesRows);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await edited.edit();
+      await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
+      await edited.open('fork');
+      await tester.pump();
+      check(edited.editor()).isNull();
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).equals('Half typed');
+      check(tester.testTextInput.isVisible).isFalse();
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await edited.open('fork');
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).isNull();
+      await edited.edit();
+      check(edited.editor()).equals('Original');
+      await edited.refuse();
+      await edited.close();
+    });
+  }
+
+  testWidgets('a half-typed edit that left the screen is there again, and is '
+      'sent from there', (tester) async {
+    final edited = await _Edited.waiting(tester);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     await edited.edit();
     await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
-    await edited.open('fork');
+    // As scrolled far away: the row is gone, the chat is not.
+    final shown = edited.container.read(chatMessagesProvider);
+    edited.container.read(chatMessagesProvider.notifier).setMessages(const []);
     await tester.pump();
-    check(edited.editor()).isNull();
+    edited.container.read(chatMessagesProvider.notifier).setMessages(shown);
+    await tester.pump();
+    await tester.pump();
+    check(edited.editor()).equals('Half typed');
+    await tester.tap(find.text('Send'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((e) => e.words))
+        .deepEquals(['Half typed']);
     await edited.refuse();
+    check(edited.editor()).equals('Half typed');
     await edited.close();
   });
 
