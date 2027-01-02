@@ -81,7 +81,8 @@ List<String> toolIdsInUseFor(
   _restsBeside(
     directWebSearchModeOf(read, model),
     webSearch: () =>
-        read(webSearchEnabledProvider) && webSearchAvailableFor(read, model),
+        webSearchAvailableFor(read, model) &&
+        read(webSearchEnabledProvider.notifier).enabledForModel(model),
     imageGeneration: () =>
         read(imageGenerationEnabledProvider) &&
         imageGenerationAvailableFor(read, model),

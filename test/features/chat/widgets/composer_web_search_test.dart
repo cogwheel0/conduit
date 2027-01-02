@@ -2,6 +2,7 @@ import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit/features/chat/widgets/composer_overflow_items.dart';
 import 'package:conduit_core/features/direct_connections/direct_connections.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
@@ -101,6 +102,17 @@ void main() {
     expect(PreferencesStore.getBool(PreferencesStore.keys().single), isFalse);
     setComposerOverflowSelection(ref, actionId: action, selected: false);
     expect(ref.read(webSearchEnabledProvider), isFalse);
+
+    setComposerOverflowSelection(ref, actionId: action, selected: true);
+    toggleComposerOverflowSelection(ref, ComposerOverflowActionIds.webSearch);
+    await tester.pump();
+    expect(ref.read(webSearchEnabledProvider), isTrue);
+    expect(ref.read(toolIdsInUseProvider), isEmpty);
+    expect(ref.read(selectedToolIdsProvider), ['local_mcp:home']);
+    toggleComposerOverflowSelection(ref, ComposerOverflowActionIds.webSearch);
+    await tester.pump();
+    expect(ref.read(toolIdsInUseProvider), ['local_mcp:home']);
+    setComposerOverflowSelection(ref, actionId: action, selected: false);
 
     PreferencesStore.debugOverride(_RejectWrites());
     var notices = 0;

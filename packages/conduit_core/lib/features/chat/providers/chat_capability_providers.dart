@@ -434,7 +434,9 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   bool? _serverPick;
   bool _pausedChoice = false;
   String? _directKey;
-  bool _blockedByMcp = false;
+  bool _hasConflictingTools = false;
+  bool _searchPickedLast = false;
+  bool? _turnPick;
   Object? _session;
 
   @override
@@ -442,10 +444,16 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     // Another chat or account starts from the default again.
     final session = ref.watch(chatPicksSessionProvider);
     final key = _directWebSearchKey(ref);
+    if (_directKey != key) {
+      _searchPickedLast = false;
+      _turnPick = null;
+    }
     _directKey = key;
     if (!identical(session, _session)) {
       _session = session;
+      _searchPickedLast = false;
       _serverPick = null;
+      _turnPick = null;
       _directPicks.clear();
     }
     final directPick = _directPicks[key];
@@ -458,7 +466,7 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     final mode = key == null
         ? null
         : ref.watch(selectedDirectWebSearchModeProvider);
-    _blockedByMcp =
+    _hasConflictingTools =
         mode == DirectWebSearchMode.providerHosted &&
         ref
             .watch(selectedToolIdsProvider)
@@ -466,8 +474,9 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     final choice = key == null
         ? _serverPick ?? fallback
         : directPick ?? saved ?? fallback;
-    _pausedChoice = _blockedByMcp && choice;
-    if (_blockedByMcp) return false;
+    if (!_hasConflictingTools) _searchPickedLast = false;
+    _pausedChoice = _hasConflictingTools && !_searchPickedLast && choice;
+    if (_pausedChoice) return false;
     if (saved != true || directPick != null) return choice;
     return mode == DirectWebSearchMode.onDevice ||
         mode == DirectWebSearchMode.providerHosted;
@@ -481,7 +490,9 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   /// Regeneration can answer with a different model from the composer.
   bool enabledForModel(Model? model) {
     if (model == null) return false;
-    if (identical(model, ref.read(selectedModelProvider))) return state;
+    if (_session == null || identical(model, ref.read(selectedModelProvider))) {
+      return state;
+    }
     final registry = ref.read(directModelRegistryProvider);
     final id = registry.deviceModelPreferenceId(model);
     final key = id == null
@@ -496,10 +507,11 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
       model: model,
     );
     if (key == null) return _serverPick ?? defaults.webSearchEnabled;
-    final enabled =
-        _directPicks[key] ??
-        PreferencesStore.getBool(key) ??
-        defaults.webSearchEnabled;
+    final choice = _directPicks[key] ?? PreferencesStore.getBool(key);
+    // A transient turn request can apply to another answering model.
+    // A saved composer preference belongs only to its own model.
+    if (choice == null && _turnPick != null) return _turnPick!;
+    final enabled = choice ?? defaults.webSearchEnabled;
     if (!enabled) return false;
     final mode = directWebSearchModeFor(
       binding: registry.resolve(model)!,
@@ -523,7 +535,7 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
   /// A failed save still applies to this chat. Let the composer report it.
   Future<bool> setFromComposer(bool value) async {
     final key = _directKey;
-    set(value);
+    _apply(value);
     if (key == null) return true;
     try {
       await PreferencesStore.putChecked(key, value);
@@ -538,24 +550,49 @@ class WebSearchEnabledNotifier extends Notifier<bool> {
     }
   }
 
-  void set(bool value) {
+  void set(bool value) => _apply(value, turnPick: value);
+
+  void _apply(bool value, {bool? turnPick}) {
+    _turnPick = turnPick;
     final key = _directKey;
     if (key == null) {
       _serverPick = value;
     } else {
       _directPicks[key] = value;
     }
-    _pausedChoice = _blockedByMcp && value;
-    state = value && !_blockedByMcp;
+    // An explicit search tap rests the picked MCP tools without clearing them.
+    _searchPickedLast = value && _hasConflictingTools;
+    _pausedChoice = false;
+    state = value;
+  }
+
+  void preferLocalTools() {
+    if (_directKey == null) {
+      set(false);
+    } else {
+      _searchPickedLast = false;
+      ref.invalidateSelf();
+    }
   }
 
   /// As [ImageGenerationEnabledNotifier.pick].
-  bool? get pick => _picked;
+  bool? get pick => _directKey == null ? _serverPick : _directPicks[_directKey];
 
   /// As [ImageGenerationEnabledNotifier.restorePick].
   void restorePick(bool? pick) {
-    _picked = pick;
-    state = pick ?? ref.read(_chatFeatureDefaultsProvider).webSearchEnabled;
+    if (pick != null) {
+      _apply(pick);
+      return;
+    }
+    final key = _directKey;
+    if (key == null) {
+      _serverPick = null;
+    } else {
+      _directPicks.remove(key);
+    }
+    _searchPickedLast = false;
+    _turnPick = null;
+    ref.invalidateSelf();
   }
 }
 

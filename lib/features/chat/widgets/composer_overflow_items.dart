@@ -858,9 +858,9 @@ void setComposerOverflowSelection(
     }
     if (toolId.startsWith(kDirectMcpToolIdPrefix)) {
       ref.read(imageGenerationEnabledProvider.notifier).set(false);
-      // Direct search derives temporary suppression from the selected tools.
-      if (ref.read(selectedDirectWebSearchModeProvider) == null) {
-        ref.read(webSearchEnabledProvider.notifier).set(false);
+      if (ref.read(selectedDirectWebSearchModeProvider) !=
+          DirectWebSearchMode.onDevice) {
+        ref.read(webSearchEnabledProvider.notifier).preferLocalTools();
       }
     }
   } else if (alreadySelected) {

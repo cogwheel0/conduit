@@ -1200,7 +1200,10 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
         toggleComposerOverflowSelection(
           ref,
           id,
-          onWebSearchSaveFailed: _showWebSearchSaveFailure,
+          onWebSearchSaveFailed: () => _showComposerNotice(
+            AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
+            type: AdaptiveSnackBarType.error,
+          ),
         );
         return;
     }
@@ -4255,12 +4258,8 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
               ? CupertinoIcons.search
               : Icons.search;
           void handleTap() {
-            setComposerOverflowSelection(
-              ref,
-              actionId: ComposerOverflowActionIds.webSearch,
-              selected: !webSearchEnabled,
-              onWebSearchSaveFailed: _showWebSearchSaveFailure,
-            );
+            final notifier = ref.read(webSearchEnabledProvider.notifier);
+            notifier.set(!webSearchEnabled);
           }
 
           quickPills.add(
@@ -6488,14 +6487,6 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
     if (!mounted) return;
     if (widget.nativePage?.composerNotice(message) ?? false) return;
     AdaptiveSnackBar.show(context, message: message, type: type);
-  }
-
-  void _showWebSearchSaveFailure() {
-    if (!mounted || _isDeactivated) return;
-    _showComposerNotice(
-      AppLocalizations.of(context)!.personalToolSettingsSaveFailed,
-      type: AdaptiveSnackBarType.error,
-    );
   }
 
   void _showRecordingSaveFailure(ComposerRecordingSession recording) {
