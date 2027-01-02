@@ -43,6 +43,8 @@ struct Person {
     email: Option<String>,
     /// [`DraftsRead::person_of`] the account.
     drafts: u64,
+    /// [`DraftsRead::read_in`] the sitting, once they were: what a next sign-in is known by.
+    kept_in: Option<String>,
     sitting: Sitting,
 }
 
@@ -50,6 +52,8 @@ struct Person {
 pub struct Whose {
     accounts: Entity<AccountsStore>,
     person: Option<Person>,
+    /// The daemon's word for the sign-in the same person had before.
+    before: Option<String>,
 }
 
 impl Whose {
@@ -57,6 +61,7 @@ impl Whose {
         Self {
             accounts,
             person: None,
+            before: None,
         }
     }
 
@@ -69,6 +74,12 @@ impl Whose {
         }
     }
 
+    /// After [`Turn::Same`], whether what was typed in `sitting` is that person's: one that
+    /// was over before anybody knew whose it was can have been another's.
+    pub fn typed(&self, sitting: &Sitting, cx: &App) -> bool {
+        sitting.lasts(cx) || sitting.word == self.before
+    }
+
     /// Looks who has the account, as [`AccountsStore`] or [`DraftsRead`] changed.
     pub fn look(&mut self, cx: &App) -> Turn {
         let store = self.accounts.read(cx);
@@ -77,11 +88,13 @@ impl Whose {
         };
         let sitting = self.sitting(cx);
         let active = list.active_account_id.clone();
-        let now = Person {
+        let mut now = Person {
             email: (store.active())
                 .and_then(|account| account.user.as_ref())
                 .and_then(|user| user.email.clone()),
             drafts: DraftsRead::person_of(active.as_deref(), cx),
+            kept_in: (active.as_deref().zip(sitting.word.as_deref()))
+                .and_then(|(account, word)| DraftsRead::read_in(account, word, cx)),
             accounts: (store.scope_key(), active),
             sitting,
         };
@@ -99,16 +112,21 @@ impl Whose {
             self.person = Some(now);
             return Turn::Another;
         }
-        // A new sign-in can be another person's. The account's stored drafts tell.
-        let word = &now.sitting.word;
-        if *word != before.sitting.word
-            && !(now.accounts.1.as_deref().zip(word.as_deref()))
-                .is_some_and(|(account, word)| DraftsRead::sure(account, word, cx))
-        {
-            return Turn::Unsure;
-        }
+        // A new sign-in can be another person's. Only the account's stored drafts tell,
+        // and where none were read in the last one, nothing ever will.
+        let turn = if now.sitting.word == before.sitting.word {
+            now.kept_in = now.kept_in.or_else(|| before.kept_in.clone());
+            Turn::Same
+        } else {
+            match (&before.kept_in, &now.kept_in) {
+                (Some(_), None) => return Turn::Unsure,
+                (Some(before), Some(now)) if before == now => Turn::Same,
+                _ => Turn::Another,
+            }
+        };
+        self.before = before.sitting.word.clone();
         self.person = Some(now);
-        Turn::Same
+        turn
     }
 }
 
@@ -163,6 +181,7 @@ mod tests {
         };
         assert_eq!(shows(Some(of("a", "Avery", "one")), cx), Turn::Same);
         read("one", "averys", cx);
+        assert_eq!(shows(Some(of("a", "Avery", "one")), cx), Turn::Same);
         assert_eq!(shows(None, cx), Turn::Unsure);
         assert_eq!(shows(Some(of("a", "Avery", "two")), cx), Turn::Unsure);
         read("two", "averys", cx);
@@ -177,5 +196,12 @@ mod tests {
         assert_eq!(shows(Some(of("a", "Casey", "four")), cx), Turn::Another);
         assert_eq!(shows(Some(of("b", "Casey", "five")), cx), Turn::Another);
         assert_eq!(shows(Some(list(vec![])), cx), Turn::Another, "signed out");
+
+        // Nothing was read that the next sign-in could be known by.
+        assert_eq!(shows(Some(of("a", "Avery", "six")), cx), Turn::Another);
+        assert_eq!(shows(Some(of("a", "Avery", "seven")), cx), Turn::Another);
+        read("seven", "blakes", cx);
+        assert_eq!(shows(Some(of("a", "Avery", "seven")), cx), Turn::Same);
+        assert_eq!(shows(Some(of("a", "Avery", "eight")), cx), Turn::Unsure);
     }
 }

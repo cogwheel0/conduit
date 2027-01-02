@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/settings_pages/settings_pages.dart'
     as core;
@@ -263,6 +264,13 @@ class CoreSettingsPages extends SettingsPageModule {
   /// then was made on an earlier visit.
   final Map<String, ({int queuedBefore, int visit})> _visits = {};
 
+  /// When the refusal came that a page on screen says.
+  final Map<String, DateTime> _refusedAt = {};
+
+  /// A page is still watched while it slides away: a refusal it said for no longer
+  /// than this can have gone unseen.
+  static const _seenAfter = Duration(seconds: 1);
+
   ProviderSubscription<bool>? _advanced;
   ProviderSubscription<String?>? _user;
   ProviderSubscription<String?>? _server;
@@ -474,23 +482,40 @@ class CoreSettingsPages extends SettingsPageModule {
     return true;
   }
 
-  /// Says that the prompt of model page [pageId] was refused, where that page isn't
-  /// there to say so.
+  /// Whether the page [pageId] is there and says itself that its prompt was refused.
+  /// One that is loading, failed or can only be read has no place for that.
+  bool _saysRefused(String pageId) => _watched[pageId]?.read()?.edited ?? false;
+
+  /// Says that the prompt of model page [pageId] was refused, where that page doesn't.
   Future<void> _sayRefused(String pageId, AppLocalizations l10n) async {
-    if (_watched.containsKey(pageId)) return;
     final model = core.refusedModelPrompt(_ref, pageId);
     if (model == null) return;
+    if (_saysRefused(pageId)) {
+      _refusedAt[pageId] = clock.now();
+      return;
+    }
     final prompt = l10n.modelSystemPromptTitle(model);
     await _ref
         .read(settingsSurfaceProvider)
         .say(l10n, l10n.wordsNotSaved(prompt), isError: true);
   }
 
+  /// The words of a refusal that the page [pageId] said go with it, as it asked
+  /// first. Those nobody saw refused stay.
+  void _leavePrompt(String pageId) {
+    if (!_saysRefused(pageId)) return;
+    final since = _refusedAt.remove(pageId);
+    if (since == null || clock.now().difference(since) >= _seenAfter) {
+      core.leftModelPromptPage(_ref, pageId);
+      return;
+    }
+    final l10n = _l10n!;
+    scheduleMicrotask(() => unawaited(_sayRefused(pageId, l10n)));
+  }
+
   @override
   void pageLeft(String detailId) {
-    if (_watched.containsKey(detailId)) {
-      core.leftModelPromptPage(_ref, detailId);
-    }
+    _leavePrompt(detailId);
     _watched.remove(detailId)?.close();
     _drawn.remove(detailId);
     if (_watched.isEmpty) _unfollow();
@@ -499,7 +524,7 @@ class CoreSettingsPages extends SettingsPageModule {
   @override
   void settingsClosed() {
     for (final MapEntry(key: id, value: watch) in _watched.entries) {
-      core.leftModelPromptPage(_ref, id);
+      _leavePrompt(id);
       watch.close();
     }
     _watched.clear();

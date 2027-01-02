@@ -28,6 +28,10 @@ pub struct Unsaved {
     /// The server didn't take it; else it is on its way.
     pub refused: bool,
     number: u64,
+    /// What its page calls it.
+    title: String,
+    /// Refused while it wasn't known whether its person is still there.
+    untold: bool,
     typed_in: Sitting,
 }
 
@@ -42,6 +46,9 @@ pub struct PromptAnswered {
     pub theirs: bool,
 }
 
+/// Another person has the account: what a page shows of the last one's goes.
+pub struct AnotherPerson;
+
 pub struct PromptsStore {
     rpc: Rpc,
     unsaved: HashMap<PromptOf, Unsaved>,
@@ -52,6 +59,7 @@ pub struct PromptsStore {
 }
 
 impl EventEmitter<PromptAnswered> for PromptsStore {}
+impl EventEmitter<AnotherPerson> for PromptsStore {}
 
 impl PromptsStore {
     pub fn new(rpc: Rpc, accounts: Entity<AccountsStore>, cx: &mut Context<Self>) -> Self {
@@ -108,6 +116,8 @@ impl PromptsStore {
             text,
             refused: false,
             number,
+            title: title.clone(),
+            untold: false,
             typed_in: self.whose.sitting(cx),
         };
         self.unsaved.insert(of.clone(), unsaved);
@@ -129,7 +139,10 @@ impl PromptsStore {
                 if kept {
                     s.unsaved.remove(&of);
                 }
-                let theirs = s.unsaved.get(&of).is_none_or(|u| u.typed_in.lasts(cx));
+                let theirs = s.unsaved.get_mut(&of).is_none_or(|u| {
+                    u.untold = !u.typed_in.lasts(cx);
+                    !u.untold
+                });
                 cx.emit(PromptAnswered {
                     of,
                     kept,
@@ -156,11 +169,24 @@ impl PromptsStore {
             Turn::Unsure => {}
             Turn::Same => {
                 let now = self.whose.sitting(cx);
-                for unsaved in self.unsaved.values_mut() {
+                let whose = &self.whose;
+                self.unsaved.retain(|_, u| whose.typed(&u.typed_in, cx));
+                for (of, unsaved) in &mut self.unsaved {
                     unsaved.typed_in = now.clone();
+                    if std::mem::take(&mut unsaved.untold) {
+                        cx.emit(PromptAnswered {
+                            of: of.clone(),
+                            kept: false,
+                            title: unsaved.title.clone(),
+                            theirs: true,
+                        });
+                    }
                 }
             }
-            Turn::Another => self.unsaved.retain(|_, u| u.typed_in.lasts(cx)),
+            Turn::Another => {
+                self.unsaved.retain(|_, u| u.typed_in.lasts(cx));
+                cx.emit(AnotherPerson);
+            }
         }
         if !self.unsaved.is_empty() || !self.on_page.is_empty() {
             cx.notify();
@@ -273,5 +299,73 @@ mod tests {
         adopt("b", "Blake", true, cx);
         adopt("a", "Avery", true, cx);
         assert_eq!(words(cx), None, "another account since");
+    }
+
+    /// A refusal that came while it wasn't known who has the account is told once it is,
+    /// to the same person. What was typed meanwhile, in a sign-in that is over by then, can
+    /// be another's.
+    #[gpui_kit::test]
+    fn a_refusal_waits_until_its_person_is_known(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+
+        let daemon = FakeDaemon::new();
+        let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+        let of = |word: &str| conduit_protocol::AccountList {
+            in_charge: word.into(),
+            ..list(vec![account("a", "Avery", true, true)])
+        };
+        let sign_in = |word: &str, cx: &mut TestAppContext| {
+            accounts.update(cx, |a, cx| a.adopt(of(word), cx));
+            cx.run_until_parked();
+        };
+        let read = |word: &'static str, cx: &mut TestAppContext| {
+            daemon.returns::<methods::AccountsList>(of(word));
+            let rpc = daemon.rpc();
+            cx.update(|cx| {
+                DraftsRead::signed_in("a", word, cx);
+                cx.spawn(async move |cx| DraftsRead::say("a", word, "averys", &rpc, cx).await)
+            })
+            .detach();
+            cx.run_until_parked();
+        };
+        sign_in("one", cx);
+        let store = cx.new(|cx| PromptsStore::new(daemon.rpc(), accounts.clone(), cx));
+        let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        cx.update(|cx| {
+            let told = told.clone();
+            cx.subscribe(&store, move |_, answered: &PromptAnswered, _| {
+                told.borrow_mut()
+                    .push((answered.title.clone(), answered.theirs));
+            })
+            .detach();
+        });
+        let save = |of: PromptOf, title: &str, cx: &mut TestAppContext| {
+            let title = title.to_string();
+            store.update(cx, |s, cx| s.save(of, title, "Be curt.".into(), cx));
+            cx.run_until_parked();
+        };
+        let model = PromptOf::Model("m".into());
+        let refused = |of: &PromptOf, cx: &mut TestAppContext| {
+            store.read_with(cx, |s, cx| s.unsaved(of, cx).map(|u| u.refused))
+        };
+        read("one", cx);
+        let held = daemon.hold::<methods::SettingsSetAccount>();
+        daemon.once::<methods::SettingsSetAccount>(Err(refusal()));
+        save(PromptOf::Own, "own", cx);
+        sign_in("two", cx);
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(refused(&PromptOf::Own, cx), None);
+        daemon.once::<methods::SettingsSetModelPrompt>(Err(refusal()));
+        save(model.clone(), "model", cx);
+        assert_eq!(refused(&model, cx), Some(true));
+
+        sign_in("three", cx);
+        read("three", cx);
+        assert_eq!(refused(&PromptOf::Own, cx), Some(true));
+        assert_eq!(refused(&model, cx), None);
+        let own = |theirs| ("own".to_string(), theirs);
+        let all = [own(false), ("model".to_string(), true), own(true)];
+        assert_eq!(*told.borrow(), all);
     }
 }

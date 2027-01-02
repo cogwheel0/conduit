@@ -28,7 +28,7 @@ use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::memories::{Reading, Refused};
-use crate::stores::prompts::{PromptAnswered, PromptOf};
+use crate::stores::prompts::{AnotherPerson, PromptAnswered, PromptOf};
 use crate::stores::session::SessionEvent;
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
@@ -148,6 +148,18 @@ impl PersonalizationPane {
                     this.prompt_note = Some(answered.kept);
                     cx.notify();
                 }
+            },
+        )
+        .detach();
+        cx.subscribe_in(
+            &stores.prompts,
+            window,
+            |this: &mut Self, _, _: &AnotherPerson, window, cx| {
+                this.account = None;
+                this.prompt_note = None;
+                this.system_prompt
+                    .update(cx, |s, cx| s.set_value("", window, cx));
+                this.read_account(window, cx);
             },
         )
         .detach();
@@ -1172,6 +1184,21 @@ mod tests {
         assert_eq!(told, 1);
         let again = page(vcx);
         assert_eq!(shown(&again, vcx), ("Be curt.".into(), Some(false)));
+
+        // The page is still open as another person signs in to the account.
+        let sign_in = |word: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            use crate::stores::accounts::tests::{account, list};
+            let list = conduit_protocol::AccountList {
+                in_charge: word.into(),
+                ..list(vec![account("a", "Avery", true, true)])
+            };
+            (stores.accounts).update(vcx, |a, cx| a.adopt(list, cx));
+            vcx.run_until_parked();
+        };
+        sign_in("one", vcx);
+        assert_eq!(shown(&again, vcx), ("Be curt.".into(), Some(false)));
+        sign_in("two", vcx);
+        assert_eq!(shown(&again, vcx), ("Old".into(), None));
     }
 
     fn memories(items: serde_json::Value) -> serde_json::Value {

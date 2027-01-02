@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
@@ -691,6 +692,115 @@ void main() {
     check(shown()).deepEquals(['Be brief.']);
     check(rig.said).length.equals(1);
   });
+
+  for (final closes in [false, true]) {
+    test(
+      "a model's prompt refused as its page goes is told, and is there on the "
+      'next visit${closes ? ', Settings closed' : ''}',
+      () async {
+        var now = DateTime(2030);
+        await withClock(Clock(() => now), () async {
+          final rig = _rig();
+          when(() => rig.api.getModelRecord('m1')).thenAnswer(
+            (_) async => {
+              'write_access': true,
+              'params': {'system': 'Be brief.'},
+            },
+          );
+          when(() => rig.api.updateModelSystemPrompt('m1', any()))
+              .thenAnswer((_) async => throw StateError('refused'));
+          final page = settingsModelPromptPageId('m1');
+          List<Object?> shown() => [
+            for (final row in _rows(
+              rig.patches.lastWhere((patch) => patch.detailId == page),
+            ))
+              row.value,
+          ];
+          Future<void> visit() async {
+            await rig.pages.hydrate(page, _l10n);
+            await pumpEventQueue();
+          }
+
+          Future<void> save() async {
+            await rig.pages.handleChange(
+              'model-system-prompt:m1',
+              'Be curt.',
+              _l10n,
+            );
+            await pumpEventQueue();
+          }
+
+          void leave() =>
+              closes ? rig.pages.settingsClosed() : rig.pages.pageLeft(page);
+          await visit();
+          await save();
+          check(rig.said).isEmpty();
+          now = now.add(const Duration(milliseconds: 300));
+          leave();
+          await pumpEventQueue();
+          check(rig.said).deepEquals([
+            _l10n.wordsNotSaved(_l10n.modelSystemPromptTitle('Model One')),
+          ]);
+          await visit();
+          check(shown()).deepEquals([null, null, 'Be curt.']);
+
+          // There long enough to be seen, it goes with the page.
+          await save();
+          now = now.add(const Duration(seconds: 5));
+          leave();
+          await visit();
+          check(shown()).deepEquals(['Be brief.']);
+          check(rig.said).length.equals(1);
+        });
+      },
+    );
+  }
+
+  test(
+    "a model's prompt refused on a page that has no field for it is told, and "
+    'kept',
+    () async {
+      final rig = _rig();
+      var writable = true;
+      when(() => rig.api.getModelRecord('m1')).thenAnswer(
+        (_) async => {
+          'write_access': writable,
+          'params': {'system': 'Be brief.'},
+        },
+      );
+      final answer = Completer<Map<String, dynamic>?>();
+      when(() => rig.api.updateModelSystemPrompt('m1', any()))
+          .thenAnswer((_) => answer.future);
+      final page = settingsModelPromptPageId('m1');
+      Future<void> visit() async {
+        await rig.pages.hydrate(page, _l10n);
+        await pumpEventQueue();
+      }
+
+      await visit();
+      final saving = rig.pages.handleChange(
+        'model-system-prompt:m1',
+        'Be curt.',
+        _l10n,
+      );
+      await pumpEventQueue();
+      rig.pages.pageLeft(page);
+      writable = false;
+      await visit();
+      answer.completeError(StateError('refused'));
+      await saving;
+      await pumpEventQueue();
+      check(rig.said).length.equals(1);
+      rig.pages.pageLeft(page);
+      writable = true;
+      await visit();
+      final rows = _rows(
+        rig.patches.lastWhere((patch) => patch.detailId == page),
+      );
+      check(rows.last.value).equals('Be curt.');
+      check(rig.said).length.equals(1);
+    },
+  );
 
   test(
     "a page holding a text field is taken off the sheet when another "

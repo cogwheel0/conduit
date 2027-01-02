@@ -31,7 +31,7 @@ use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
-use crate::stores::prompts::PromptOf;
+use crate::stores::prompts::{AnotherPerson, PromptOf};
 use crate::stores::session::SessionEvent;
 use crate::views::forms;
 
@@ -141,6 +141,14 @@ impl ChatsPane {
         cx.observe_in(&stores.prompts, window, |this: &mut Self, _, window, cx| {
             this.show_refused(window, cx)
         })
+        .detach();
+        cx.subscribe(
+            &stores.prompts,
+            |this: &mut Self, _, _: &AnotherPerson, cx| {
+                this.editor = None;
+                cx.notify();
+            },
+        )
         .detach();
         cx.on_release(|this: &mut Self, cx| this.leaves_prompts(cx))
             .detach();
@@ -356,6 +364,8 @@ impl ChatsPane {
         });
         cx.notify();
         if let (Some(unsaved), Some(editor)) = (unsaved, self.editor.as_mut()) {
+            // Still on its way, this editor says what becomes of it.
+            self.stores.prompts.update(cx, |p, _| p.on_page.insert(of));
             editor.error = unsaved.refused;
             editor.prompt = Some(ModelPrompt {
                 model_id,
@@ -417,9 +427,19 @@ impl ChatsPane {
         cx.notify();
     }
 
-    /// Refused words are in their editor again, unless another one is open.
+    /// Refused words are in their editor again, unless another one is open. Where theirs
+    /// is, it says so and keeps what was typed since.
     fn show_refused(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.editor.is_some() {
+        if let Some(editor) = &mut self.editor {
+            let of = PromptOf::Model(editor.model_id.clone());
+            let prompts = self.stores.prompts.read(cx);
+            if prompts.on_page.contains(&of)
+                && prompts.unsaved(&of, cx).is_some_and(|u| u.refused)
+                && !editor.error
+            {
+                editor.error = true;
+                cx.notify();
+            }
             return;
         }
         if let Some(id) = self.stores.prompts.read(cx).refused_on_page(cx) {
@@ -1311,6 +1331,15 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(shown(vcx), of("alpha", "Be curt.", true));
+        assert_eq!(told(vcx), 0);
+
+        // Refused with its editor open again: that says it.
+        let held = daemon.hold::<methods::SettingsSetModelPrompt>();
+        save("Be brief.", vcx);
+        open("alpha", vcx);
+        held.release();
+        vcx.run_until_parked();
+        assert_eq!(shown(vcx), of("alpha", "Be brief.", true));
         assert_eq!(told(vcx), 0);
 
         let held = daemon.hold::<methods::SettingsSetModelPrompt>();

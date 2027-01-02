@@ -71,11 +71,11 @@ impl DraftsRead {
         now.unsure
     }
 
-    /// Whether whoever signed in to `account` last, in the sign-in `word`, is known to be
-    /// its person ([`Self::person_of`]).
-    pub fn sure(account: &str, word: &str, cx: &App) -> bool {
+    /// The stored drafts that whoever signed in to `account` last has, as they were read
+    /// in that sign-in, `word`.
+    pub fn read_in(account: &str, word: &str, cx: &App) -> Option<String> {
         let known = (cx.try_global::<Self>()).and_then(|read| read.of.get(account));
-        known.is_some_and(|a| a.signed_in == word && !a.unsure && a.kept_in.is_some())
+        (known.filter(|a| a.signed_in == word && !a.unsure)).and_then(|a| a.kept_in.clone())
     }
 
     /// Another person has `account`.
