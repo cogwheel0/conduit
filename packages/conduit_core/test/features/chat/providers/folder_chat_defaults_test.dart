@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
+import 'package:clock/clock.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/auth/auth_state_manager.dart';
@@ -41,6 +42,7 @@ import 'lost_direct_model_test.dart' show localId;
 import '../../../support/on_fake_time.dart';
 
 part 'folder_chat_defaults_fakes.dart';
+part 'folder_first_message_cases.dart';
 
 void main() {
   late AppDatabase db;
@@ -74,6 +76,7 @@ void main() {
     String pendingFolder = 'f-1',
     bool lean = false,
     Future<Model?>? defaultModel,
+    AppSettings settings = const AppSettings(),
   }) async {
     await db.foldersDao.replaceServerFolders([
       _folder('f-1', modelIds: saved, lean: lean),
@@ -101,7 +104,7 @@ void main() {
         activeConversationProvider.overrideWith(() => _Active(active)),
         modelsProvider.overrideWith(() => _GatedModels(modelsGate)),
         optimizedStorageServiceProvider.overrideWithValue(storage),
-        appSettingsProvider.overrideWithValue(const AppSettings()),
+        appSettingsProvider.overrideWithValue(settings),
         isAuthLoadingProvider2.overrideWithValue(false),
         settledActiveAccountIdProvider.overrideWith(_Account.new),
         authStatusProvider.overrideWithValue(AuthStatus.authenticated),
@@ -798,6 +801,14 @@ void main() {
       check(c.read(folderDraftModelNoticeProvider)).isNull();
     });
   });
+
+  _firstMessageTests(
+    () => api,
+    ({required saved, required lean, required settings}) {
+      modelsGate = Completer()..complete(_offered);
+      return draftIn(saved: saved, lean: lean, settings: settings);
+    },
+  );
 
   group('the folder chosen for new chats', () {
     /// A new chat begun nowhere in particular, with `f-1` chosen.
