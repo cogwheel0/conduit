@@ -549,6 +549,7 @@ mod columns;
 mod columns_edges;
 mod columns_followups;
 mod list_tree;
+mod model;
 mod recording;
 mod saving;
 mod still;

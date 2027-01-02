@@ -1475,6 +1475,13 @@ impl Render for MainWindow {
                         .update(cx, |p, cx| p.open_tool_settings(window, cx));
                 }))
             })
+            // A note being enhanced, before the app stops a chat's answer.
+            .on_action(cx.listener(|this, _: &StopGenerating, _, cx| {
+                let note = this.area_pane.read(cx).notes.read(cx).note_pane().cloned();
+                if !note.is_some_and(|note| note.update(cx, |n, cx| n.stop_enhancing(cx))) {
+                    cx.propagate();
+                }
+            }))
             .map(|d| crate::menus::app_commands(d, &settings, &speech, cx))
             .map(|d| self.takes_side_pane(d, cx))
             .relative()
@@ -3947,3 +3954,5 @@ mod keyboard_lost_tests;
 
 #[cfg(test)]
 mod comes_back_tests;
+#[cfg(test)]
+mod note_stop_tests;
