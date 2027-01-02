@@ -20,6 +20,7 @@ final class _QuietCall {
         onAssistantPlaceholderCreated,
         agreed,
       }) async {
+        if (refuses case final error?) throw error;
         sent.add(text);
       },
       AppSettings(voiceBargeInEnabled: bargeIn),
@@ -32,6 +33,9 @@ final class _QuietCall {
   final input = _FakeVoiceInputService();
   final tts = _FakeTextToSpeechService()..holdCompletion = true;
   final sent = <String>[];
+
+  /// What the next send throws instead.
+  Object? refuses;
   late final ProviderContainer container;
 
   _FakeChatVoiceAudioSessionCoordinator get audio =>

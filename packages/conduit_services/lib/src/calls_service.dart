@@ -570,6 +570,8 @@ final class CallsService {
     null => null,
     ChatVoiceModeNotice.transcriptionFailed => CallNotice.transcriptionFailed,
     ChatVoiceModeNotice.replyIncomplete => CallNotice.replyIncomplete,
+    // The Mac's own send keeps none waiting yet (`TurnsService`).
+    ChatVoiceModeNotice.wordsWait ||
     ChatVoiceModeNotice.transcriptNotSaved => CallNotice.transcriptNotSaved,
     ChatVoiceModeNotice.nothingHeard => CallNotice.nothingHeard,
     ChatVoiceModeNotice.holdTooLong => CallNotice.holdTooLong,

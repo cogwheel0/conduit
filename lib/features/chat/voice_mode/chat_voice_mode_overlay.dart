@@ -59,6 +59,7 @@ class ChatVoiceModeOverlay extends ConsumerWidget {
             isError: switch (notice) {
               ChatVoiceModeNotice.transcriptionFailed ||
               ChatVoiceModeNotice.replyIncomplete ||
+              ChatVoiceModeNotice.wordsWait ||
               ChatVoiceModeNotice.transcriptNotSaved => true,
               ChatVoiceModeNotice.nothingHeard ||
               ChatVoiceModeNotice.holdTooLong => false,

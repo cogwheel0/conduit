@@ -102,6 +102,8 @@ part 'chat_voice_mode_pause_cases.dart';
 part 'chat_voice_mode_realtime_hold_cases.dart';
 part 'chat_voice_mode_waits_cases.dart';
 
+part 'chat_voice_mode_talk_over_cases.dart';
+
 // Moved from the Flutter app's test/features/chat/voice_mode/ with the
 // controller. The fakes implement the voice-mode ports the app binds; the
 // launcher tests stay in the Flutter app, which owns navigation.
@@ -2162,6 +2164,8 @@ void main() {
   _pauseTests();
   _waitsTests();
 
+  _talkOverTests();
+
   for (final (:bargeIn, :serverRecorder, :voiceChat) in const [
     (bargeIn: false, serverRecorder: false, voiceChat: false),
     (bargeIn: true, serverRecorder: false, voiceChat: true),
@@ -4191,6 +4195,8 @@ class _FakeTextToSpeechService implements VoiceModeSpeech {
   void emitCompleted() {
     _events.add(const TtsCompleted());
   }
+
+  void emitResumed() => _events.add(const TtsResumed());
 
   void emitStarted() {
     _events.add(const TtsStarted());

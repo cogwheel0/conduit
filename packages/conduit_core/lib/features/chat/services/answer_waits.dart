@@ -19,9 +19,3 @@ bool answerWaitsForPerson(ChatMessage answer, {required bool asksHere}) {
   final decision = metadata?[kHermesDecisionMeta];
   return decision is Map && decision['state'] == 'pending';
 }
-
-/// Whether [answer], which waited for the person as it was being written, can
-/// still be given what it asked for. One that was stopped keeps its card, but
-/// only what Open WebUI asks in a finished answer can be answered then.
-bool answerCanStillWait(ChatMessage answer) =>
-    answer.isStreaming || findPendingOpenWebUiToolPrompt([answer]) != null;
