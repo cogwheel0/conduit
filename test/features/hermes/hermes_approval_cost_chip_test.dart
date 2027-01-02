@@ -63,6 +63,52 @@ void main() {
     expect(picked, ['once']);
   });
 
+  testWidgets('at a large text size what is approved scrolls between its title '
+      'and its buttons', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 1100);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final shown = hermesApprovalPresentation(_overLimit, null);
+    await tester.pumpWidget(
+      _app(
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: HermesApprovalCard(
+            state: HermesApprovalState.pending,
+            summary: shown.summary,
+            cost: shown.cost,
+            choices: const ['once', 'deny'],
+            onChoice: (_) {},
+            onDecision: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    void expectInSight() {
+      expect(tester.getRect(find.text('Approval Required')).top, isPositive);
+      for (final button in ['Allow Once', 'Deny']) {
+        expect(find.text(button).hitTestable(), findsOneWidget);
+      }
+    }
+
+    final text = find.textContaining('wants to run.');
+    final warning = find.byKey(const ValueKey('hermes-approval-over-limit'));
+    final list = tester.getRect(find.byType(Scrollable).last);
+    expectInSight();
+    expect(tester.getRect(text).top, greaterThanOrEqualTo(list.top));
+    expect(tester.getRect(warning).bottom, greaterThan(list.bottom));
+    await tester.dragFrom(list.center, const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(warning).bottom, lessThanOrEqualTo(list.bottom));
+    expectInSight();
+  });
+
   testWidgets('a REST card shows the price its run kept', (tester) async {
     final shown = hermesApprovalPresentation(
       "Server 'mesh-studio' is configured 'trust: untrusted'.",

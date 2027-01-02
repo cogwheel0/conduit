@@ -903,11 +903,13 @@ class ConduitInput extends StatelessWidget {
         if (label != null) ...[
           Row(
             children: [
-              Text(
-                label!,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: context.conduitTheme.textPrimary,
+              Flexible(
+                child: Text(
+                  label!,
+                  style: AppTypography.standard.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: context.conduitTheme.textPrimary,
+                  ),
                 ),
               ),
               if (isRequired) ...[

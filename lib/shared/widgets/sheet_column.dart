@@ -118,8 +118,11 @@ class _SheetColumnState extends State<SheetColumn> {
     }
     // The controller can't change hands during the drag it leads.
     if (_pinned case final pinned? when _moving) return pinned;
-    // A sheet that can be dragged higher needs only enough of its list for that.
-    final body = widget.controller == null ? 72 * large : TouchTarget.minimum;
+    // At normal text size a sheet that can be dragged higher needs only enough
+    // of its list for that.
+    final body = widget.controller != null && large == 1
+        ? TouchTarget.minimum
+        : 72 * large;
     return height >= _parts + body;
   }
 

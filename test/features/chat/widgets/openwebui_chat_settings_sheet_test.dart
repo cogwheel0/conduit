@@ -921,6 +921,12 @@ void main() {
       expect(tester.getTopLeft(closeButton()).dy, greaterThanOrEqualTo(0));
       expect(saveEnabled(tester), isTrue);
 
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(saveButton());
+      await tester.pumpAndSettle();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
       keyboard(tester, up: false);
       await tester.pumpAndSettle();
       await activateButton(tester, saveButton());

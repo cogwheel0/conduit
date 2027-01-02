@@ -21,6 +21,7 @@ import 'package:conduit_core/features/channels/providers/channel_members_provide
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/workspace/models/workspace_common.dart';
 import 'package:conduit_core/utils/user_avatar_utils.dart';
+
 import 'channel_read_state.dart';
 
 /// Searchable, paged list of a channel's members, with Add and Remove for
@@ -422,8 +423,7 @@ class ChannelAddMembersSheet extends ConsumerStatefulWidget {
       _ChannelAddMembersSheetState();
 }
 
-class _ChannelAddMembersSheetState
-    extends ConsumerState<ChannelAddMembersSheet>
+class _ChannelAddMembersSheetState extends ConsumerState<ChannelAddMembersSheet>
     with HoldsOpen {
   final List<WorkspacePrincipalPreview> _selected = [];
   bool _submitting = false;
@@ -533,10 +533,8 @@ class _ChannelAddMembersSheetState
     return _KeyboardAwareSheet(
       child: Material(
         type: MaterialType.transparency,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: SheetColumn(
+          header: [
             Row(
               children: [
                 Expanded(
@@ -552,17 +550,17 @@ class _ChannelAddMembersSheetState
               ],
             ),
             const SizedBox(height: Spacing.sm),
-            if (_selected.isNotEmpty)
-              Flexible(
-                child: ListView(
-                  key: const Key('channel-add-selected-list'),
-                  shrinkWrap: true,
-                  children: [
-                    for (final principal in _selected)
-                      _selectedRow(context, l10n, principal),
-                  ],
-                ),
-              ),
+          ],
+          body: (controller) => ListView(
+            key: const Key('channel-add-selected-list'),
+            controller: controller,
+            shrinkWrap: true,
+            children: [
+              for (final principal in _selected)
+                _selectedRow(context, l10n, principal),
+            ],
+          ),
+          footer: [
             if (!canPickAny)
               Padding(
                 padding: const EdgeInsets.only(top: Spacing.sm),
@@ -635,9 +633,7 @@ class _ChannelAddMembersSheetState
         : l10n.libraryAccessUnknownPerson;
     final email = principal.email?.trim();
     return AdaptiveListTile(
-      key: Key(
-        'channel-add-selected-${principal.type.name}-${principal.id}',
-      ),
+      key: Key('channel-add-selected-${principal.type.name}-${principal.id}'),
       leading: isGroup
           ? Icon(
               UiUtils.platformIcon(
@@ -655,9 +651,7 @@ class _ChannelAddMembersSheetState
           ? null
           : Text(email, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: ConduitIconButton(
-        key: Key(
-          'channel-add-remove-${principal.type.name}-${principal.id}',
-        ),
+        key: Key('channel-add-remove-${principal.type.name}-${principal.id}'),
         tooltip: l10n.libraryAccessRemovePrincipal(name),
         icon: UiUtils.platformIcon(
           ios: CupertinoIcons.xmark,

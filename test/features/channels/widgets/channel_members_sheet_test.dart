@@ -184,6 +184,37 @@ void main() {
     expect(tester.getRect(found).bottom, lessThanOrEqualTo(390 - 200));
   });
 
+  testWidgets('with large text and the keyboard up, the sheet for adding '
+      'scrolls to its button', (tester) async {
+    _usePhone(tester);
+    await _Harness.open(
+      tester,
+      directory: _people(1, 5),
+      channel: _groupChannel(owner: 'user-1'),
+      userId: 'user-1',
+    );
+    await tester.tap(find.byKey(const Key('channel-members-add')));
+    await tester.pumpAndSettle();
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final keyboardTop = await _raiseKeyboard(tester);
+    expect(tester.takeException(), isNull);
+    final sheet = find.byType(ChannelAddMembersSheet);
+    final confirm = find.byKey(const Key('channel-add-members-confirm'));
+    for (
+      var i = 0;
+      i < 10 && tester.getRect(confirm).bottom > keyboardTop;
+      i++
+    ) {
+      await tester.drag(
+        find.descendant(of: sheet, matching: find.byType(Scrollable)).first,
+        const Offset(0, -80),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(confirm.hitTestable(), findsOneWidget);
+  });
+
   testWidgets('an ordinary member can browse and search but cannot manage', (
     tester,
   ) async {
