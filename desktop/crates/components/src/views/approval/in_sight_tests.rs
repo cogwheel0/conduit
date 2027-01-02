@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::Root;
 use gpui_kit::component::input::InputEvent;
-use gpui_kit::{Context, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
+use gpui_kit::{Context, Modifiers, TestAppContext, VisualTestContext};
 
 use super::*;
 
