@@ -24,6 +24,8 @@ import 'hold_to_talk_area.dart';
 import 'voice_call_refused_notice.dart';
 import 'voice_mode_error_text.dart';
 
+part 'chat_voice_mode_waiting.dart';
+
 /// What the call started at the given time was refused, read again for each
 /// start: on Android the second refusal is another than the first.
 final _callRefusalProvider = FutureProvider.autoDispose
@@ -172,6 +174,7 @@ class _VoiceIsland extends StatelessWidget {
           context,
           constraints.maxWidth -
               AdaptiveFloatingIsland.expandedPadding.horizontal,
+          waiting: snapshot.showsWaiting,
         );
         final collapsedSize = Size(
           math.min(constraints.maxWidth, metrics.pillWidth),
@@ -264,8 +267,13 @@ class _VoiceIslandMetrics {
   /// intensity, and the text size and language rarely change.
   static (Object, _VoiceIslandMetrics)? _last;
 
-  /// For a panel whose content is [panelWidth] wide.
-  static _VoiceIslandMetrics of(BuildContext context, double panelWidth) {
+  /// For a panel whose content is [panelWidth] wide. Only while the answer is
+  /// [waiting] has the pill room for the line that says so, the longest.
+  static _VoiceIslandMetrics of(
+    BuildContext context,
+    double panelWidth, {
+    required bool waiting,
+  }) {
     final l10n = AppLocalizations.of(context)!;
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
@@ -283,6 +291,7 @@ class _VoiceIslandMetrics {
       smallStyle,
       refusalStyle,
       panelWidth,
+      waiting,
     );
     if (_last case (final lastKey, final metrics) when lastKey == key) {
       return metrics;
@@ -313,6 +322,7 @@ class _VoiceIslandMetrics {
       l10n.voiceCallMuted,
       l10n.voiceCallDisconnected,
       l10n.error,
+      if (waiting) l10n.notificationWaitingBody,
     ]) {
       final painter = layOut(labelStyle, label, 1);
       labelWidth = math.max(labelWidth, painter.width.ceilToDouble());
@@ -462,29 +472,51 @@ class _ExpandedVoicePanel extends ConsumerWidget {
             request: snapshot.canStopWork ? snapshot.workRequest : null,
             stopping: snapshot.stoppingWork,
             onStopWork: controller.stopWork,
-            state: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _phaseLabel(l10n, snapshot, ref.watch(callHoldTouchProvider)),
-                  style: AppTypography.labelStyle.copyWith(
-                    color: theme.textPrimary,
-                    fontWeight: FontWeight.w700,
+            state: _WaitingState(
+              opensChat: snapshot.showsWaiting ? controller.collapse : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          _phaseLabel(
+                            l10n,
+                            snapshot,
+                            ref.watch(callHoldTouchProvider),
+                          ),
+                          style: AppTypography.labelStyle.copyWith(
+                            color: theme.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          // The island's panel keeps room for one line, and in
+                          // a realtime call Stop Work comes and goes beside it.
+                          maxLines: oneLine ? 1 : null,
+                          overflow: oneLine ? TextOverflow.ellipsis : null,
+                        ),
+                      ),
+                      if (snapshot.showsWaiting)
+                        Icon(
+                          Platform.isIOS
+                              ? CupertinoIcons.chevron_forward
+                              : Icons.chevron_right,
+                          color: theme.textPrimary,
+                          size: IconSize.small,
+                        ),
+                    ],
                   ),
-                  // The island's panel keeps room for one line, and in a
-                  // realtime call Stop Work comes and goes beside it.
-                  maxLines: oneLine ? 1 : null,
-                  overflow: oneLine ? TextOverflow.ellipsis : null,
-                ),
-                Text(
-                  _formatElapsed(snapshot.elapsed),
-                  style: AppTypography.small.copyWith(
-                    color: theme.textSecondary,
+                  Text(
+                    _formatElapsed(snapshot.elapsed),
+                    style: AppTypography.small.copyWith(
+                      color: theme.textSecondary,
+                    ),
+                    maxLines: oneLine ? 1 : null,
                   ),
-                  maxLines: oneLine ? 1 : null,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1430,6 +1462,7 @@ String _phaseLabel(
       snapshot.phase == ChatVoiceModePhase.listening) {
     return l10n.voiceCallHoldRelease;
   }
+  if (snapshot.showsWaiting) return l10n.notificationWaitingBody;
   return switch (snapshot.phase) {
     ChatVoiceModePhase.idle => l10n.voiceCallReady,
     ChatVoiceModePhase.starting => l10n.voiceCallConnecting,

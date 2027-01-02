@@ -807,6 +807,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   }
 
   Future<void> _deleteMessage(ChannelMessage message) async {
+    if (!await _confirmsDelete(message)) return;
     final (box, typed) = (_box, ref.read(openEditsProvider.notifier));
     final gone = await _change(
       'delete-message-failed',
