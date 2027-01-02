@@ -706,6 +706,72 @@ void main() {
     expect(find.text('Allow Once'), findsNothing);
   });
 
+  testWidgets('long arguments begin on the screen above the keyboard, and '
+      'scroll between the title and the buttons', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 1000)
+      ..viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    final registry = DirectRunRegistry();
+    final handle = registry.requestMcpApproval(
+      registry.reserve(key, 'profile'),
+      callId: 'call-1',
+      definition: definition,
+      arguments: {
+        'rows': [for (var i = 0; i < 60; i++) 'row $i of the tide table'],
+      },
+      expectedServer: server,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [directRunRegistryProvider.overrideWithValue(registry)],
+        child: MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.bottomCenter,
+              child: DirectMcpComposerPromptOverlay(
+                message: ChatMessage(
+                  id: key.assistantMessageId,
+                  role: 'assistant',
+                  content: '',
+                  timestamp: DateTime(2026),
+                  metadata: {
+                    kDirectMcpApprovalMetadataKey: handle.request.toMetadata(
+                      'pending',
+                    ),
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final arguments = find.byType(material_ui.SelectableText);
+    void expectButtons() {
+      for (final button in ['Allow Once', 'Always Allow', 'Deny']) {
+        expect(find.text(button).hitTestable(), findsOneWidget);
+      }
+    }
+
+    expect(tester.getRect(find.text('Tool Approval')).top, isPositive);
+    expect(tester.getRect(arguments).top, isPositive);
+    expectButtons();
+    final buttons = tester.getRect(find.text('Allow Once')).top;
+    expect(tester.getRect(arguments).bottom, greaterThan(buttons));
+    await tester.dragFrom(
+      tester.getRect(arguments).topCenter + const Offset(0, 40),
+      const Offset(0, -5000),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(arguments).bottom, lessThan(buttons));
+    expectButtons();
+  });
+
   testWidgets('failed always write stays pending with a safe error', (
     tester,
   ) async {

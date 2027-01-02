@@ -268,6 +268,45 @@ void main() {
     expect(find.text('Send Response'), findsOneWidget);
   });
 
+  testWidgets("a long tool call begins on the screen above the keyboard, its "
+      'answers in sight', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 1000)
+      ..viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    await _pump(
+      tester,
+      LibreChatPendingAction({
+        'actionId': 'act-4',
+        'payload': {
+          'type': 'tool_approval',
+          'action_requests': [
+            {
+              'tool_call_id': 'call-long',
+              'name': 'write_file',
+              'arguments': {
+                'rows': [for (var i = 0; i < 60; i++) 'row $i'],
+              },
+            },
+          ],
+        },
+      }),
+    );
+    final request = find.textContaining('Allow write_file to run?');
+    expect(tester.getRect(request).top, isPositive);
+    for (final button in ['Approve', 'Deny']) {
+      expect(find.text(button).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.text(button)).bottom, lessThan(1000 - 336));
+    }
+
+    // The keyboard is up while the arguments are edited, too.
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send').hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.text('Send')).bottom, lessThan(1000 - 336));
+  });
+
   testWidgets('a failed answer can be sent again', (tester) async {
     final resolved = await _pump(
       tester,

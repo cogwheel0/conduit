@@ -4,10 +4,9 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
 import '../../../shared/widgets/conduit_components.dart';
-import '../../../shared/widgets/room_above_message_box.dart';
-import '../../../shared/widgets/sheet_column.dart';
 import 'hermes_approval_cost_chip.dart';
 
 /// Resolution state of a Hermes approval gate, mirrored from the assistant
@@ -83,119 +82,99 @@ class HermesApprovalCard extends StatelessWidget {
     }
 
     return ComposerPromptSurface(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: roomAboveMessageBox(context)),
-        // What is approved scrolls between the title and the buttons, and shows
-        // by its bar that there is more.
-        child: SheetColumn(
-          header: [
-            Row(
-              children: [
-                Icon(
-                  switch (kind) {
-                    'access' => Icons.folder_outlined,
-                    'network' => Icons.language,
-                    _ => Icons.verified_user_outlined,
-                  },
-                  size: 18,
-                  color: theme.accentGraphic,
-                ),
-                const SizedBox(width: Spacing.sm),
-                Expanded(
-                  child: ComposerPromptHeading(l10n.hermesApprovalRequired),
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.xs),
-          ],
-          body: (controller) => RawScrollbar(
-            controller: controller,
-            thumbVisibility: true,
-            thumbColor: theme.textSecondary.withValues(alpha: 0.5),
-            thickness: 3,
-            padding: EdgeInsets.zero,
-            radius: const Radius.circular(2),
-            child: SingleChildScrollView(
-              controller: controller,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ComposerPromptQuestion(
-                    child: Text(
-                      [
-                        summary ?? l10n.hermesApprovalFallback,
-                        if (access == 'read') l10n.hermesApprovalAccessReadOnly,
-                        if (access == 'read_write')
-                          l10n.hermesApprovalAccessReadWrite,
-                      ].join('\n'),
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.textSecondary,
-                      ),
-                    ),
-                  ),
-                  // A sandbox's folder or site: Always Allow saves it for good.
-                  if (kind != null && offered.contains('always')) ...[
-                    const SizedBox(height: Spacing.xs),
-                    Text(
-                      kind == 'network'
-                          ? l10n.hermesApprovalAlwaysSiteNote
-                          : l10n.hermesApprovalAlwaysFolderNote,
-                      style: AppTypography.bodySmallStyle.copyWith(
-                        color: theme.textSecondary,
-                      ),
-                    ),
-                  ],
-                  if (cost case final cost? when cost.hasDetails) ...[
-                    const SizedBox(height: Spacing.sm),
-                    HermesApprovalCostChips(cost: cost),
-                  ],
-                ],
+      child: ComposerPromptColumn(
+        header: [
+          Row(
+            children: [
+              Icon(
+                switch (kind) {
+                  'access' => Icons.folder_outlined,
+                  'network' => Icons.language,
+                  _ => Icons.verified_user_outlined,
+                },
+                size: 18,
+                color: theme.accentGraphic,
+              ),
+              const SizedBox(width: Spacing.sm),
+              Expanded(
+                child: ComposerPromptHeading(l10n.hermesApprovalRequired),
+              ),
+            ],
+          ),
+          const SizedBox(height: Spacing.xs),
+        ],
+        body: [
+          ComposerPromptQuestion(
+            child: Text(
+              [
+                summary ?? l10n.hermesApprovalFallback,
+                if (access == 'read') l10n.hermesApprovalAccessReadOnly,
+                if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
+              ].join('\n'),
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
               ),
             ),
           ),
-          footer: [
-            const SizedBox(height: Spacing.md),
-            if (offered.isNotEmpty && onChoice != null)
-              Wrap(
-                spacing: Spacing.sm,
-                runSpacing: Spacing.sm,
-                children: [
-                  for (final choice in offered)
-                    ConduitButton(
-                      text: label(choice),
-                      isCompact: true,
-                      isSecondary: choice == 'deny',
-                      onPressed: state == HermesApprovalState.pending
-                          ? () => onChoice!(choice)
-                          : null,
-                    ),
-                ],
-              )
-            else
-              ConduitButtonRow(
-                atStart: true,
-                children: [
-                  ConduitButton(
-                    text: l10n.hermesApprovalApproveAction,
-                    isCompact: true,
-                    isLoading: state == HermesApprovalState.resolving,
-                    onPressed: state == HermesApprovalState.pending
-                        ? () => onDecision(true)
-                        : null,
-                  ),
-                  ConduitButton(
-                    text: l10n.hermesApprovalDenyAction,
-                    isCompact: true,
-                    isSecondary: true,
-                    isLoading: state == HermesApprovalState.resolving,
-                    onPressed: state == HermesApprovalState.pending
-                        ? () => onDecision(false)
-                        : null,
-                  ),
-                ],
+          // A sandbox's folder or site: Always Allow saves it for good.
+          if (kind != null && offered.contains('always')) ...[
+            const SizedBox(height: Spacing.xs),
+            Text(
+              kind == 'network'
+                  ? l10n.hermesApprovalAlwaysSiteNote
+                  : l10n.hermesApprovalAlwaysFolderNote,
+              style: AppTypography.bodySmallStyle.copyWith(
+                color: theme.textSecondary,
               ),
+            ),
           ],
-        ),
+          if (cost case final cost? when cost.hasDetails) ...[
+            const SizedBox(height: Spacing.sm),
+            HermesApprovalCostChips(cost: cost),
+          ],
+        ],
+        footer: [
+          const SizedBox(height: Spacing.md),
+          if (offered.isNotEmpty && onChoice != null)
+            Wrap(
+              spacing: Spacing.sm,
+              runSpacing: Spacing.sm,
+              children: [
+                for (final choice in offered)
+                  ConduitButton(
+                    text: label(choice),
+                    isCompact: true,
+                    isSecondary: choice == 'deny',
+                    onPressed: state == HermesApprovalState.pending
+                        ? () => onChoice!(choice)
+                        : null,
+                  ),
+              ],
+            )
+          else
+            ConduitButtonRow(
+              atStart: true,
+              children: [
+                ConduitButton(
+                  text: l10n.hermesApprovalApproveAction,
+                  isCompact: true,
+                  isLoading: state == HermesApprovalState.resolving,
+                  onPressed: state == HermesApprovalState.pending
+                      ? () => onDecision(true)
+                      : null,
+                ),
+                ConduitButton(
+                  text: l10n.hermesApprovalDenyAction,
+                  isCompact: true,
+                  isSecondary: true,
+                  isLoading: state == HermesApprovalState.resolving,
+                  onPressed: state == HermesApprovalState.pending
+                      ? () => onDecision(false)
+                      : null,
+                ),
+              ],
+            ),
+        ],
       ),
     );
   }

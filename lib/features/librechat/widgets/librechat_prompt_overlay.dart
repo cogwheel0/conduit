@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
@@ -13,7 +15,9 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/composer_prompt_column.dart';
 import '../../../shared/widgets/composer_prompt_surface.dart';
+import '../../../shared/widgets/room_above_message_box.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../chat/services/tailscale_held_answer.dart';
@@ -33,11 +37,10 @@ ChatMessage? findPendingLibreChatComposerPrompt(List<ChatMessage> messages) {
 
 /// Sends the answer to a paused run: [decisions] for tool calls, or
 /// [answers] for questions.
-typedef LibreChatPendingActionResolver =
-    Future<void> Function({
-      Map<String, LibreChatToolDecisionInput>? decisions,
-      Map<String, String>? answers,
-    });
+typedef LibreChatPendingActionResolver = Future<void> Function({
+  Map<String, LibreChatToolDecisionInput>? decisions,
+  Map<String, String>? answers,
+});
 
 /// Answers a paused LibreChat run above the composer: one card per tool
 /// call, offering the decisions the server allows for it, or per question
@@ -88,7 +91,17 @@ final class _LibreChatComposerPromptOverlayState
     final l10n = AppLocalizations.of(context)!;
     final card = switch (_pause.current) {
       final LibreChatToolCard card => _approvalCard(card, l10n),
-      final LibreChatQuestionCard card => _questionCard(card, l10n),
+      // A long question scrolls within half the screen, or what the keyboard
+      // leaves, rather than growing past its top.
+      final LibreChatQuestionCard card => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: math.min(
+            MediaQuery.sizeOf(context).height * 0.5,
+            roomAboveMessageBox(context),
+          ),
+        ),
+        child: SingleChildScrollView(child: _questionCard(card, l10n)),
+      ),
       null => null,
     };
     if (card == null) return const SizedBox.shrink();
@@ -96,14 +109,7 @@ final class _LibreChatComposerPromptOverlayState
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // A long question or tool call (a file's contents, say) scrolls
-        // within half the screen rather than growing past its top.
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.5,
-          ),
-          child: SingleChildScrollView(child: card),
-        ),
+        card,
         if (_pause.failed)
           Padding(
             padding: const EdgeInsets.only(top: Spacing.xs),
@@ -321,11 +327,12 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
       );
     }
     return ComposerPromptSurface(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: ComposerPromptColumn(
+        header: [
           ComposerPromptHeading(l10n.hermesApprovalRequired),
           const SizedBox(height: Spacing.xs),
+        ],
+        body: [
           ComposerPromptQuestion(
             child: Text(
               [widget.question, ?widget.description, ?arguments].join('\n\n'),
@@ -334,8 +341,8 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
               ),
             ),
           ),
-          const SizedBox(height: Spacing.md),
           if (composing == LibreChatToolDecision.edit) ...[
+            const SizedBox(height: Spacing.md),
             ConduitInput(
               label: l10n.libreChatApprovalArguments,
               controller: _edited,
@@ -349,9 +356,8 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
                 if (_editInvalid) setState(() => _editInvalid = false);
               },
             ),
-            const SizedBox(height: Spacing.sm),
-            _composeActions(l10n, send: l10n.send, onSend: _sendEdit),
           ] else if (composing == LibreChatToolDecision.respond) ...[
+            const SizedBox(height: Spacing.md),
             ConduitInput(
               label: l10n.hermesResponse,
               controller: _response,
@@ -361,13 +367,19 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
               keyboardType: TextInputType.multiline,
               onChanged: (_) => setState(() {}),
             ),
-            const SizedBox(height: Spacing.sm),
+          ],
+        ],
+        footer: [
+          SizedBox(height: composing == null ? Spacing.md : Spacing.sm),
+          if (composing == LibreChatToolDecision.edit)
+            _composeActions(l10n, send: l10n.send, onSend: _sendEdit)
+          else if (composing == LibreChatToolDecision.respond)
             _composeActions(
               l10n,
               send: l10n.hermesSendResponse,
               onSend: _response.text.trim().isEmpty ? null : _sendResponse,
-            ),
-          ] else
+            )
+          else
             Wrap(
               spacing: Spacing.sm,
               runSpacing: Spacing.sm,
