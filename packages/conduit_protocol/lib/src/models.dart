@@ -44,6 +44,11 @@ abstract class ModelSummary with _$ModelSummary {
     /// Direct connection the server keeps, though that has a [connection].
     @Default(false) bool fromDevice,
 
+    /// It is not the account's own, but of another service: a Direct connection,
+    /// also one kept in the account, Apple's model, or Hermes's. Picked last in some
+    /// chat, it is no choice for a new one in an account's folder.
+    @Default(false) bool otherService,
+
     /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
     OllamaModelRef? ollama,
 

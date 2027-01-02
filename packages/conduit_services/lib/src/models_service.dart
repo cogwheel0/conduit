@@ -9,6 +9,7 @@ import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart'
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
+        ChatModelRead,
         FindingModel,
         NoModel,
         OpenWebUiChatSettingsException,

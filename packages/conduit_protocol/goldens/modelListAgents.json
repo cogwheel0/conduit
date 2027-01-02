@@ -6,6 +6,7 @@
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     }
   ],
@@ -23,6 +24,7 @@
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "agent": {
         "terminalId": "buildbox",
         "terminalName": "Build box",

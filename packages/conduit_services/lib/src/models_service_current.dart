@@ -66,6 +66,14 @@ Future<core.Model?> fallbackModel(
   return automaticModel(container.read, listed);
 }
 
+/// Whether [model] is the own one of the account in charge: no Direct connection's,
+/// whether it is kept on this device or in the account, nor Apple's or Hermes's.
+bool isAccountsOwn(ChatModelRead read, core.Model model) =>
+    switch (read(primaryAccountKindProvider)) {
+      PrimaryAccountKind.libreChat => ModelService.of(model).isLibreChat,
+      _ => ModelService.of(model).isOpenWebUi,
+    };
+
 /// The model a new chat in one of the account's folders starts on, where the folder
 /// has none of its own: the Default Model, else the one picked last, else the default
 /// that the server names. The one picked last may have been in another chat, with
@@ -85,7 +93,7 @@ Future<core.Model?> folderChatsModel(ProviderContainer container) async {
   }
   bool isAccounts(core.Model? model) =>
       model != null &&
-      ModelService.of(model).isOpenWebUi &&
+      isAccountsOwn(read, model) &&
       !isTerminalAgentModel(model) &&
       listed.any((one) => one.id == model.id);
   final accounts = [

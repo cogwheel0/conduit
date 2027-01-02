@@ -6045,6 +6045,7 @@ mod tests {
     fn summary(id: &str, pinned: bool) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            other_service: false,
             comparable: false,
             id: id.into(),
             name: id.into(),
@@ -6456,6 +6457,7 @@ mod tests {
     pub(super) fn model(id: &str, name: &str) -> ModelSummary {
         ModelSummary {
             from_device: false,
+            other_service: false,
             comparable: false,
             id: id.into(),
             name: name.into(),
@@ -6650,6 +6652,7 @@ mod tests {
         };
         let model = |id: &str, name: &str| conduit_protocol::ModelSummary {
             from_device: false,
+            other_service: false,
             comparable: false,
             id: id.into(),
             name: name.into(),

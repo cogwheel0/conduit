@@ -36606,6 +36606,10 @@ public struct ModelSummary: Codable, Equatable, Sendable {
   /// say nothing about it (`Capabilities.temporaryChatsOff`). False for a
   /// Direct connection the server keeps, though that has a [connection].
   public var fromDevice: Bool
+  /// It is not the account's own, but of another service: a Direct connection,
+  /// also one kept in the account, Apple's model, or Hermes's. Picked last in some
+  /// chat, it is no choice for a new one in an account's folder.
+  public var otherService: Bool
   /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
   public var ollama: OllamaModelRef?
   /// A direct model's maker (or provider): the id of a logo in the
@@ -36632,6 +36636,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     capabilities: [String] = [],
     connection: String? = nil,
     fromDevice: Bool = false,
+    otherService: Bool = false,
     ollama: OllamaModelRef? = nil,
     logo: String? = nil,
     agent: TerminalAgentDto? = nil,
@@ -36645,6 +36650,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.capabilities = capabilities
     self.connection = connection
     self.fromDevice = fromDevice
+    self.otherService = otherService
     self.ollama = ollama
     self.logo = logo
     self.agent = agent
@@ -36660,6 +36666,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     case capabilities
     case connection
     case fromDevice
+    case otherService
     case ollama
     case logo
     case agent
@@ -36676,6 +36683,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     self.capabilities = try container.decodeIfPresent([String].self, forKey: .capabilities) ?? []
     self.connection = try container.decodeIfPresent(String.self, forKey: .connection)
     self.fromDevice = try container.decodeIfPresent(Bool.self, forKey: .fromDevice) ?? false
+    self.otherService = try container.decodeIfPresent(Bool.self, forKey: .otherService) ?? false
     self.ollama = try container.decodeIfPresent(OllamaModelRef.self, forKey: .ollama)
     self.logo = try container.decodeIfPresent(String.self, forKey: .logo)
     self.agent = try container.decodeIfPresent(TerminalAgentDto.self, forKey: .agent)
@@ -36692,6 +36700,7 @@ public struct ModelSummary: Codable, Equatable, Sendable {
     try container.encode(self.capabilities, forKey: .capabilities)
     try container.encodeIfPresent(self.connection, forKey: .connection)
     try container.encode(self.fromDevice, forKey: .fromDevice)
+    try container.encode(self.otherService, forKey: .otherService)
     try container.encodeIfPresent(self.ollama, forKey: .ollama)
     try container.encodeIfPresent(self.logo, forKey: .logo)
     try container.encodeIfPresent(self.agent, forKey: .agent)
@@ -63112,7 +63121,7 @@ let wireEntries: [UInt64] = [
   0x3bc68aa0f86f, // dto ModelPromptEdit
   0x8546f174f667, // dto ModelPromptRef
   0xa28700896de5, // dto ModelSection
-  0x9fe0856786d3, // dto ModelSummary
+  0xac99bf32f524, // dto ModelSummary
   0x263b85ce2311, // dto MoveChat
   0x413360fa39d0, // dto MoveFolder
   0x216cb8e06f62, // dto NetworkReport

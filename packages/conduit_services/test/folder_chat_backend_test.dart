@@ -7,6 +7,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -131,11 +133,21 @@ void main() {
     late EveryBackend all;
     late FakeOwuiAuthServer owui;
 
-    Future<void> start({List<String> serversDefault = const []}) async {
+    Future<void> start({
+      List<String> serversDefault = const [],
+      bool keepsDirect = false,
+    }) async {
       all = await EveryBackend.start(
         mac: true,
-        before: (owuis) =>
-            owuis[Backend.openWebUi]!.defaultModels = serversDefault,
+        before: (owuis) {
+          final it = owuis[Backend.openWebUi]!..defaultModels = serversDefault;
+          if (!keepsDirect) return;
+          it
+            ..permissions = {
+              'features': {'direct_tool_servers': true},
+            }
+            ..keepDirectConnection('ada@example.com', model: 'kept-model');
+        },
       );
       owui = all.owuis[Backend.openWebUi]!;
       owui.folders = [
@@ -170,6 +182,40 @@ void main() {
       check(own.fromAccount).isFalse();
     });
 
+    test('none while the account\'s can\'t be read, and a Direct connection kept in the '
+        'account, picked last, is told as another service', () async {
+      await start(keepsDirect: true);
+      final app = all.app;
+      final models = all.services.models;
+      bool isKept(Model it) =>
+          directBindingOf(it)?.source == DirectModelSource.openWebUi;
+      final listed = Completer<Model>();
+      final watch = app.listen(modelsProvider, (_, now) {
+        final it = now.value?.where(isKept).firstOrNull;
+        if (it != null && !listed.isCompleted) listed.complete(it);
+      }, fireImmediately: true);
+      final kept = await listed.future;
+      watch.close();
+      final list = await models.select(kept.id);
+      check([
+        for (final it in list.models)
+          if (!it.otherService) it.id,
+      ]).unorderedEquals(['model-openWebUi', 'shared-model']);
+      check((await says()).modelIds).deepEquals(['model-openWebUi']);
+
+      owui.modelsBroken = true;
+      await app.read(optimizedStorageServiceProvider).saveLocalModels(const []);
+      app.invalidate(modelsProvider);
+      final it = await says();
+      check(it.modelIds).isEmpty();
+      check(it.fromAccount).isTrue();
+      // The window leaves the one selected alone for that.
+      final now = await models.list();
+      check(now.selectedId).equals(kept.id);
+      check(now.models.singleWhere((it) => it.id == kept.id).otherService)
+          .isTrue();
+    });
+
     for (final known in [true, false]) {
       test('the default that the server names, not the first model listed, where '
           'another service\'s was picked last: ${known ? 'known already' : 'asked for it'}', () async {
@@ -184,16 +230,22 @@ void main() {
         await heard.future;
         watch.close();
         // What the server said without a Default Model says nothing under one, here
-        // one that is gone.
+        // one that is gone. It is asked for that in the background, too, and answers
+        // no one yet.
+        final held = known ? null : Completer<void>();
+        owui.holdConfig = held;
         if (!known) {
           await app
               .read(appSettingsProvider.notifier)
               .setDefaultModel('model-gone');
         }
         await all.services.models.select(all.models[Backend.hermes]!);
+        final said = says();
+        await pumpEventQueue();
         check(knownDefaultModel(app.read)?.id)
             .equals(known ? 'shared-model' : null);
-        check((await says()).modelIds).deepEquals(['shared-model']);
+        held?.complete();
+        check((await said).modelIds).deepEquals(['shared-model']);
       });
     }
 
@@ -213,6 +265,8 @@ void main() {
         app.invalidate(modelsProvider);
         final it = await says();
         check(it.modelIds).length.equals(kept ? 1 : 0);
+        // Either way it is asked for again as the models change.
+        check(it.fromAccount).isTrue();
         for (final id in it.modelIds) {
           check(id).startsWith('model-');
         }

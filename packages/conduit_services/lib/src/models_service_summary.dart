@@ -91,6 +91,7 @@ ModelSummary Function(core.Model) _summarizer(
           ? (model.metadata?['directProfileName'] as String?)
           : null,
       fromDevice: directBindingOf(model)?.source == DirectModelSource.device,
+      otherService: !isAccountsOwn(container.read, model),
       ollama: binding == null
           ? null
           : OllamaModelRef(

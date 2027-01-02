@@ -8,5 +8,6 @@
     "vision"
   ],
   "fromDevice": false,
+  "otherService": false,
   "comparable": false
 }

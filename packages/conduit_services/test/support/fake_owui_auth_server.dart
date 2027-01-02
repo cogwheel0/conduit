@@ -69,6 +69,25 @@ final class FakeOwuiAuthServer {
   /// Whether that read is refused with a 500.
   bool settingsBroken = false;
   bool directConnections = false;
+
+  /// [email] keeps a Direct connection in the account, with [model].
+  void keepDirectConnection(String email, {required String model}) {
+    directConnections = true;
+    _settings[email] = {
+      'ui': {
+        'directConnections': {
+          'OPENAI_API_BASE_URLS': ['https://kept.example.test/v1'],
+          'OPENAI_API_KEYS': ['key'],
+          'OPENAI_API_CONFIGS': {
+            '0': {
+              'enable': true,
+              'model_ids': [model],
+            },
+          },
+        },
+      },
+    };
+  }
   final _settings = <String, Map<String, dynamic>>{};
   Completer<void> settingsAsked = Completer<void>();
   Completer<void> sessionChecked = Completer<void>();

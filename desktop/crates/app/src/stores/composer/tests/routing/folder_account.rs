@@ -4,12 +4,19 @@ use super::*;
 use crate::stores::navigation::NewChatPlace;
 
 const AGENT: &str = "hermes:agent:default";
+/// Of a Direct connection that is kept in the account.
+const KEPT: &str = "direct:owui_1:heron";
 
 /// New Chat is on `selected`, picked last in some chat, with `default` as the Default
 /// Model.
 fn list(selected: &str, default: Option<&str>) -> ModelList {
     ModelList {
-        models: ["kestrel", "owl", AGENT].map(|id| model(id, id)).into(),
+        models: ["kestrel", "owl", AGENT, KEPT]
+            .map(|id| ModelSummary {
+                other_service: [AGENT, KEPT].contains(&id),
+                ..model(id, id)
+            })
+            .into(),
         selected_id: Some(selected.into()),
         default_id: default.map(str::to_string),
         revision: 1,
@@ -60,19 +67,27 @@ fn goes_to(store: &Entity<ComposerStore>, cx: &mut TestAppContext) -> Option<Str
 /// the person's choice.
 #[gpui_kit::test]
 fn no_model_known_is_none_and_not_another_services(cx: &mut TestAppContext) {
-    for (default, goes) in [(None, None), (Some(AGENT), Some(AGENT))] {
+    for (last, default, goes) in [
+        (AGENT, None, None),
+        (KEPT, None, None),
+        (AGENT, Some(AGENT), Some(AGENT)),
+    ] {
         for fails in [false, true] {
             let daemon = FakeDaemon::new();
-            daemon.returns::<methods::ModelsList>(list(AGENT, default));
+            daemon.returns::<methods::ModelsList>(list(last, default));
             if fails {
                 daemon.on::<methods::FoldersDraftModel>(|_| {
                     Err(conduit_daemon::protocol::error("net.serverError", "down"))
                 });
             } else {
-                says(&daemon, &[], false);
+                says(&daemon, &[], true);
             }
             let store = folder_chat(&daemon, cx);
-            assert_eq!(goes_to(&store, cx).as_deref(), goes, "fails: {fails}");
+            assert_eq!(
+                goes_to(&store, cx).as_deref(),
+                goes,
+                "{last}, fails: {fails}"
+            );
             assert_eq!(
                 store.read_with(cx, |s, _| s.lacks_model()),
                 goes.is_none(),
