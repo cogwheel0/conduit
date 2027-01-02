@@ -1359,8 +1359,8 @@ class AdaptiveAlertDialog {
     required AdaptiveAlertDialogInput input,
   }) async {
     final controller = TextEditingController(text: input.initialValue);
-    final lines = HintLines(
-      context,
+    HintLines linesIn(BuildContext dialog) => HintLines(
+      dialog,
       hint: input.placeholder,
       maxLines: input.maxLines,
       obscureText: input.obscureText,
@@ -1374,6 +1374,7 @@ class AdaptiveAlertDialog {
           anchorPoint: popupAnchorOf(context),
           builder: (dialogContext) {
             dialogRoute = ModalRoute.of(dialogContext);
+            final lines = linesIn(dialogContext);
             return CupertinoAlertDialog(
               title: Text(title),
               content: Column(
@@ -1436,6 +1437,7 @@ class AdaptiveAlertDialog {
         anchorPoint: popupAnchorOf(context),
         builder: (dialogContext) {
           dialogRoute = ModalRoute.of(dialogContext);
+          final lines = linesIn(dialogContext);
           return AlertDialog(
             title: Text(title),
             content: TextField(
