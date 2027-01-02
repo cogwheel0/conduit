@@ -127,6 +127,7 @@ pub struct ChatPane {
     playback: AutoPlayback,
     layout: Entity<LayoutStore>,
     approvals: Entity<ApprovalsView>,
+    card_room: card_room::CardRoom,
     /// Open WebUI's question or approval in the open chat.
     pub prompt_card: Entity<crate::views::chat::prompt::PromptCard>,
     /// The open chat's task checklist shows every task.
@@ -272,6 +273,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod card_room;
 mod daemon_files;
 mod draft_copies;
 pub mod earlier;
@@ -285,6 +287,8 @@ pub mod send_refusal;
 mod unsent;
 
 pub use daemon_files::{daemon_uploader, follow_daemon_http};
+
+use card_room::Part;
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -797,6 +801,7 @@ impl ChatPane {
             playback: AutoPlayback::default(),
             layout,
             approvals,
+            card_room: Default::default(),
             prompt_card,
             tasks_open: false,
             side_tasks_scroll: gpui_kit::ScrollHandle::new(),
@@ -5014,8 +5019,18 @@ impl ChatPane {
                 .children(tasks)
                 .children(queue)
                 .children(speech)
-                .child(self.approvals.clone())
-                .when(self.chat.is_some(), |d| d.child(self.prompt_card.clone()))
+                .child(
+                    div()
+                        .relative()
+                        .child(self.card_room.probe(Part::Request, &cx.entity()))
+                        .child(self.approvals.clone()),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .child(self.card_room.probe(Part::Question, &cx.entity()))
+                        .when(self.chat.is_some(), |d| d.child(self.prompt_card.clone())),
+                )
                 .children(capsule)
                 .children(agent.map(|offer| div().pb(px(8.)).child(offer)))
                 .into_any_element(),
@@ -5542,6 +5557,9 @@ impl Render for ChatPane {
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
+        let card_room = (self.card_room).most(transcript_top_inset(header_height, self.find_open));
+        self.approvals.update(cx, |a, _| a.room = card_room);
+        self.prompt_card.update(cx, |p, _| p.room = card_room);
         let docked = self.docked(place, window, cx);
         // The message box gave way (a call opened, the chat's details came
         // back read-only) while it had the keyboard: off the drawn tree,
@@ -5610,15 +5628,19 @@ impl Render for ChatPane {
                 )
                 .children(self.new_chat_folder_row(column, window, cx))
                 .child(
-                    div().track_focus(&self.dock_focus).child(composer_dock(
-                        toasts,
-                        docked,
-                        call_strip
-                            .take()
-                            .unwrap_or_else(|| self.composer.clone().into_any_element()),
-                        column,
-                        None,
-                    )),
+                    div()
+                        .relative()
+                        .track_focus(&self.dock_focus)
+                        .child(self.card_room.probe(Part::Dock, &cx.entity()))
+                        .child(composer_dock(
+                            toasts,
+                            docked,
+                            call_strip
+                                .take()
+                                .unwrap_or_else(|| self.composer.clone().into_any_element()),
+                            column,
+                            None,
+                        )),
                 )
                 .into_any_element(),
             Some(transcript) => div()
@@ -5658,6 +5680,7 @@ impl Render for ChatPane {
                         .right_0()
                         .bottom_0()
                         .children(room_probe)
+                        .child(self.card_room.probe(Part::Dock, &cx.entity()))
                         .child(composer_dock(
                             toasts,
                             docked,
@@ -5720,6 +5743,7 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
+            .child(self.card_room.probe(Part::Pane, &cx.entity()))
             .child(body)
             // Over the transcript (drawn after it, so it takes its own
             // clicks and paints over what scrolls under it), but first in
@@ -6532,6 +6556,7 @@ mod tests {
 
     mod pane {
         mod answer_buttons;
+        mod approval_room;
         mod auto_playback;
         mod behind_the_box;
         mod came_back;

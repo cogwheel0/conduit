@@ -59,7 +59,7 @@ use crate::stores::session::Route;
 use crate::stores::settings::SettingsStore;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::export::ExportKind;
-use crate::views::chat_pane::ChatPane;
+use crate::views::chat_pane::{ChatPane, card_room};
 use crate::views::hermes_sessions::{self, HermesCommand, HermesMenu};
 use crate::views::palette::PaletteView;
 use crate::views::panes::AreaPane;
@@ -968,9 +968,11 @@ impl Render for MainWindow {
         let floats = floats_approvals(shows_main, self.shows_chat(cx));
         let approvals =
             (!blocked && floats && self.approvals.read(cx).has_request(cx)).then(|| {
+                let room = Some(card_room::floating(window, cx));
+                self.approvals.update(cx, |a, _| a.room = room);
                 div()
                     .absolute()
-                    .bottom(px(20.))
+                    .bottom(px(card_room::FLOATS_AT))
                     .left_0()
                     .right_0()
                     .flex()
