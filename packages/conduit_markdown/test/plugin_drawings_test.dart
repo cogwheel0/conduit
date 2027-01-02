@@ -63,6 +63,10 @@ void main() {
         '- <details>\n  A tag.\n```\na\n```\n',
         null,
       ]),
+      ('one behind a list with code in such a section', '- <details>\n  A tag.\n  ```\n  a\n  ```\n$_drawing', [
+        '- <details>\n  A tag.\n  ```\n  a\n  ```\n',
+        null,
+      ]),
       ('one behind code left open in a list, with a fence in the next one\'s script', '1. A\n   ```\n   a\n$_drawing\n\n@@@VIZ-START\n<script>\n   ```\n</script>\n@@@VIZ-END\nAfter.', [
         '1. A\n   ```\n   a\n',
         null,
@@ -91,6 +95,8 @@ void main() {
       ('the example is fenced in a list', '- So:\n\n  ```\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END\n  ```\n'),
       ('the example is set out of its fence in a list', '1. Example\n   ```\n   literal\n$_drawing\n   ```\n'),
       ('the example is in a list\'s section, which goes on in a line without its indent', '- <details>\nA tag.\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind empty lines with Windows line ends', '- <details>\r\n  A tag.\r\n\r\n\r\n  @@@VIZ-START\r\n  <svg>\r\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind code set out of it', '- <details>\n  ```\n  a\nb\n  ```\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
       ('the example is in a quote\'s section', '> <details>\n> A quoted tag.\n>\n> @@@VIZ-START\n> <svg>\n> @@@VIZ-END'),
       ('the example is indented', 'So:\n\n${_drawing.split('\n').map((l) => '    $l').join('\n')}\n'),
       ('the example is quoted', _drawing.split('\n').map((l) => '> $l').join('\n')),
