@@ -3222,7 +3222,7 @@
   "workspaceToolManifestRequiredVersion": "Требуется Open WebUI {version}",
   "workspaceToolManifestFunding": "Финансирование: {url}",
   "workspaceToolSpecs": "Сгенерированные спецификации",
-  "workspaceToolFunctionCount": "{count, plural, one{# функция} few{# функции} many{# функций} other{# функции}}",
+  "workspaceToolFunctionCount": "{count, plural, one{{count} функция} few{{count} функции} many{{count} функций} other{{count} функции}}",
   "@workspaceToolFunctionCount": {
     "placeholders": {
       "count": {
@@ -3452,7 +3452,7 @@
   "directConnectionDeleteMessage": "Подключение {name} и его учетные данные будут удалены с этого устройства.",
   "directConnectionDeleteFailed": "Не удалось удалить подключение.",
   "directConnectionProbeConnected": "Подключено",
-  "directConnectionProbeConnectedModels": "{count, plural, one{Подключено · # модель} few{Подключено · # модели} many{Подключено · # моделей} other{Подключено · # моделей}}",
+  "directConnectionProbeConnectedModels": "{count, plural, one{Подключено · {count} модель} few{Подключено · {count} модели} many{Подключено · {count} моделей} other{Подключено · {count} моделей}}",
   "directProvider": "Тип провайдера",
   "openAICompatible": "OpenAI-совместимый",
   "ollama": "Ollama",
@@ -3571,7 +3571,7 @@
   "hermesConnectionDetailsTitle": "Параметры подключения",
   "hermesMemoryKeyShortDescription": "Связывает долговременную память с вами.",
   "hermesConnectAction": "Подключить Hermes",
-  "hermesToolCount": "{count, plural, one{# инструмент} few{# инструмента} many{# инструментов} other{# инструмента}}",
+  "hermesToolCount": "{count, plural, one{{count} инструмент} few{{count} инструмента} many{{count} инструментов} other{{count} инструмента}}",
   "@hermesToolCount": {
     "placeholders": {
       "count": {
