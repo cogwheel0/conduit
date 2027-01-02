@@ -213,6 +213,7 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(confirm.hitTestable(), findsOneWidget);
+    expect(tester.getRect(confirm).bottom, lessThanOrEqualTo(keyboardTop));
   });
 
   testWidgets('an ordinary member can browse and search but cannot manage', (
