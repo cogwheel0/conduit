@@ -24,6 +24,48 @@ void _roomInfoTests(
     ),
   );
 
+  for (final pulled in [false, true]) {
+    testWidgets('room info asks before what is typed goes with a '
+        '${pulled ? 'pull' : 'tap beside it'}', (tester) async {
+      await pumpRoom(tester, settingsView());
+      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
+      await tester.pumpAndSettle();
+      final notes = find.byKey(const ValueKey('hermes-room-notes'));
+      Future<void> closes() async {
+        if (pulled) {
+          final sheet = tester.getRect(find.byType(HermesRoomInfoSheet));
+          await tester.flingFrom(
+            sheet.topCenter + const Offset(0, 12),
+            const Offset(0, 500),
+            1500,
+          );
+        } else {
+          await tester.tapAt(const Offset(10, 10));
+        }
+        await tester.pumpAndSettle();
+      }
+
+      final l10n = AppLocalizationsEn();
+      await tester.enterText(notes, 'Keep it short');
+      await tester.pump();
+      await closes();
+      await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+      await tester.pumpAndSettle();
+      expect(find.text('Keep it short'), findsOneWidget);
+      await closes();
+      await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+      await tester.pumpAndSettle();
+      expect(notes, findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('hermes-room-title')));
+      await tester.pumpAndSettle();
+      expect(find.text('Keep it short'), findsNothing);
+      await closes();
+      expect(notes, findsNothing);
+      await unmount(tester);
+    });
+  }
+
   testWidgets('room info saves purpose, notes and a lead', (tester) async {
     await pumpRoom(tester, settingsView());
 

@@ -17,6 +17,7 @@ import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/themed_dialogs.dart';
 import '../../../shared/widgets/sheet_handle.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
 import 'hermes_room_create_sheet.dart' show HermesCodePointLengthFormatter;
@@ -127,6 +128,12 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
     leadMemberId: _lead,
   ).normalized();
 
+  /// Whether closing would lose something: words that were refused come back.
+  bool get _unsaved => switch (_saved) {
+    final saved? => _refused == null && !_draft.isSameAs(saved),
+    null => false,
+  };
+
   Future<void> _save() async {
     if (!_draft.canSaveOver(_saved) ||
         !ref.read(hermesRoomProvider(widget.roomId)).actions.manage) {
@@ -222,7 +229,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
       color: theme.textSecondary,
     );
 
-    return Column(
+    final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -368,8 +375,7 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
                   text: l10n.hermesRoomStopWork,
                   isSecondary: true,
                   isFullWidth: true,
-                  onPressed: () =>
-                      Navigator.of(context).pop(HermesRoomInfoAction.stop),
+                  onPressed: _stop,
                 ),
                 const SizedBox(height: Spacing.sm),
               ],
@@ -386,6 +392,19 @@ class _HermesRoomInfoSheetState extends ConsumerState<HermesRoomInfoSheet> {
         ),
       ],
     );
+    final unsaved = _unsaved;
+    return DiscardChangesScope(
+      dirty: unsaved,
+      child: SheetDismissGuard(
+        guarded: unsaved,
+        child: body,
+      ),
+    );
+  }
+
+  Future<void> _stop() async {
+    if (_unsaved && !await confirmDiscardChanges(context)) return;
+    if (mounted) Navigator.of(context).pop(HermesRoomInfoAction.stop);
   }
 
   Future<void> _confirmDisband(HermesRoom room) async {
