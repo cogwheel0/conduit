@@ -2151,7 +2151,11 @@ mod tests {
             store.update(cx, |s, cx| s.on_event(event, cx));
         }
         cx.run_until_parked();
-        (store, transcript, cx.add_empty_window(), daemon)
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            window.set_rem_size(gpui_kit::component::Theme::global(cx).font_size)
+        });
+        (store, transcript, cx, daemon)
     }
 
     /// The chat `c1` holding `messages`, as the daemon answers it.
