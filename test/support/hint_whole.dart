@@ -22,7 +22,10 @@ Future<void> expectHintWhole(
   final (box, inside) = (tester.getRect(field), tester.getRect(words));
   expect(inside.top, greaterThanOrEqualTo(box.top));
   expect(inside.bottom, lessThanOrEqualTo(box.bottom));
-  await tester.enterText(field, types);
+  await tester.enterText(
+    find.descendant(of: field, matching: find.byType(EditableText)),
+    types,
+  );
   await tester.pump();
   final input = find.descendant(of: field, matching: find.byType(EditableText));
   final text = tester.widget<EditableText>(input).controller.text;

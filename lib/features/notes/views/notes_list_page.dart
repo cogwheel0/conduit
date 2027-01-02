@@ -162,6 +162,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
       controller: _searchController,
       focusNode: _searchFocusNode,
       hintText: l10n.searchNotes,
+      wrapsHint: false,
       onChanged: (_) => _onSearchChanged(),
       query: _query,
       onClear: () {
