@@ -37102,8 +37102,8 @@ public struct ModelSection: Codable, Equatable, Sendable {
   }
 }
 
-/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
-/// message without a model. `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now, for New Chat and
+/// for a message without a model. `models.changed` tells what the reading brought.
 public struct RefreshModels: Codable, Equatable, Sendable {
   /// The person asked for it (Sync Now): read now, not only once the list is
   /// a minute old, as for a picker that opens.
@@ -37111,30 +37111,39 @@ public struct RefreshModels: Codable, Equatable, Sendable {
   /// Answered once the lists are read and the default is worked out, or can't
   /// be, five seconds later at most; otherwise at once.
   public var wait: Bool
+  /// A new chat starts: only the account's server is asked, and only for its default
+  /// model. Nothing is, where a Default Model is set. Answered at once, also with
+  /// [wait].
+  public var newChat: Bool
 
   public init(
     asked: Bool = false,
-    wait: Bool = false
+    wait: Bool = false,
+    newChat: Bool = false
   ) {
     self.asked = asked
     self.wait = wait
+    self.newChat = newChat
   }
 
   private enum CodingKeys: String, CodingKey {
     case asked
     case wait
+    case newChat
   }
 
   public init(from decoder: Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.asked = try container.decodeIfPresent(Bool.self, forKey: .asked) ?? false
     self.wait = try container.decodeIfPresent(Bool.self, forKey: .wait) ?? false
+    self.newChat = try container.decodeIfPresent(Bool.self, forKey: .newChat) ?? false
   }
 
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.asked, forKey: .asked)
     try container.encode(self.wait, forKey: .wait)
+    try container.encode(self.newChat, forKey: .newChat)
   }
 }
 
@@ -63324,7 +63333,7 @@ let wireEntries: [UInt64] = [
   0x77a0d4a9c73c, // dto RecordingStarted
   0x0440612bc335, // dto RecordingTarget
   0x576750058bb8, // dto RecordingTranscribe
-  0x430d73deee75, // dto RefreshModels
+  0x6212c1b7b140, // dto RefreshModels
   0x090d4b83494e, // dto RegenerateTurn
   0xfdef94f13920, // dto ReleaseNoteBullet
   0x9dee014747c9, // dto ReleaseNoteDto

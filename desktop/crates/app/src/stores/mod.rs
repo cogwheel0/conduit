@@ -413,7 +413,7 @@ impl Stores {
         // The models too, behind the lists shown (`models.changed`).
         let read = rpc.call::<methods::ModelsRefresh>(&RefreshModels {
             asked: true,
-            wait: false,
+            ..Default::default()
         });
         cx.background_spawn(read).detach();
         // Of what had failed, somebody waits for these reads.
