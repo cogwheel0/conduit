@@ -117,8 +117,11 @@ void main() {
     expect(NavigationService.closeOverChat(), isTrue);
     await tester.pumpAndSettle();
 
-    // The seventh and the eighth are only named.
-    await tester.tap(find.text('3 more files'));
+    // The seventh and the eighth are only named: the sheet hasn't got them.
+    expect(find.text('pier-6.md'), findsOneWidget);
+    expect(find.text('pier-7.md'), findsOneWidget);
+    expect(find.text('pier-8.md'), findsNothing);
+    await tester.tap(find.text('1 more file'));
     await tester.pumpAndSettle();
     expect(find.text('New 8.'), findsOneWidget);
     expect(find.byKey(const ValueKey('hermes-diff-file-1')), findsOneWidget);

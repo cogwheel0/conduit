@@ -103,10 +103,12 @@ class _HermesChangedFilesCardState extends State<HermesChangedFilesCard> {
     final added = files.fold(0, (sum, file) => sum + file.added);
     final removed = files.fold(0, (sum, file) => sum + file.removed);
     bool hasLines(HermesDiffFile file) => file.lines.isNotEmpty;
-    // The rest is read in the sheet, unless there is nothing but names.
-    final listed = files.skip(_kMaxListedFiles).any(hasLines)
-        ? files.take(_kMaxListedFiles).toList()
-        : files;
+    // The rest is read in the sheet, which has nothing of a file that is only
+    // named: that one is listed wherever it stands.
+    final rest = [
+      for (final (index, file) in files.indexed)
+        if (index >= _kMaxListedFiles && hasLines(file)) index,
+    ];
     return Padding(
       padding: const EdgeInsets.only(top: Spacing.sm),
       child: DecoratedBox(
@@ -149,26 +151,27 @@ class _HermesChangedFilesCardState extends State<HermesChangedFilesCard> {
                 ],
               ),
             ),
-            for (final (index, file) in listed.indexed)
-              _FileRow(
-                key: ValueKey('hermes-changed-file-$index'),
-                file: file,
-                workingDirectory: widget.workingDirectory,
-                onTap: !hasLines(file)
-                    ? null
-                    : () => showHermesDiffSheet(
-                        context,
-                        files: files,
-                        initialIndex: index,
-                      ),
-              ),
-            if (files.length > listed.length)
+            for (final (index, file) in files.indexed)
+              if (index < _kMaxListedFiles || !hasLines(file))
+                _FileRow(
+                  key: ValueKey('hermes-changed-file-$index'),
+                  file: file,
+                  workingDirectory: widget.workingDirectory,
+                  onTap: !hasLines(file)
+                      ? null
+                      : () => showHermesDiffSheet(
+                          context,
+                          files: files,
+                          initialIndex: index,
+                        ),
+                ),
+            if (rest.isNotEmpty)
               _MoreRow(
-                count: files.length - listed.length,
+                count: rest.length,
                 onTap: () => showHermesDiffSheet(
                   context,
                   files: files,
-                  initialIndex: listed.length,
+                  initialIndex: rest.first,
                 ),
               ),
             const SizedBox(height: Spacing.xs),
