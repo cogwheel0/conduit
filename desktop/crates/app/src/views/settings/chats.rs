@@ -398,6 +398,8 @@ impl ChatsPane {
                             editor.prompt = Some(prompt);
                             s.prompt_input
                                 .update(cx, |i, cx| i.set_value(text, window, cx));
+                            // Kept words may be shown since this was asked.
+                            s.show_refused(window, cx);
                         }
                         Err(e) => {
                             log::warn!("settings.modelPrompt: {e}");
@@ -1383,6 +1385,18 @@ mod tests {
         open("alpha", vcx);
         assert_eq!(shown(vcx), of("alpha", "Old", false));
         sign_in(vcx);
+        assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
+
+        // So it has where the server's own is read only after that.
+        stores.accounts.update(vcx, |a, cx| {
+            a.on_daemon(None);
+            a.reset(cx);
+        });
+        let read = daemon.hold::<methods::SettingsModelPrompt>();
+        open("alpha", vcx);
+        sign_in(vcx);
+        read.release();
+        vcx.run_until_parked();
         assert_eq!(shown(vcx), of("alpha", "Be kind.", true));
     }
 
