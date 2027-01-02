@@ -433,6 +433,47 @@ void main() {
     );
   }
 
+  for (final native in [false, true]) {
+    testWidgets(
+      'the keyboard stays as the text grows and the hint still fits '
+      '${native ? 'the system\'s' : 'the app\'s'} field',
+      (tester) async {
+        if (!native) PlatformUiCapabilities.resetDebugOverrides();
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final focus = FocusNode();
+        addTearDown(focus.dispose);
+        await show(
+          tester,
+          _field(controller, focus: focus, native: native, hint: 'Ten'),
+        );
+        final shown = native
+            ? find.byType(AdaptiveNativeSearchBar)
+            : flutterField;
+        focus.requestFocus();
+        await tester.pump();
+        final before = tester.state(shown);
+        for (final scale in [2.0, 1.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          await tester.pump();
+          await tester.pump();
+          expect(tester.state(shown), same(before));
+          expect(focus.hasFocus, isTrue);
+          if (!native) expect(tester.testTextInput.isVisible, isTrue);
+        }
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      },
+      variant: native
+          ? ios
+          : const TargetPlatformVariant({
+              TargetPlatform.iOS,
+              TargetPlatform.android,
+            }),
+    );
+  }
+
   testWidgets(
     "whether a hint fits the system's field goes by the size that draws it",
     (tester) async {

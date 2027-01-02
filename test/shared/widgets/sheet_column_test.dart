@@ -90,6 +90,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('what a drag moves in a ${draggable ? 'dragged' : 'fixed'} '
+        'sheet stays the same as the phone is turned', (tester) async {
+      // Lower than the list, in any font.
+      const size = Size(402, 640);
+      await show(tester, scale: 1.5, size: size, draggable: draggable);
+      bool listScrolls() =>
+          tester
+                  .widget<SingleChildScrollView>(
+                    find.byKey(SheetColumn.scrollKey),
+                  )
+                  .physics
+              is NeverScrollableScrollPhysics;
+      expect(listScrolls(), isTrue);
+      final drag = await tester.startGesture(
+        tester.getCenter(find.byType(ListView)),
+      );
+      await drag.moveBy(const Offset(0, -30));
+      await drag.moveBy(const Offset(0, -30));
+      tester.view.physicalSize = const Size(440, 640);
+      await tester.pump();
+      expect(listScrolls(), isTrue, reason: 'turned');
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(listScrolls(), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     for (final scale in [1.0, 2.0, 3.1]) {
       for (final (size, keyboard) in [
         (const Size(402, 874), 336.0),

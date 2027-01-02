@@ -4,6 +4,7 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/platform/touch_exploration.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/modal_safe_area.dart';
 import 'package:conduit/shared/widgets/model_list_tile.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
@@ -90,6 +91,7 @@ void main() {
     bool canPin = true,
     PersonalizationSettings Function() settings = _FixedPersonalization.new,
     Future<void> Function(ProviderContainer container)? before,
+    Size size = const Size(1200, 2400),
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -107,7 +109,7 @@ void main() {
     addTearDown(container.dispose);
     await before?.call(container);
     // Tall enough for the whole picker, with more models in view.
-    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
@@ -147,6 +149,50 @@ void main() {
     await tester.tap(find.text('More Models'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text(shown), findsOneWidget);
+  }
+
+  for (final size in const [Size(402, 874), Size(667, 375)]) {
+    testWidgets(
+      'at a large text size more models are reached in ${size.width} x '
+      '${size.height}, also with the sheet at its lowest',
+      (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpSheet(tester, [
+          for (var i = 0; i < 20; i++) Model(id: 'm$i', name: 'Model $i'),
+        ], size: size);
+        Future<void> drag(Offset from, double dy) async {
+          await tester.dragFrom(from, Offset(0, dy));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(tester.takeException(), isNull);
+        }
+
+        Future<void> reach(Finder finder) async {
+          for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
+            final sheet = tester.getRect(find.byType(ModalSheetSafeArea));
+            await drag(sheet.bottomCenter - const Offset(0, 40), -60);
+          }
+          expect(finder, findsOneWidget);
+        }
+
+        final more = find.text('More Models').hitTestable();
+        await reach(more);
+        await tester.tap(more);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(tester.takeException(), isNull);
+        for (var i = 0; i < 8; i++) {
+          final sheet = tester.getRect(find.byType(ModalSheetSafeArea));
+          await drag(sheet.bottomCenter - const Offset(0, 100), 90);
+        }
+        expect(
+          tester.getSize(find.byType(ModalSheetSafeArea)).height,
+          lessThan(0.6 * size.height),
+        );
+        await reach(find.text('Model 19').hitTestable());
+      },
+    );
   }
 
   testWidgets('a screen reader hears a section title as one button it can '

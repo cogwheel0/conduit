@@ -42,6 +42,9 @@ class _AdaptiveWrappingSearchFieldState
   FocusNode get _focus => widget.focusNode ?? (_ownFocus ??= FocusNode());
   bool? _isOneLine;
 
+  /// The field of one line stays the same as the text size changes around it.
+  final _line = GlobalKey();
+
   @override
   void dispose() {
     _ownFocus?.dispose();
@@ -92,16 +95,19 @@ class _AdaptiveWrappingSearchFieldState
     final lines = HintLines(context, hint: widget.hintText, maxLines: 1);
     if (!lines.wraps) {
       _show(oneLine: true);
-      return widget.oneLine(context, _focus);
+      return _oneLine(context);
     }
     return LayoutBuilder(
       builder: (context, room) {
         final fits = _fits(context, room.maxWidth);
         _show(oneLine: fits);
-        return fits ? widget.oneLine(context, _focus) : _wrapped(context);
+        return fits ? _oneLine(context) : _wrapped(context);
       },
     );
   }
+
+  Widget _oneLine(BuildContext context) =>
+      KeyedSubtree(key: _line, child: widget.oneLine(context, _focus));
 
   Widget _wrapped(BuildContext context) {
     final theme = context.conduitTheme;
