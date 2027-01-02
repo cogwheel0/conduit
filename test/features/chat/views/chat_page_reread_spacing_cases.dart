@@ -110,32 +110,39 @@ void _readAgainMovesNothing() {
           activeHermesThoughtsShownProvider.overrideWithValue(true),
         ],
       );
-      void open(List<Map<String, Object?>> rows) => app
-          .read(activeConversationProvider.notifier)
-          .set(
-            markNativeHermesConversation(
-              Conversation(
-                id: 'local:hermes_tides',
-                title: 'Tides',
-                createdAt: DateTime.utc(2026),
-                updatedAt: DateTime.utc(2026),
-                messages: [
-                  for (final message in hermesMessagesToChatMessages(
-                    rows,
-                    modelId: hermesSyntheticModel().id,
-                  ))
-                    message.copyWith(
-                      timestamp: DateTime.now(),
-                      metadata: {
-                        ...?message.metadata,
-                        'modelName': 'Hermes Agent',
-                      },
-                    ),
-                ],
-                metadata: const {'hermesSessionId': 'tides'},
+      void open(List<Map<String, Object?>> rows) {
+        // Read again, a question has the time it had: the line over it shows it.
+        final at =
+            app.read(chatMessagesProvider).firstOrNull?.timestamp ??
+            DateTime.now();
+        app
+            .read(activeConversationProvider.notifier)
+            .set(
+              markNativeHermesConversation(
+                Conversation(
+                  id: 'local:hermes_tides',
+                  title: 'Tides',
+                  createdAt: DateTime.utc(2026),
+                  updatedAt: DateTime.utc(2026),
+                  messages: [
+                    for (final message in hermesMessagesToChatMessages(
+                      rows,
+                      modelId: hermesSyntheticModel().id,
+                    ))
+                      message.copyWith(
+                        timestamp: at,
+                        metadata: {
+                          ...?message.metadata,
+                          'modelName': 'Hermes Agent',
+                        },
+                      ),
+                  ],
+                  metadata: const {'hermesSessionId': 'tides'},
+                ),
               ),
-            ),
-          );
+            );
+      }
+
       final rows = [
         asked,
         for (final (n, step) in steps.indexed) ...[
