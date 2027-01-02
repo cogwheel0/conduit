@@ -124,6 +124,7 @@ part 'folder_page_model_for_send.dart';
 part 'folder_page_pasted_files.dart';
 part 'folder_page_project_api.dart';
 part 'folder_page_send_twice.dart';
+part 'folder_page_stand_ins.dart';
 part 'folder_page_temporary_chat.dart';
 part 'folder_page_unnamed_chat.dart';
 
@@ -2783,6 +2784,88 @@ void main() {
       expect((await storedData(tester))['model_ids'], ['retired', 'm-a']);
     });
 
+    testWidgets('above the keyboard Save stays in sight, and so does a refusal '
+        'with it', (tester) async {
+      await open(tester, project(permission: 'write'), native: true);
+      await openSheet(tester, native: true);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      // The tests' font is wider than a phone's: 0.8 gives the title about the
+      // lines it has on the small phone.
+      for (final (size, keyboard, scale) in [
+        (const Size(390, 844), 336.0, 1.0),
+        (const Size(360, 640), 260.0, 0.8),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        for (final raised in [keyboard, 0.0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: raised);
+          // The keyboard covers the home indicator.
+          tester.view.padding = FakeViewPadding(
+            top: 24,
+            bottom: raised > 0 ? 0 : 34,
+          );
+          await tester.pumpAndSettle();
+          expect(key('folder-project-save').hitTestable(), findsOneWidget);
+        }
+      }
+
+      tester.view.physicalSize = const Size(390, 844);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.24;
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.descendant(
+          of: key('folder-project-system-prompt'),
+          matching: find.byType(EditableText),
+        ),
+        'Answer in French',
+      );
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => db.foldersDao.replaceServerFolders([project(permission: 'read')]),
+      );
+      await tester.tap(key('folder-project-save'));
+      await settle(tester);
+      for (final part in ['folder-project-failure', 'folder-project-save']) {
+        expect(key(part).hitTestable(), findsOneWidget, reason: part);
+      }
+    });
+
+    testWidgets('a low sheet with edits asks about them as it is dragged down, '
+        'not up', (tester) async {
+      await open(tester, project(permission: 'write'), native: true);
+      await openSheet(tester, native: true);
+      // Beside the fields, which take drags of their own.
+      Future<void> drag(double dy) async {
+        final form = tester.getRect(key('folder-project-form'));
+        await tester.dragFrom(
+          form.topLeft + Offset(4, dy < 0 ? 30 : 10),
+          // The first 20 only decide who takes the drag.
+          Offset(0, dy + 20 * dy.sign),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final asks = find.text('Discard changes?');
+      // Just above its lowest, 0.4 of the screen, before anything is edited.
+      await drag(844 * (0.8 - 0.406));
+      final low = tester.getTopLeft(find.byType(SheetColumn)).dy;
+      expect(low, greaterThan(844 * 0.58));
+      await tester.enterText(
+        find.descendant(
+          of: key('folder-project-system-prompt'),
+          matching: find.byType(EditableText),
+        ),
+        'Answer in French',
+      );
+      await tester.pumpAndSettle();
+
+      await drag(-2);
+      expect(tester.getTopLeft(find.byType(SheetColumn)).dy, lessThan(low));
+      expect(asks, findsNothing);
+      await drag(20);
+      expect(asks, findsOneWidget);
+    });
+
     testWidgets('with large text and the keyboard up the sheet scrolls as one '
         'to its picker and to Save', (tester) async {
       await open(tester, project(permission: 'write'), native: true);
@@ -3227,148 +3310,5 @@ class _WaitingFolderDirectAdapter implements DirectProviderAdapter {
   Future<void> finish() async {
     await events.close();
     if (!done.isCompleted) done.complete();
-  }
-}
-
-class _TestKnowledge extends WorkspaceKnowledge {
-  @override
-  Future<WorkspaceCollectionState<WorkspaceKnowledgeSummary>> build() async =>
-      const WorkspaceCollectionState(
-        items: [
-          WorkspaceKnowledgeSummary(id: 'kb-1', name: 'Docs', userId: 'owner'),
-        ],
-        total: 1,
-      );
-}
-
-/// The Workspace screen's list as someone left it: searched and filtered, so
-/// it holds one match and says there is nothing more.
-class _FilteredKnowledge extends WorkspaceKnowledge {
-  @override
-  Future<WorkspaceCollectionState<WorkspaceKnowledgeSummary>> build() async =>
-      const WorkspaceCollectionState(
-        query: 'alpha',
-        view: 'created',
-        items: [
-          WorkspaceKnowledgeSummary(id: 'kb-2', name: 'Alpha', userId: 'owner'),
-        ],
-        total: 1,
-      );
-}
-
-class _TestUserFiles extends UserFiles {
-  _TestUserFiles(this.files);
-
-  final List<FileInfo> files;
-
-  @override
-  Future<List<FileInfo>> build() async {
-    final api = ref.read(apiServiceProvider);
-    if (api is _ProjectApi) {
-      api.fileReads++;
-      if (api.filesAway) throw StateError('offline');
-    }
-    return files;
-  }
-}
-
-class _QuietAdapter implements HttpClientAdapter {
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) async => ResponseBody.fromString(
-    '{}',
-    200,
-    headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    },
-  );
-
-  @override
-  void close({bool force = false}) {}
-}
-
-/// Save says that the server is away, and the sheet stays for another try.
-Future<void> _saveWhileAway(
-  WidgetTester tester,
-  _FakeFolderApiService api,
-) async {
-  api.away = true;
-  await tester.ensureVisible(find.text('Save'));
-  await tester.tap(find.text('Save'));
-  await tester.pumpAndSettle();
-  expect(find.textContaining('Unable to connect to server'), findsOneWidget);
-  api.away = false;
-  await tester.pump(const Duration(seconds: 10));
-  await tester.pumpAndSettle();
-}
-
-class _FakeFolderApiService extends Fake implements ApiService {
-  bool away = false;
-  Completer<void>? held;
-  String? lastUpdatedName;
-  Map<String, dynamic>? lastUpdatedMeta;
-  Map<String, dynamic>? lastUpdatedData;
-
-  Map<String, dynamic> _folder = <String, dynamic>{
-    'id': 'work',
-    'name': 'Server Work',
-    'meta': <String, dynamic>{'icon': 'briefcase'},
-    'data': <String, dynamic>{'system_prompt': 'Be helpful'},
-    'items': <String, dynamic>{'chats': <String>[]},
-  };
-
-  @override
-  Future<Map<String, dynamic>?> getFolderById(
-    String id, {
-    Object? authSnapshot,
-  }) async {
-    if (id != 'work') {
-      return null;
-    }
-    return Map<String, dynamic>.from(_folder);
-  }
-
-  @override
-  Future<Map<String, dynamic>> getUserSettings({Object? authSnapshot}) async =>
-      <String, dynamic>{};
-
-  @override
-  Future<Map<String, dynamic>> getUserPermissions({
-    Object? authSnapshot,
-  }) async => <String, dynamic>{};
-
-  @override
-  Future<Map<String, dynamic>?> updateFolder(
-    String id, {
-    String? name,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? meta,
-    String? parentId,
-  }) async {
-    await held?.future;
-    if (away) throw const OpenWebUiNotConnectedException();
-    lastUpdatedName = name;
-    lastUpdatedMeta = meta == null ? null : Map<String, dynamic>.from(meta);
-    lastUpdatedData = data == null ? null : Map<String, dynamic>.from(data);
-
-    final updatedFolder = Map<String, dynamic>.from(_folder);
-    if (name != null) {
-      updatedFolder['name'] = name;
-    }
-    if (meta != null) {
-      updatedFolder['meta'] = Map<String, dynamic>.from(meta);
-    }
-    if (data != null) {
-      updatedFolder['data'] = Map<String, dynamic>.from(data);
-    }
-    if (parentId != null) {
-      updatedFolder['parent_id'] = parentId;
-    }
-    _folder = updatedFolder;
-
-    return Map<String, dynamic>.from(_folder);
   }
 }

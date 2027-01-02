@@ -47,18 +47,15 @@ void main() {
                 bottom: MediaQuery.viewInsetsOf(context).bottom,
               ),
               child: draggable
-                  ? LayoutBuilder(
-                      builder: (_, room) => DraggableScrollableSheet(
-                        initialChildSize: 0.8,
-                        minChildSize: 0.4,
-                        maxChildSize: 0.95,
-                        builder: (_, controller) => SheetColumn.draggable(
-                          controller: controller,
-                          leastHeight: room.maxHeight * 0.4,
-                          header: header,
-                          body: list,
-                          footer: footer,
-                        ),
+                  ? DraggableScrollableSheet(
+                      initialChildSize: 0.8,
+                      minChildSize: 0.4,
+                      maxChildSize: 0.95,
+                      builder: (_, controller) => SheetColumn.draggable(
+                        controller: controller,
+                        header: header,
+                        body: list,
+                        footer: footer,
                       ),
                     )
                   : SheetColumn(header: header, body: list, footer: footer),
@@ -82,11 +79,19 @@ void main() {
           await show(tester, scale: scale, size: size, draggable: draggable);
           var bottom = size.height;
           Future<void> swipe(double dy, {double speed = 0}) async {
-            final sheet = tester.getRect(find.byType(SheetColumn));
-            // Under the title, which moves nothing while it is held in place.
+            // On what scrolls: a title held in place moves nothing.
+            final scrolls = find.byType(Scrollable);
+            final held =
+                tester
+                        .widget<SingleChildScrollView>(
+                          find.byKey(SheetColumn.scrollKey),
+                        )
+                        .physics
+                    is NeverScrollableScrollPhysics;
+            final area = tester.getRect(held ? scrolls.last : scrolls.first);
             final from = Offset(
-              sheet.center.dx,
-              (math.max(sheet.top, 0) + 3 * bottom) / 4 - dy / 2,
+              area.center.dx,
+              (math.max(area.top, 0) + math.min(area.bottom, bottom) - dy) / 2,
             );
             await (speed == 0
                 ? tester.dragFrom(from, Offset(0, dy), touchSlopY: 0)
@@ -148,6 +153,51 @@ void main() {
     }
   }
 
+  testWidgets('a sheet follows one finger down past where its title has to '
+      'move and up again, and changes what scrolls only after it', (
+    tester,
+  ) async {
+    await show(tester, scale: 1, size: const Size(874, 402), draggable: true);
+    // Opens 117 high and goes down to 59. Its title and button take 60, and it
+    // scrolls as one from 104 down.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 255);
+    await tester.pumpAndSettle();
+    double top() => tester.getTopLeft(find.byType(SheetColumn)).dy;
+    bool held() =>
+        tester
+                .widget<SingleChildScrollView>(
+                  find.byKey(SheetColumn.scrollKey),
+                )
+                .physics
+            is NeverScrollableScrollPhysics;
+    expect(held(), isTrue);
+    final start = top();
+    Future<void> follow(List<double> moves, {required bool heldBy}) async {
+      final finger = await tester.startGesture(
+        // On the list's first rows, above the button and the keyboard.
+        Offset(437, math.min(top() + 50, 402 - 255 - 5)),
+      );
+      await finger.moveBy(Offset(0, 20 * moves.first.sign));
+      await tester.pump();
+      var at = top();
+      for (final move in moves) {
+        await finger.moveBy(Offset(0, move));
+        await tester.pump();
+        expect(top(), moreOrLessEquals(at += move), reason: '$moves');
+        expect(held(), heldBy);
+        expect(tester.takeException(), isNull);
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+    }
+
+    await follow([10, 10, 10, 8], heldBy: true);
+    expect(held(), isFalse);
+    await follow([-10, -10, -10], heldBy: false);
+    expect(top(), lessThan(start + 15));
+    expect(held(), isTrue);
+  });
+
   testWidgets('what scrolls takes over how far it was scrolled', (
     tester,
   ) async {
@@ -161,7 +211,7 @@ void main() {
     await tester.drag(find.text('Row 2'), const Offset(0, -100), touchSlopY: 0);
     await tester.pumpAndSettle();
     expect(offsets(), [0, 100]);
-    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
     expect(offsets(), [100, 0]);
     tester.view.viewInsets = FakeViewPadding.zero;

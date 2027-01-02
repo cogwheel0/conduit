@@ -143,6 +143,9 @@ class _FolderProjectSettingsSheetState
   bool _saving = false;
   String? _failure;
 
+  /// How high the sheet was dragged last, as a share of its room.
+  double? _extent;
+
   /// Saved file references the server has said it cannot find. A file is only
   /// listed here on that answer: unreadable or offline stays unknown.
   final Set<String> _missingFiles = <String>{};
@@ -561,9 +564,6 @@ class _FolderProjectSettingsSheetState
     // the back gesture, a tap outside, and dragging the sheet down. The
     // picker's own back chevron returns to the form.
     final guarded = dirty || _saving;
-    // Above the keyboard it stays high enough for its title, its buttons and a
-    // little of the form.
-    final leastSize = MediaQuery.viewInsetsOf(context).bottom > 0 ? 0.6 : 0.4;
 
     return PopScope<Object?>(
       canPop: !guarded,
@@ -593,7 +593,12 @@ class _FolderProjectSettingsSheetState
               onNotification: (notification) {
                 // Dragged all the way down with edits: ask, rather than let
                 // the sheet close and drop them.
+                final lowered =
+                    notification.extent <
+                    (_extent ?? notification.initialExtent);
+                _extent = notification.extent;
                 if (guarded &&
+                    lowered &&
                     notification.extent <= notification.minExtent + 0.01) {
                   unawaited(_confirmDiscardAndClose());
                 }
@@ -601,25 +606,19 @@ class _FolderProjectSettingsSheetState
               },
               child: SheetDismissGuard(
                 guarded: guarded,
-                child: LayoutBuilder(
-                  builder: (context, room) => DraggableScrollableSheet(
-                    expand: false,
-                    initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
-                    minChildSize: leastSize,
-                    maxChildSize: 0.95,
-                    shouldCloseOnMinExtent: !guarded,
-                    builder: (context, scrollController) => _surface(
-                      context,
-                      l10n,
-                      theme,
-                      scrollController,
-                      leastHeight:
-                          room.maxHeight * leastSize -
-                          2 * (Spacing.modalPadding + BorderWidth.regular) -
-                          MediaQuery.paddingOf(context).bottom,
-                      editsPrompt: editsPrompt,
-                      dirty: dirty,
-                    ),
+                child: DraggableScrollableSheet(
+                  expand: false,
+                  initialChildSize: sheetOpenSize(context, 0.8, full: 0.95),
+                  minChildSize: 0.4,
+                  maxChildSize: 0.95,
+                  shouldCloseOnMinExtent: !guarded,
+                  builder: (context, scrollController) => _surface(
+                    context,
+                    l10n,
+                    theme,
+                    scrollController,
+                    editsPrompt: editsPrompt,
+                    dirty: dirty,
                   ),
                 ),
               ),
@@ -635,7 +634,6 @@ class _FolderProjectSettingsSheetState
     AppLocalizations l10n,
     ConduitThemeExtension theme,
     ScrollController scrollController, {
-    required double leastHeight,
     required bool editsPrompt,
     required bool dirty,
   }) {
@@ -664,7 +662,6 @@ class _FolderProjectSettingsSheetState
           ),
           child: SheetColumn.draggable(
             controller: scrollController,
-            leastHeight: leastHeight,
             header: [
               const SheetHandle(),
               if (picker == null) ...[

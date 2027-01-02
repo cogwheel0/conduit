@@ -20,20 +20,14 @@ class SheetColumn extends StatefulWidget {
     required this.body,
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
-  }) : controller = null,
-       leastHeight = null;
+  }) : controller = null;
 
   /// For a sheet that is dragged to another height by [controller], which it
   /// fills.
-  ///
-  /// [leastHeight] is what the column has with the sheet dragged to its lowest.
-  /// It decides what scrolls, not the height of the moment: the controller
-  /// can't change hands during the drag it leads.
   const SheetColumn.draggable({
     super.key,
     required this.header,
     required ScrollController this.controller,
-    required double this.leastHeight,
     required this.body,
     this.footer = const [],
     this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
@@ -49,7 +43,6 @@ class SheetColumn extends StatefulWidget {
   /// laid out at its full height while all three scroll together.
   final Widget Function(ScrollController controller) body;
   final ScrollController? controller;
-  final double? leastHeight;
   final List<Widget> footer;
 
   /// What a drag does to the keyboard while all three scroll together.
@@ -72,11 +65,32 @@ class _SheetColumnState extends State<SheetColumn> {
   double? _header;
   double? _footer;
 
+  /// What [_header] and [_footer] were laid out for.
+  (TextScaler, double)? _measuredFor;
+  bool _stale = false;
+
   /// Whichever scrolls has the sheet's controller, where there is one.
   ScrollController get _outer =>
       _pinned == false ? widget.controller ?? _ownOuter : _ownOuter;
   ScrollController get _list =>
       _pinned == false ? _ownList : widget.controller ?? _ownList;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final now = (
+      MediaQuery.textScalerOf(context),
+      MediaQuery.sizeOf(context).width,
+    );
+    if (now == _measuredFor) return;
+    _stale = _measuredFor != null;
+    _measuredFor = now;
+    if (_stale) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _stale = false);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -85,16 +99,38 @@ class _SheetColumnState extends State<SheetColumn> {
     super.dispose();
   }
 
+  double get _parts => (_header ?? 0) + (_footer ?? 0);
+
+  /// Whether a drag, or the fling after it, moves the sheet or what scrolls.
+  bool get _moving => [_outer, _list].any(
+    (controller) => controller.positions.any(
+      (position) => position.isScrollingNotifier.value,
+    ),
+  );
+
   bool _isPinned(BuildContext context, double height) {
     final large = math.max(
       1.0,
       MediaQuery.textScalerOf(context).scale(1) / 1.3,
     );
-    final (header, footer) = (_header, _footer);
-    if (header == null || footer == null) return height >= 300 * large;
-    // At its lowest, a sheet needs only enough of its list to be dragged by.
-    final body = widget.controller == null ? 120 * large : TouchTarget.minimum;
-    return height >= header + footer + body;
+    if (_header == null || _footer == null || _stale) {
+      return height >= 300 * large;
+    }
+    // The controller can't change hands during the drag it leads.
+    if (_pinned case final pinned? when _moving) return pinned;
+    // A sheet that can be dragged higher needs only enough of its list for that.
+    final body = widget.controller == null ? 72 * large : TouchTarget.minimum;
+    return height >= _parts + body;
+  }
+
+  /// Decides again what scrolls, once nothing moves.
+  bool _onScrollEnd(ScrollEndNotification _) {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      })
+      ..ensureVisualUpdate();
+    return false;
   }
 
   /// Changes what scrolls, and hands over how far it was scrolled: a scroll
@@ -118,10 +154,7 @@ class _SheetColumnState extends State<SheetColumn> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (_, constraints) {
-      final pinned = _isPinned(
-        context,
-        widget.leastHeight ?? constraints.maxHeight,
-      );
+      final pinned = _isPinned(context, constraints.maxHeight);
       _pin(pinned);
       final behavior = ScrollConfiguration.of(context);
       // Both layouts are the same tree, so switching between them as the
@@ -130,7 +163,7 @@ class _SheetColumnState extends State<SheetColumn> {
       // the sheet, so the body scrolls above the footer. Otherwise the column
       // takes its full height and scrolls as one; the body's own list then
       // takes no drags, so they scroll the whole sheet.
-      return SingleChildScrollView(
+      final column = SingleChildScrollView(
         key: SheetColumn.scrollKey,
         primary: false,
         controller: _outer,
@@ -138,7 +171,10 @@ class _SheetColumnState extends State<SheetColumn> {
         keyboardDismissBehavior: widget.keyboardDismissBehavior,
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: pinned ? constraints.maxHeight : _unpinnedMaximumHeight,
+            // Dragged lower than its parts, it is cut until the drag ends.
+            maxHeight: pinned
+                ? math.max(constraints.maxHeight, _parts)
+                : _unpinnedMaximumHeight,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -169,6 +205,10 @@ class _SheetColumnState extends State<SheetColumn> {
             ],
           ),
         ),
+      );
+      return NotificationListener<ScrollEndNotification>(
+        onNotification: _onScrollEnd,
+        child: column,
       );
     },
   );
