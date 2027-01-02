@@ -70,6 +70,7 @@ pub fn open<V: Render + 'static>(
         crate::views::sheet::size_content(window, width, height, cx)
     });
     cx.set_global(ChatSheet(Some(handle)));
+    crate::views::sheet::belongs_to_account(view.entity_id(), cx);
     crate::views::sheet::adopt(handle, view.clone().into_any(), cx);
     crate::views::sheet::begin(parent, handle, cx);
     Some(view)

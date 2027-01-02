@@ -141,6 +141,8 @@ struct PendingQuit {
 #[derive(Default)]
 struct OpenSheet {
     current: Option<(AnyWindowHandle, AnyEntity)>,
+    /// The window it hangs from.
+    parent: Option<AnyWindowHandle>,
     after: Option<AfterDismiss>,
     unsaved: Option<Unsaved>,
     quit: Option<PendingQuit>,
@@ -362,6 +364,7 @@ pub fn adopt(handle: AnyWindowHandle, body: AnyEntity, cx: &mut App) {
 /// Hangs the sheet window `handle` from `parent` with `beginSheet:`, once
 /// `parent` has no other sheet sliding away.
 pub fn begin(parent: &Window, handle: AnyWindowHandle, cx: &mut App) {
+    cx.default_global::<OpenSheet>().parent = Some(parent.window_handle());
     #[cfg(target_os = "macos")]
     {
         let parent = crate::shell::macos::ns_window(parent);
@@ -1461,7 +1464,8 @@ pub(crate) use answers::{
 };
 pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
-pub use with_account::{close_with_account, close_with_open_web_ui};
+pub(crate) use with_account::{account_changed, goes_before, session_ended};
+pub use with_account::{belongs_to_account, close_with_account, close_with_open_web_ui};
 
 /// A main window with stores for sheet tests, an account signed in.
 #[cfg(test)]

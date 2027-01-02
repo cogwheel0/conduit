@@ -106,15 +106,28 @@ struct SignInWord(bool);
 
 impl gpui_kit::Global for SignInWord {}
 
+/// Whether a session was held at the last route. A connection issue keeps it, while the
+/// main window goes as it does without one.
+#[derive(Default)]
+struct SessionHeld(bool);
+
+impl gpui_kit::Global for SessionHeld {}
+
 /// Follows the route: closes the main window when a session ends (the
 /// setup window takes over if it was on screen) and swaps the setup
 /// window for the main one once there is a session again.
 pub fn sync(cx: &mut App) {
-    let Some(want) = wanted(route(cx)) else {
+    let route = route(cx);
+    let Some(want) = wanted(route) else {
         return;
     };
     if checking(cx) {
         return;
+    }
+    let held = matches!(route, Route::Main | Route::ConnectionIssue);
+    let was_held = std::mem::replace(&mut cx.default_global::<SessionHeld>().0, held);
+    if was_held && !held {
+        crate::views::sheet::session_ended(cx);
     }
     let auth = cx
         .try_global::<AppState>()
@@ -299,7 +312,9 @@ fn close_main(cx: &mut App) {
     state.main_window = None;
     state.main_view = None;
     cx.defer(move |cx| {
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
+        crate::views::sheet::goes_before(handle, cx, move |cx| {
+            let _ = handle.update(cx, |_, window, _| window.remove_window());
+        })
     });
 }
 
@@ -315,12 +330,130 @@ pub fn install(cx: &mut App) {
     );
     cx.observe(&session, |_, cx| cx.defer(sync)).detach();
     cx.observe(&accounts, |_, cx| cx.defer(sync)).detach();
+    let mut was = accounts.read(cx).scope_key();
+    cx.observe(&accounts, move |accounts, cx| {
+        if accounts.read(cx).is_another(&was) {
+            was = accounts.read(cx).scope_key();
+            crate::views::sheet::account_changed(cx);
+        }
+    })
+    .detach();
     cx.observe(&connection, |_, cx| cx.defer(sync)).detach();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stores::accounts::tests::{account, list};
+    use crate::views::calendar::new_calendar;
+    use crate::views::sheet::{self, bench::bench};
+
+    fn is_open(vcx: &mut gpui_kit::VisualTestContext) -> bool {
+        vcx.run_until_parked();
+        vcx.update(|_, cx| sheet::is_open(cx))
+    }
+
+    /// However a session ends, the main window goes, and a sheet on it before that: AppKit
+    /// would only hide it. One on another window stays, unless it is the account's.
+    #[gpui_kit::test]
+    fn a_sheet_goes_with_the_session(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        let main = vcx.update(|window, _| window.window_handle());
+        vcx.update(|_, cx| crate::install_state_for_test(stores.clone(), cx));
+        let opens = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.update(|window, cx| new_calendar::open(stores.clone(), window, cx));
+            assert!(is_open(vcx));
+            vcx.update(|_, cx| sheet::current_window(cx)).unwrap()
+        };
+        opens(vcx);
+        // Settings stays as the session ends.
+        vcx.update(|_, cx| sheet::goes_before(sheet::current_window(cx).unwrap(), cx, |_| ()));
+        assert!(is_open(vcx), "it hangs from another window");
+        vcx.update(|_, cx| sheet::session_ended(cx));
+        assert!(!is_open(vcx), "the account's, wherever it hangs");
+
+        let window = opens(vcx);
+        vcx.cx.update(|cx| {
+            cx.global_mut::<AppState>().main_window = Some(main);
+            close_main(cx);
+        });
+        vcx.cx.run_until_parked();
+        vcx.cx.update(|cx| {
+            assert!(!sheet::is_open(cx));
+            assert!(
+                window.update(cx, |_, _, _| ()).is_err(),
+                "the sheet's window"
+            );
+            assert!(main.update(cx, |_, _, _| ()).is_err(), "the main window");
+        });
+    }
+
+    /// A connection issue keeps the session, and with it the account's sheet on Settings. That
+    /// goes once the session ends, whatever came before.
+    #[gpui_kit::test]
+    fn a_sheet_on_settings_goes_only_as_the_session_ends(cx: &mut gpui_kit::TestAppContext) {
+        use crate::stores::session::tests::auth;
+        use conduit_protocol::AuthPhase;
+
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            install(cx);
+        });
+        let comes = |to: Route, vcx: &mut gpui_kit::VisualTestContext| {
+            let mut now = match to {
+                Route::Main => auth(AuthPhase::Authenticated, true),
+                Route::ConnectionIssue => auth(AuthPhase::Error, false),
+                _ => auth(AuthPhase::TokenExpired, false),
+            };
+            now.has_token = to != Route::SignIn;
+            stores.session.update(vcx, |s, cx| {
+                s.auth = Some(now);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert_eq!(vcx.update(|_, cx| route(cx)), to);
+        };
+        for (routes, stays) in [
+            (&[Route::ConnectionIssue][..], true),
+            (&[Route::ConnectionIssue, Route::Main], true),
+            (&[Route::ConnectionIssue, Route::SignIn], false),
+            (&[Route::SignIn], false),
+        ] {
+            comes(Route::Main, vcx);
+            vcx.update(|window, cx| new_calendar::open(stores.clone(), window, cx));
+            assert!(is_open(vcx));
+            for to in routes {
+                comes(*to, vcx);
+            }
+            assert_eq!(is_open(vcx), stays, "{routes:?}");
+            vcx.update(|_, cx| sheet::session_ended(cx));
+            assert!(!is_open(vcx));
+        }
+    }
+
+    /// Another account, with the main window there still: what an answer cites goes, too.
+    #[gpui_kit::test]
+    fn a_sheet_without_an_account_of_its_own_closes_for_another(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = bench(cx);
+        vcx.update(|_, cx| {
+            crate::install_state_for_test(stores.clone(), cx);
+            install(cx);
+        });
+        let source = serde_json::from_value(serde_json::json!({"label": "Tide tables"})).unwrap();
+        vcx.update(|window, cx| crate::views::chat::sources::open_sheet(vec![source], window, cx));
+        assert!(is_open(vcx));
+        let now = |first: bool| {
+            list(vec![
+                account("a", "Avery", first, true),
+                account("b", "Blake", !first, true),
+            ])
+        };
+        stores.accounts.update(vcx, |a, cx| a.adopt(now(true), cx));
+        assert!(is_open(vcx), "the same account");
+        stores.accounts.update(vcx, |a, cx| a.adopt(now(false), cx));
+        assert!(!is_open(vcx));
+    }
 
     #[test]
     fn a_session_fronts_the_main_window_and_anything_else_setup() {

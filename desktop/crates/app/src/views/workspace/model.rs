@@ -578,7 +578,7 @@ impl ModelEditor {
         let selected = relation.selected(&self.model);
         let editor = cx.entity().downgrade();
         let title = relation.label(cx.l10n());
-        sheet::open(window, 460., cx, move |_, _| RelationSheet {
+        let opened = sheet::open(window, 460., cx, move |_, _| RelationSheet {
             title,
             options,
             selected: selected.clone(),
@@ -586,6 +586,9 @@ impl ModelEditor {
             relation,
             editor,
         });
+        if let Some(opened) = opened {
+            sheet::belongs_to_account(opened.entity_id(), cx);
+        }
     }
 
     /// The sheet's choice for `relation`.
