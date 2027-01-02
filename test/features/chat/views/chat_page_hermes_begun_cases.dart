@@ -738,8 +738,7 @@ void _hermesBegins() {
           tides(read),
         );
         await _settle(tester);
-        // The gap between two steps is a little smaller.
-        check(top()).isNotNull().isCloseTo(next!, 15);
+        check(top()).isNotNull().isCloseTo(next!, 1);
       } finally {
         await close();
         gateway.close();

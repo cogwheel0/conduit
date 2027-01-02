@@ -36,13 +36,10 @@ import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
         markStandaloneBase64Images,
         stripAssistantContentPlaceholders;
 import 'package:conduit_core/models/chat_message.dart';
-import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart'
-    show isHermesInlineDiffItem;
-import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
+import 'package:conduit_core/features/hermes/models/hermes_shown.dart'
+    show isAnswerOfHermes;
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
-import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
-    show hermesSessionNamedBy;
 import 'package:conduit_core/models/message_voice.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_connection_providers.dart'
     show directContextLengthOverridesProvider;
@@ -87,6 +84,7 @@ import 'package:conduit_core/features/chat/providers/chat_model_choice.dart'
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show
         ChatForkAvailability,
+        chatMessageByIdProvider,
         comparisonColumnModelId,
         modelByIdOrSelected,
         isReasoningEffortRejection,
@@ -235,8 +233,8 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   /// this answer cites; without it, the answer shows only its own.
   final ConversationCitations? citations;
 
-  /// The messages of the answer that ends with this one, for what stands under
-  /// all of them: none where it goes on below, null for this one alone.
+  /// The messages of the answer this one is a part of, in their order. Null for
+  /// this one alone.
   final List<String>? answerIds;
 
   @visibleForTesting
@@ -1453,6 +1451,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 
   int? _cachedAvatarLogoRevision;
 
+  /// Whether the next part of the answer stands below this one as its text's next
+  /// block, and whether this one does so below an earlier part.
+  bool _wordsGoOn = false;
+  bool _wordsGoOnFrom = false;
+
   @override
   Widget build(BuildContext context) {
     ref.listen(
@@ -1526,11 +1529,37 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           )
         : null;
 
+    final parts = widget.answerIds ?? const <String>[];
+    final place = parts.indexOf(_messageId);
+    final goesOn = place >= 0 && place < parts.length - 1;
+    // Hermes stores a message for each step of an answer, which is one text while it
+    // is written. So its parts stand as the blocks of one text.
+    final isHermes =
+        parts.length > 1 &&
+        ref.watch(
+          activeConversationProvider.select(
+            (chat) => isAnswerOfHermes(chat, widget.message as ChatMessage),
+          ),
+        );
+    _wordsGoOn =
+        isHermes && goesOn && footer == null && _getActiveError() == null;
+    _wordsGoOnFrom =
+        isHermes &&
+        parts
+            .take(place < 0 ? 0 : place)
+            .any(
+              (id) => ref.watch(
+                chatMessageByIdProvider(
+                  id,
+                ).select((part) => part?.content.trim().isNotEmpty ?? false),
+              ),
+            );
+
     final content = Container(
       width: double.infinity,
       // The reply runs to the same trailing margin as the bubbles, composer
       // and header, so a table or code card ends where they do.
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: EdgeInsets.only(bottom: _wordsGoOn ? 0 : 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1663,7 +1692,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 if (!showingVersion)
                   HermesShownLines(
                     message: widget.message,
-                    answerIds: widget.answerIds,
+                    answerIds: goesOn ? const [] : widget.answerIds,
                     onOpen: (address) => _handleMarkdownLinkTap(address, ''),
                   ),
 
@@ -1682,18 +1711,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 // Files a Hermes reply's tools edited, as a diff card. An
                 // earlier version keeps no record of what its tools did.
                 if (!showingVersion)
-                  _hasHermesDiff(widget.message.statusHistory)
-                      ? Consumer(
-                          builder: (context, ref, _) => HermesChangedFilesCard(
-                            statuses: widget.message.statusHistory,
-                            workingDirectory: ref.watch(
-                              hermesReplyWorkingDirectoryProvider(
-                                hermesSessionNamedBy(widget.message),
-                              ),
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
+                  HermesAnswerFilesCard(
+                    message: widget.message,
+                    answerIds: goesOn ? const [] : widget.answerIds,
+                  ),
 
                 QuestionRanOutLine(answerId: _activeAnswerId),
 
@@ -1982,6 +2003,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
           content: text,
           isStreaming: isStreaming,
           enableStreamingTextFade: fades,
+          isFirst: !_wordsGoOnFrom,
+          isLast: !_wordsGoOn,
           askConduitComposerTargetId: chatComposerTextInsertionTargetId,
           stateScopeId: scopeId,
           answerId: _messageId,
@@ -3257,7 +3280,3 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
 String _buildTtsPlainTextWorker(Map<String, dynamic> payload) {
   return readAloudTextOf(payload['raw'] as String? ?? '');
 }
-
-/// Whether any of [statuses] carries the diff of a Hermes edit.
-bool _hasHermesDiff(List<ChatStatusUpdate> statuses) =>
-    statuses.any((status) => status.items.any(isHermesInlineDiffItem));

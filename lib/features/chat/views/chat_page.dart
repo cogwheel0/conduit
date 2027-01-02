@@ -157,6 +157,7 @@ import '../widgets/chat_send_flight.dart';
 import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
+import '../widgets/answer_parts.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/new_chat_folder_menu.dart';
 import '../widgets/composer_notice_area.dart';
@@ -4388,10 +4389,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         rowRef.watch(activeConversationReadOnlyProvider) ||
         rowRef.watch(activeHermesSessionReadOnlyProvider);
     final displayedMessage = groupIds.length > 1
-        ? _messageWithGroupedHermesToolStatuses(rowRef, latestMessage, groupIds)
+        ? partOfAnswer(rowRef, latestMessage, groupIds)
         : latestMessage;
-    if (displayedMessage.statusHistory.length <
-            latestMessage.statusHistory.length &&
+    if (!identical(displayedMessage, latestMessage) &&
         canCollapseGroupedAssistantRow(
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
@@ -4417,7 +4417,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       modelIconUrl: rowMetadata.modelIconUrl,
       showModelHeader: rowMetadata.showModelHeader,
       showActionBar: rowMetadata.showActionBar,
-      answerIds: rowMetadata.showActionBar ? groupIds : const [],
+      answerIds: groupIds,
       versionModelNames: rowMetadata.versionModelNames,
       versionModelIconUrls: rowMetadata.versionModelIconUrls,
       suppressStreamingHaptics: suppressStreamingHaptics,
@@ -4474,26 +4474,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           activeConversationProvider.select(isLibreChatConversation),
         ),
       );
-
-  ChatMessage _messageWithGroupedHermesToolStatuses(
-    WidgetRef rowRef,
-    ChatMessage message,
-    List<String> groupIds,
-  ) {
-    final histories = <List<ChatStatusUpdate>>[];
-    for (final id in groupIds) {
-      histories.add(
-        rowRef.watch(chatMessageByIdProvider(id))?.statusHistory ??
-            const <ChatStatusUpdate>[],
-      );
-    }
-    final grouped = groupHermesToolStatuses(histories);
-    final index = groupIds.indexOf(message.id);
-    if (index < 0 || identical(grouped[index], message.statusHistory)) {
-      return message;
-    }
-    return message.copyWith(statusHistory: grouped[index]);
-  }
 
   /// Current text of every row in a grouped response, in display order.
   ///
