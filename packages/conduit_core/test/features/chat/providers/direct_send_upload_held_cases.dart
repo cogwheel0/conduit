@@ -55,6 +55,41 @@ void _uploadHeldCases() {
     await send;
   }
 
+  for (final stopped in [false, true]) {
+    test('in a voice call new words go out though the answer '
+        '${stopped ? 'they end' : 'before them'} is still uploaded', () async {
+      final upload = Completer<void>();
+      final adapter = _WaitingAdapter();
+      final container = _directContainer(
+        adapter,
+        account: keeps(),
+        upload: upload.future,
+      );
+      Future<void> say(String words) => container.read(chatVoiceSendProvider)(
+        container,
+        words,
+        isVoiceMode: true,
+      );
+      await say('Any herons?');
+      final first = adapter.events..add(const DirectContentDelta('Two.'));
+      if (!stopped) {
+        first.add(const DirectStreamDone());
+        await adapter.finish();
+      }
+      await pumpEventQueue();
+      adapter.prepareNextRun();
+      var back = false;
+      unawaited(say('And egrets?').whenComplete(() => back = true));
+      for (var turn = 0; turn < 50 && !back; turn++) {
+        await pumpEventQueue();
+      }
+      check(back).isTrue();
+      check(adapter.runs).equals(2);
+      check(container.read(chatDraftQueueProvider)).isEmpty();
+      upload.complete();
+    });
+  }
+
   test(
     'an answer goes on after a picture it made',
     () => goesOn(const [
