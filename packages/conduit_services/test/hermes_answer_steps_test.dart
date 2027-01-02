@@ -140,16 +140,6 @@ void main() {
     expect(first.first.$1, greaterThan(10), reason: 'the tools of the page');
     expect(first.skip(1).every((row) => row.$1 == 0), isTrue);
 
-    while (hermes.hasOlder('sess-1')) {
-      held.addAll({
-        for (final m in (await chats.loadOlder(chat)).messages) m.id: m,
-      });
-    }
-    final whole = [
-      (steps, [status, thought, text]),
-      (0, [thought, text]),
-      (0, [thought, text, MessageBlockKind.changedFiles]),
-    ];
     List<String> files() => [
       for (final row in held.values)
         for (final block in row.blocks)
@@ -157,6 +147,34 @@ void main() {
             file.path,
     ];
 
+    var (tools, pages) = (first.first.$1, 0);
+    while (hermes.hasOlder('sess-1')) {
+      held.addAll({
+        for (final m in (await chats.loadOlder(chat)).messages) m.id: m,
+      });
+      // The last read brings the whole answer anew: what the pages before it make of
+      // the parts that are there shows only here.
+      if (!hermes.hasOlder('sess-1')) break;
+      pages++;
+      final now = shown();
+      final why = 'after page $pages: $now';
+      expect(now.first.$1, greaterThan(tools), reason: why);
+      tools = now.first.$1;
+      expect(now.skip(1).every((row) => row.$1 == 0), isTrue, reason: why);
+      expect(
+        now.expand((row) => row.$2).where((kind) => kind == status),
+        hasLength(1),
+        reason: why,
+      );
+      expect(now.last.$2.last, MessageBlockKind.changedFiles, reason: why);
+      expect(files(), ['tides190.txt'], reason: why);
+    }
+    expect(pages, greaterThan(0));
+    final whole = [
+      (steps, [status, thought, text]),
+      (0, [thought, text]),
+      (0, [thought, text, MessageBlockKind.changedFiles]),
+    ];
     String said(List<(int, List<MessageBlockKind>)> rows) => '$rows';
     expect(said(shown()), said(whole));
     expect(files(), ['tides5.txt', 'tides190.txt']);
