@@ -71,15 +71,23 @@ fn the_last_words_come_after_the_note_was_left(cx: &mut gpui_kit::TestAppContext
             cx.emit(DictationEvent::Ended { restore: false });
         });
         vcx.run_until_parked();
+        if goes == AndBack {
+            // The note that is open has them, on the page it showed, and saves them as
+            // what is typed there.
+            let open = bench::pane(&area, vcx);
+            let heard = open.read_with(vcx, |p, _| p.dictation.entity_id());
+            assert_eq!(heard, dictation.entity_id(), "another pane");
+            assert_eq!(open.read_with(vcx, |p, _| p.page_id.clone()), "main");
+            let text = bench::text(&open, vcx);
+            assert!(text.contains("Cairn on the left"), "{text}");
+            vcx.executor().advance_clock(SAVE_DELAY);
+            vcx.run_until_parked();
+        }
         let saves = daemon.calls::<methods::NotesSave>();
         let its = saves
             .iter()
             .find(|s| s["ops"].to_string().contains("Cairn on the left"));
         let its = its.unwrap_or_else(|| panic!("{goes:?}: not saved"));
         assert_eq!(its["pageId"], "main", "{goes:?}");
-        if goes == AndBack {
-            let page = bench::pane(&area, vcx).read_with(vcx, |p, _| p.page_id.clone());
-            assert_eq!(page, "main", "the page asked for before");
-        }
     }
 }
