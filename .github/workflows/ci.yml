@@ -108,45 +108,54 @@ jobs:
   main-due:
     name: Main due
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule'
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     timeout-minutes: 5
     outputs:
       due: ${{ steps.due.outputs.due }}
       since: ${{ steps.due.outputs.since }}
     steps:
-      - name: Look for the last result
-        id: last
+      - name: Look for this commit's result
+        id: this
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           lookup-only: true
           path: &main-result-path ci-main-result
           key: ci-main-${{ github.sha }}-passed
-          restore-keys: |
-            ci-main-${{ github.sha }}-failed
-            ci-main-
+          restore-keys: ci-failed-main-${{ github.sha }}
+      # The lints compare with it. Not with one that failed: what it failed for
+      # would be there before, and the next run would pass.
+      - name: Look for the last commit that passed
+        id: passed
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: true
+          path: *main-result-path
+          key: ci-main-
+          restore-keys: ci-main-
       - id: due
         env:
-          LAST: ${{ steps.last.outputs.cache-matched-key }}
+          THIS: ${{ steps.this.outputs.cache-matched-key }}
+          PASSED: ${{ steps.passed.outputs.cache-matched-key }}
         run: |
-          case "$LAST" in
-            "ci-main-$GITHUB_SHA-passed"*)
-              echo "Main's newest commit passed before." | tee -a "$GITHUB_STEP_SUMMARY"
-              echo "due=false" >> "$GITHUB_OUTPUT"
-              ;;
-            "ci-main-$GITHUB_SHA-failed"*)
-              echo "::error::Main's newest commit failed when it was tested, and nothing newer was merged. In the run of CI that tested it (the last one that ran every job), choose 'Re-run failed jobs', or start CI by hand on main, or merge what cures it."
-              exit 1
-              ;;
-            *)
-              # The commit tested last, which the lints compare with.
-              since="$(sed -nE 's/^ci-main-([0-9a-f]{40})-.*/\1/p' <<< "$LAST")"
-              echo "Tests main, which was tested last at ${since:-no known commit}." | tee -a "$GITHUB_STEP_SUMMARY"
-              {
-                echo "due=true"
-                echo "since=$since"
-              } >> "$GITHUB_OUTPUT"
-              ;;
-          esac
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            case "$THIS" in
+              ci-main-*)
+                echo "Main's newest commit passed before." | tee -a "$GITHUB_STEP_SUMMARY"
+                echo "due=false" >> "$GITHUB_OUTPUT"
+                exit 0
+                ;;
+              ci-failed-main-*)
+                echo "::error::Main's newest commit failed when it was tested, and nothing newer was merged. In the run of CI that tested it (the last one that ran every job), choose 'Re-run failed jobs', or start CI by hand on main (both compare with the last commit that passed), or merge what cures it."
+                exit 1
+                ;;
+            esac
+          fi
+          since="$(sed -nE 's/^ci-main-([0-9a-f]{40})-passed$/\1/p' <<< "$PASSED")"
+          echo "Tests main, which passed last at ${since:-no known commit}." | tee -a "$GITHUB_STEP_SUMMARY"
+          {
+            echo "due=true"
+            echo "since=$since"
+          } >> "$GITHUB_OUTPUT"
 
   computer-viewer:
     name: Computer viewer
@@ -952,7 +961,7 @@ jobs:
       - relay
       - swift
       - tailscale-native
-    if: ${{ !cancelled() && (needs.main-due.outputs.due == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
+    if: ${{ !cancelled() && needs.main-due.outputs.due == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -961,10 +970,10 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           result=passed
-          # Only a scheduled run asks what is due.
-          asks='[]'
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then asks='["main-due", "gradle-cache-due"]'; fi
-          results="$(jq -r --argjson asks "$asks" 'del(.[$asks[]]) | .[].result' <<< "$NEEDS")"
+          # Only a scheduled run looks at the Gradle cache.
+          skips=''
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then skips=gradle-cache-due; fi
+          results="$(jq -r --arg skips "$skips" 'del(.[$skips]) | .[].result' <<< "$NEEDS")"
           for job in $results; do
             case "$job" in
               success) ;;
@@ -980,4 +989,4 @@ jobs:
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: *main-result-path
-          key: ci-main-${{ github.sha }}-${{ steps.result.outputs.result }}
+          key: ${{ steps.result.outputs.result == 'passed' && format('ci-main-{0}-passed', github.sha) || format('ci-failed-main-{0}', github.sha) }}
