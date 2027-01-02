@@ -3835,6 +3835,7 @@
   ,"directMcpContentRequestFailed": "Impossibile caricare questo contenuto MCP. Riprova."
   ,"directMcpContentUnsupported": "Questo elemento è binario o non è supportato. Scegli un prompt o una risorsa di testo."
   ,"directMcpContentChanged": "Questo elemento è cambiato sul server. Aggiorna e sceglilo di nuovo."
+  ,"directMcpContentPromptRenewed": "Questo prompt è cambiato sul server. Controllalo e continua."
   ,"directMcpContentTooLarge": "Questo contenuto è troppo grande per essere inserito."
   ,"directMcpContentComposerTooLarge": "La bozza e questo contenuto superano il limite di 256 KiB per messaggio. Accorcia la bozza o il contenuto e riprova."
   ,"directMcpContentLoading": "Caricamento dei contenuti MCP…"

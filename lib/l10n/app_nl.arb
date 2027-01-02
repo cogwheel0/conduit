@@ -3834,6 +3834,7 @@
   ,"directMcpContentRequestFailed": "Kan deze MCP-inhoud niet laden. Probeer het opnieuw."
   ,"directMcpContentUnsupported": "Dit item is binair of wordt niet ondersteund. Kies een tekstprompt of tekstbron."
   ,"directMcpContentChanged": "Dit item is op de server gewijzigd. Vernieuw en kies het opnieuw."
+  ,"directMcpContentPromptRenewed": "Deze prompt is op de server gewijzigd. Controleer hem en ga verder."
   ,"directMcpContentTooLarge": "Deze inhoud is te groot om in te voegen."
   ,"directMcpContentComposerTooLarge": "Het concept en deze inhoud overschrijden samen de berichtlimiet van 256 KiB. Maak het concept of de inhoud korter en probeer het opnieuw."
   ,"directMcpContentLoading": "MCP-inhoud laden…"

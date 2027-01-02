@@ -3835,6 +3835,7 @@
   ,"directMcpContentRequestFailed": "Dieser MCP-Inhalt konnte nicht geladen werden. Versuche es erneut."
   ,"directMcpContentUnsupported": "Dieses Element ist binär oder wird nicht unterstützt. Wähle einen Text-Prompt oder eine Textressource."
   ,"directMcpContentChanged": "Dieses Element wurde auf dem Server geändert. Aktualisiere und wähle es erneut aus."
+  ,"directMcpContentPromptRenewed": "Dieser Prompt wurde auf dem Server geändert. Prüfe ihn und fahre fort."
   ,"directMcpContentTooLarge": "Dieser Inhalt ist zu groß zum Einfügen."
   ,"directMcpContentComposerTooLarge": "Entwurf und Inhalt überschreiten zusammen das Nachrichtenlimit von 256 KiB. Kürze den Entwurf oder den Inhalt und versuche es erneut."
   ,"directMcpContentLoading": "MCP-Inhalt wird geladen…"

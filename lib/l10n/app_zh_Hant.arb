@@ -3835,6 +3835,7 @@
   ,"directMcpContentRequestFailed": "無法載入此 MCP 內容。請再試一次。"
   ,"directMcpContentUnsupported": "此項目為二進位內容或不受支援。請選擇文字提示詞或文字資源。"
   ,"directMcpContentChanged": "此項目已在伺服器上變更。請重新整理後再選擇一次。"
+  ,"directMcpContentPromptRenewed": "此提示詞已在伺服器上變更。請檢查後繼續。"
   ,"directMcpContentTooLarge": "此內容太大，無法插入。"
   ,"directMcpContentComposerTooLarge": "草稿和此內容超過 256 KiB 的訊息上限。請縮短草稿或內容後再試一次。"
   ,"directMcpContentLoading": "正在載入 MCP 內容…"
