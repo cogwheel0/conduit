@@ -851,6 +851,25 @@ void main() {
       expect(find.text('Maybe'), findsWidgets);
     });
 
+    testWidgets('at a large text size is answered from a row, which says so '
+        'before there is an answer', (tester) async {
+      final session = await pumpCalendar(tester, configureWire: withInvitation);
+      tester.view.physicalSize = const Size(402, 3200);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      await tester.tap(item('ev-invite|'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(rsvp('No response yet'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Maybe'));
+      await tester.pumpAndSettle();
+      expect(session.wire.writes.single.data, {'status': 'tentative'});
+      expect(rsvp('Maybe'), findsOneWidget);
+      expect(rsvp('No response yet'), findsNothing);
+    });
+
     testWidgets('an answer shows with the tap, and the newest of two counts', (
       tester,
     ) async {

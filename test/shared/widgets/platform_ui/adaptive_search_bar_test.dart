@@ -3,7 +3,8 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNSearchBar;
+    show CNSearchBar, PlatformVersion;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -248,6 +249,107 @@ void main() {
     // The new field reports the query it was given; it is not an edit.
     bar(tester).onChanged!('ada');
     expect(changes, ['ada']);
+  }, variant: ios);
+
+  testWidgets(
+    "the field is as high as large words need, and a bar's holds its "
+    'words at the largest size it has room for',
+    (tester) async {
+      final controller = TextEditingController(text: 'Tides');
+      addTearDown(controller.dispose);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      PlatformUiCapabilities.resetDebugOverrides();
+      final field = find.byType(ConduitGlassSearchField);
+      for (final (scale, inBar) in [
+        (1.0, false),
+        (1.3, false),
+        (2.0, false),
+        (3.1, false),
+        (3.1, true),
+      ]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        final shown = _field(controller, native: false);
+        await show(
+          tester,
+          Align(
+            alignment: Alignment.topCenter,
+            child: inBar
+                ? MediaQuery.withClampedTextScaling(
+                    maxScaleFactor:
+                        ConduitGlassSearchField.barMaxTextScaleFactor,
+                    child: shown,
+                  )
+                : shown,
+          ),
+        );
+        final box = tester.getRect(field);
+        final words = tester.renderObject<RenderEditable>(
+          find.byElementPredicate((e) => e.renderObject is RenderEditable).last,
+        );
+        final top = words.localToGlobal(Offset.zero).dy;
+        final reason = '$scale ${inBar ? 'in a bar' : ''}';
+        expect(
+          box.height,
+          scale <= 1.3 || inBar ? TouchTarget.minimum : greaterThan(44),
+          reason: reason,
+        );
+        expect(top, greaterThanOrEqualTo(box.top), reason: reason);
+        expect(
+          top + words.preferredLineHeight,
+          lessThanOrEqualTo(box.bottom),
+          reason: reason,
+        );
+        expect(
+          words.size.height,
+          greaterThanOrEqualTo(words.preferredLineHeight),
+        );
+      }
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.iOS,
+      TargetPlatform.android,
+    }),
+  );
+
+  testWidgets('the system field is made again at the height a new text size '
+      'needs, with its text, and in a bar its words stay as large as fit', (
+    tester,
+  ) async {
+    // As a Flutter field, whatever the host running the test could draw.
+    PlatformVersion.debugForceFallbacks = true;
+    addTearDown(PlatformVersion.reset);
+    final controller = TextEditingController(text: 'tides');
+    addTearDown(controller.dispose);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await show(tester, _field(controller));
+    final before = tester.state(searchBar);
+    expect(bar(tester).expandedHeight, TouchTarget.minimum);
+    expect(bar(tester).labelFontSize, isNull);
+
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(tester.state(searchBar), isNot(same(before)));
+    expect(bar(tester).expandedHeight, greaterThan(17 * 3.1 * 1.2));
+    expect(bar(tester).labelFontSize, isNull);
+    // The new field holds the text, not the app's controller alone.
+    expect(
+      find.descendant(of: searchBar, matching: find.text('tides')),
+      findsOneWidget,
+    );
+
+    await show(
+      tester,
+      MediaQuery.withClampedTextScaling(
+        maxScaleFactor: ConduitGlassSearchField.barMaxTextScaleFactor,
+        child: _field(controller),
+      ),
+    );
+    expect(bar(tester).expandedHeight, TouchTarget.minimum);
+    // The field multiplies it with the system's 3.1.
+    expect(bar(tester).labelFontSize! * 3.1, moreOrLessEquals(17 * 1.3));
+    for (final symbol in [bar(tester).searchIcon, bar(tester).clearIcon]) {
+      expect(symbol!.size * 3.1, moreOrLessEquals(16 * 1.3));
+    }
   }, variant: ios);
 }
 

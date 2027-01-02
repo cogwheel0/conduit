@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../features/navigation/widgets/drawer_shell_page.dart'
     show restFocusInAppShortcuts;
 import '../theme/theme_extensions.dart';
-import 'adaptive_toolbar_components.dart' show kConduitCupertinoToolbarHeight;
+import 'adaptive_toolbar_components.dart' show conduitAdaptiveToolbarHeightOf;
 import 'platform_ui/platform_ui.dart' show FoldableScope;
 import 'sidebar_layout_constants.dart';
 
@@ -313,7 +313,7 @@ double sidebarTabContentTopPadding(BuildContext context) {
   if (layout?.parentOwnsHeaderInset ?? false) return Spacing.sm;
   if (!_usesNativeSidebarChrome(context)) return Spacing.sm;
   return MediaQuery.viewPaddingOf(context).top +
-      kConduitCupertinoToolbarHeight +
+      conduitAdaptiveToolbarHeightOf(context) +
       Spacing.sm;
 }
 
@@ -323,7 +323,7 @@ double sidebarRefreshIndicatorEdgeOffset(BuildContext context) {
   if (layout?.floatingChromeInsets case final insets?) return insets.top;
   if (layout?.parentOwnsHeaderInset ?? false) return 0.0;
   if (!_usesNativeSidebarChrome(context)) return 0.0;
-  return MediaQuery.viewPaddingOf(context).top + kConduitCupertinoToolbarHeight;
+  return MediaQuery.viewPaddingOf(context).top + conduitAdaptiveToolbarHeightOf(context);
 }
 
 /// Bottom inset so sidebar tab content clears native sidebar chrome.

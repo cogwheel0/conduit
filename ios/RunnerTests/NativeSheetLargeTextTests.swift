@@ -50,7 +50,7 @@ final class NativeSheetLargeTextTests: XCTestCase {
   }
 
   private func all<View: UIView>(_ type: View.Type, in view: UIView) -> [View] {
-    view.subviews.flatMap { ($0 as? View).map { [$0] } ?? [] + all(type, in: $0) }
+    view.subviews.flatMap { (($0 as? View).map { [$0] } ?? []) + all(type, in: $0) }
   }
 
   /// The label that says [text], but for a button's own.
