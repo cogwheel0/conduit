@@ -23,6 +23,7 @@ impl ComposerStore {
         let call = self.rpc.call::<methods::DraftsGet>(&DraftRef {
             chat_id: key.chat_id.clone(),
             folder_id: key.folder_id.clone(),
+            ..Default::default()
         });
         cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let Ok(draft) = call.await else { return };
@@ -88,6 +89,7 @@ impl ComposerStore {
             model: None,
             account: self.accounts.in_charge.clone(),
             returned: None,
+            ..Default::default()
         });
         self.owed.returned.insert(key.clone(), all.clone());
         let key = key.clone();

@@ -165,6 +165,14 @@ impl ChannelStore {
                 .map(|m| ChannelReplyPreview {
                     name: m.user.as_ref().map(|u| u.name.clone()).unwrap_or_default(),
                     text: m.content.clone(),
+                })
+                .or_else(|| {
+                    let kept = self.kept_answer.as_ref();
+                    kept.filter(|a| Some(&a.id) == answers.as_ref())
+                        .map(|a| ChannelReplyPreview {
+                            name: a.name.clone(),
+                            text: a.text.clone(),
+                        })
                 }),
             latest_reply_at_ms: None,
         };

@@ -6,8 +6,8 @@ import 'composer.dart';
 part 'queue.freezed.dart';
 part 'queue.g.dart';
 
-/// Names a composer's draft: a stored chat's, or a new chat's (in a
-/// folder, or none). Params for `drafts.get`.
+/// Names a composer's draft: a stored chat's, a new chat's (in a folder, or
+/// none), or a channel's. Params for `drafts.get`.
 @freezed
 abstract class DraftRef with _$DraftRef {
   const factory DraftRef({
@@ -16,6 +16,16 @@ abstract class DraftRef with _$DraftRef {
 
     /// A new chat's folder ("New Chat in Folder"); ignored with a [chatId].
     String? folderId,
+
+    /// A channel's message box, and no chat's.
+    String? channelId,
+
+    /// The box of the thread of this message in [channelId].
+    String? threadId,
+
+    /// Of a channel: the account it is in. Refused (`auth.sessionExpired`) once
+    /// another one is in use.
+    String? account,
   }) = _DraftRef;
 
   factory DraftRef.fromJson(Map<String, dynamic> json) =>
@@ -57,6 +67,14 @@ abstract class DraftSave with _$DraftSave {
     /// the draft's from now on, and [text] and [items] take its place. Alone, that
     /// is all it says. One that isn't named stays as it is, whatever is stored.
     List<String>? returned,
+
+    /// As in [DraftRef]. Such a box keeps [text] with its [mentions], and [answers].
+    String? channelId,
+    String? threadId,
+
+    /// The message that [text] answers in a channel: null beside a text clears what
+    /// was stored.
+    DraftAnswerDto? answers,
   }) = _DraftSave;
 
   factory DraftSave.fromJson(Map<String, dynamic> json) =>
@@ -97,9 +115,28 @@ abstract class Draft with _$Draft {
     /// They are kept beside the draft until a save names them
     /// ([DraftSave.returned]): this answer can be lost, or come too late.
     List<String>? returned,
+
+    /// The message that [text] answers in a channel, as it was then. It can be gone
+    /// by now: the words go out as an ordinary message then.
+    DraftAnswerDto? answers,
   }) = _Draft;
 
   factory Draft.fromJson(Map<String, dynamic> json) => _$DraftFromJson(json);
+}
+
+/// A channel's message that unsent words answer.
+@freezed
+abstract class DraftAnswerDto with _$DraftAnswerDto {
+  const factory DraftAnswerDto({
+    required String id,
+
+    /// Who wrote it, and its text.
+    @Default('') String name,
+    @Default('') String text,
+  }) = _DraftAnswerDto;
+
+  factory DraftAnswerDto.fromJson(Map<String, dynamic> json) =>
+      _$DraftAnswerDtoFromJson(json);
 }
 
 /// The model that a new chat's unsent words are for. No other takes its place by

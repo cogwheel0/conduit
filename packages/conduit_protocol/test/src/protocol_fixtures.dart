@@ -5,6 +5,7 @@ import 'protocol_fixtures_channels.dart';
 import 'protocol_fixtures_chat_files.dart';
 import 'protocol_fixtures_computer.dart';
 import 'protocol_fixtures_diagrams.dart';
+import 'protocol_fixtures_drafts.dart';
 import 'protocol_fixtures_librechat.dart';
 import 'protocol_fixtures_ollama.dart';
 import 'protocol_fixtures_messages.dart';
@@ -2867,75 +2868,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     label: 'Plain English',
     kind: MentionKind.skill,
   ),
-  'draftRef': const DraftRef(folderId: 'folder-1'),
-  'draftSave': const DraftSave(chatId: 'chat-7c1f0b2a', text: 'Half a thought'),
-  'draftSaveItems': const DraftSave(
-    folderId: 'folder-1',
-    items: <DraftItemDto>[
-      DraftItemDto(
-        file: DraftFileDto(
-          name: 'tides.csv',
-          size: 2048,
-          kept: '5b1c-tides.csv',
-          destination: 'openWebUi',
-          account: 'srv-1',
-          failed: true,
-          error: 'No answer',
-        ),
-      ),
-    ],
-    account: 'srv-1',
-  ),
-  'draft': const Draft(text: 'Half a thought'),
-  'draftItems': const Draft(
-    text: 'Half a thought',
-    items: <DraftItemDto>[
-      DraftItemDto(file: DraftFileDto(name: 'tides.csv', fileId: 'file-2')),
-      DraftItemDto(
-        context: ContextAttachmentDto(
-          id: 'note-1',
-          kind: ContextAttachmentKind.note,
-          name: 'Harbour',
-        ),
-      ),
-    ],
-  ),
-  'draftItemDto': const DraftItemDto(
-    file: DraftFileDto(name: 'tides.csv', kept: '5b1c-tides.csv'),
-  ),
-  'draftFileDto': const DraftFileDto(
-    name: 'tides.csv',
-    size: 2048,
-    fileId: 'file-2',
-    destination: 'openWebUi',
-  ),
-  'keptDraftFile': const KeptDraftFile(name: '5b1c-tides.csv'),
-  'draftUnstored': const Draft(stored: false),
-  'draftReturned': const Draft(
-    text: 'And the ebb?',
-    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
-  ),
-  'draftSaveReturned': const DraftSave(
-    chatId: 'chat-7c1f0b2a',
-    returned: ['5b1f0a52-7c1e-4f0e-9a53-0d2f6f0c9d11'],
-  ),
-  'draftModel': const Draft(
-    text: 'Half a thought',
-    model: DraftModelDto(
-      id: 'hermes:agent:default',
-      name: 'Harbour',
-      state: 'offered',
-    ),
-  ),
-  'draftModelDto': const DraftModelDto(id: ''),
-  'draftSaveModel': const DraftSave(
-    text: 'Half a thought',
-    model: 'hermes:agent:default',
-  ),
-  'composerInsertText': const ComposerInsertText(
-    chatId: 'chat-7c1f0b2a',
-    text: 'Summarise the packing list',
-  ),
+  ...draftFixtures,
   ...queueFixtures,
   'syncState': const SyncState(running: true, progress: 0.4, online: false),
   'chatsChanged': const ChatsChanged(chatId: 'chat-7c1f0b2a'),

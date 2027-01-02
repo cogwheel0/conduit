@@ -747,19 +747,27 @@ void main() {
       expect(inChannel().expand((c) => c.removed), [id]);
     });
 
-    test('a post answers its message, in a list here or not', () async {
-      final answer = channels.post(
-        const ChannelPost(
-          channelId: 'c1',
-          content: 'Rain on Sunday',
-          replyToId: 'm1',
-        ),
-      );
-      await pumpEventQueue();
-      expect(server.repliedTo, ['m1']);
-      server.posts.values.single.complete(stored('m9'));
-      await answer;
-    });
+    // Words that were kept can answer one that is in no list here.
+    for (final gone in [false, true]) {
+      test('a post answers its message, in a list here or not, '
+          '${gone ? 'and none where it is gone' : 'where it is there'}', () async {
+        if (gone) server.root = null;
+        final answer = channels.post(
+          const ChannelPost(
+            channelId: 'c1',
+            content: 'Rain on Sunday',
+            replyToId: 'm1',
+          ),
+        );
+        // It is asked for first.
+        while (server.posts.isEmpty) {
+          await pumpEventQueue();
+        }
+        expect(server.repliedTo, [if (gone) null else 'm1']);
+        server.posts.values.single.complete(stored('m9'));
+        await answer;
+      });
+    }
 
     test('what was not sent comes with the newest page, goes out again as the same '
         'one, and stays away once it is let go of', () async {

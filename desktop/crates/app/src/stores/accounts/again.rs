@@ -64,6 +64,15 @@ impl AccountsStore {
             .unwrap_or_else(|| self.session_of.2.clone())
     }
 
+    /// The active account, and while the list is read again the one of the account
+    /// session: with another in charge by then, conduitd refuses what names it.
+    pub fn active_in_session(&self) -> Option<String> {
+        match self.known_scope() {
+            Some(_) => self.active().map(|a| a.id.clone()),
+            None => self.session_of.0.clone(),
+        }
+    }
+
     /// Who the account session is of. Unlike [`InSession`](super::InSession), the
     /// same again after conduitd started anew.
     pub fn session_of(&self) -> SessionOf {

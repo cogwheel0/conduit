@@ -22,6 +22,7 @@
 
 pub mod apps;
 pub mod form;
+mod kept_boxes;
 pub mod link;
 pub mod members;
 pub mod model;
@@ -196,7 +197,7 @@ impl ChannelPane {
         };
         let unsent = words.update(cx, |w, cx| {
             w.refresh(&stores, cx);
-            w.shown = Some(store.downgrade());
+            w.shows(&store, cx);
             w.take_unsent()
         });
         let (composer_store, thread_store, composer, thread_composer, edit, replying_to) = {
@@ -312,6 +313,7 @@ impl ChannelPane {
             (w.edit, w.replying_to, w.shown) = (edit, replying_to, None);
             w.waiting_edits = waiting;
             w.not_sent(unsent, cx);
+            w.keep_all(cx);
         });
         self.leave_front(cx);
     }
@@ -839,6 +841,7 @@ impl ChannelPane {
         let name = store
             .message(&id)
             .map(|m| timeline::sender_name(m, l))
+            .or_else(|| store.kept_name(&id))
             .unwrap_or_else(|| l.channel_unknown_member());
         let r = t.roles;
         let store = self.store.downgrade();
@@ -1279,6 +1282,7 @@ pub fn run_channel_command(
             let answer = crate::views::sheet::ask_for_account(stores, window, spec, cx);
             let stores = stores.clone();
             let asked = stores.accounts.read(cx).scope_key();
+            let account = stores.accounts.read(cx).active_in_session();
             cx.spawn(async move |cx| {
                 if !answer.await {
                     return;
@@ -1313,6 +1317,8 @@ pub fn run_channel_command(
                             false => l.channel_delete_refused(&name),
                         };
                         (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                    } else {
+                        crate::views::panes::channels::forget(account, &channel.id, cx);
                     }
                 });
             })
@@ -1331,6 +1337,8 @@ pub fn current_pane(cx: &App) -> Option<Entity<ChannelPane>> {
 mod day_tests;
 #[cfg(test)]
 mod edit_keys_tests;
+#[cfg(test)]
+mod kept_boxes_tests;
 #[cfg(test)]
 mod kept_words_tests;
 #[cfg(test)]
