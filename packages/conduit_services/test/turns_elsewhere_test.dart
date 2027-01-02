@@ -9,6 +9,7 @@ import 'package:conduit_core/database/database_provider.dart'
 import 'package:conduit_core/models/model.dart' as core;
 import 'package:conduit_core/providers/answering_chats.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/socket_service.dart' show SocketService;
 import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
@@ -32,6 +33,27 @@ void main() {
   late TurnsService turns;
   late QueuedCompletionsService queued;
   late StepClock clock;
+
+  /// The server says only once that a chat is answering, to whoever is connected
+  /// by then.
+  Future<void> connected() async {
+    final done = Completer<void>();
+    StreamSubscription<void>? health;
+    void look(SocketService? socket) {
+      if (socket != null && socket.isConnected && !done.isCompleted) {
+        done.complete();
+      }
+    }
+
+    final watch = runtime.container.listen(socketServiceProvider, (_, socket) {
+      health?.cancel();
+      health = socket?.healthStream.listen((_) => look(socket));
+      look(socket);
+    }, fireImmediately: true);
+    await done.future;
+    watch.close();
+    await health?.cancel();
+  }
 
   setUp(() async {
     final temporary = Directory.systemTemp.createTempSync('turns-held');
@@ -85,6 +107,7 @@ void main() {
     );
     addTearDown(watch.close);
     await bound.future;
+    await connected();
     clock = StepClock();
     queued = QueuedCompletionsService(runtime.container, events);
     addTearDown(queued.dispose);
