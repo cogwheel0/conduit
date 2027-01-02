@@ -36,6 +36,7 @@ import 'chat_timeline_sliver_list.dart';
 import 'chat_timeline_spring.dart';
 import 'held_line.dart';
 import 'painted_when.dart';
+import 'visible_anchor.dart';
 
 export 'chat_row_extent_memory.dart';
 export 'chat_timeline_metrics.dart';
@@ -464,36 +465,6 @@ class ChatTimelineViewport extends StatefulWidget {
   State<ChatTimelineViewport> createState() => _ChatTimelineViewportState();
 }
 
-class _VisibleAnchor {
-  const _VisibleAnchor(
-    this.messageId,
-    this.offsetFromTopInset, {
-    this.line,
-    this.recoversCenter = false,
-  });
-
-  final String messageId;
-
-  /// Of the row's own content, under its lead: a line that comes or goes above
-  /// a message must not move its words.
-  final double offsetFromTopInset;
-
-  /// The words that are held instead, in a row that began above the screen,
-  /// and where they are from the inset.
-  final WordsAtTop? line;
-
-  /// The row the list counted from is gone: this is held even where nothing
-  /// else is, until it is laid out from another one.
-  final bool recoversCenter;
-
-  _VisibleAnchor recovering(bool recoversCenter) => _VisibleAnchor(
-    messageId,
-    offsetFromTopInset,
-    line: line,
-    recoversCenter: recoversCenter,
-  );
-}
-
 class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     with WidgetsBindingObserver {
   static const double _geometryEpsilon = 0.5;
@@ -547,7 +518,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   late Map<String, int> _messageIndexById;
   late String _centerMessageId;
   late int _centerIndex;
-  _VisibleAnchor? _freeAnchor;
+  VisibleAnchor? _freeAnchor;
 
 
   /// The remembered place, in a message that is still too short for it: a long
@@ -609,7 +580,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// A question that is pinned in this frame and was there, or takes another
   /// row's place. It goes up from where the words were: a time line can come in
   /// above it.
-  _VisibleAnchor? _cameInPlace;
+  VisibleAnchor? _cameInPlace;
 
   /// By the last layout: how far the page can go for its rows, where they end from the
   /// center, and how much was docked by itself. Null for another center.
@@ -757,29 +728,27 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     if (anchorTop != null) {
       if (came != null) return next;
       final moved = _heldOffset(anchor!, anchorTop) - next;
-      _freeAnchor = _VisibleAnchor(
-        anchor.messageId,
-        anchorTop - next,
-        recoversCenter: anchor.recoversCenter,
-        line: switch (anchor.line) {
-          (:final words, :final offset) => (
-            words: words,
-            offset: offset + moved,
-          ),
-          null => null,
-        },
-      );
+      _freeAnchor = anchor.movedBy(moved, offset: anchorTop - next);
     }
     return next;
   }
 
   /// The scroll offset that leaves [anchor] where it is, whose row's content
-  /// now begins at [contentTop].
-  double _heldOffset(_VisibleAnchor anchor, double contentTop) {
+  /// now begins at [contentTop], and another's at [topOf] it.
+  double _heldOffset(
+    VisibleAnchor anchor,
+    double contentTop, [
+    double? Function(String id)? topOf,
+  ]) {
     final row = _mountedRows[anchor.messageId];
     if (anchor.line case (:final words, :final offset) when row != null) {
       if (words.topIn(row) case final inRow?) {
         return contentTop - row.leadExtent + inRow - offset;
+      }
+      // They went, with all the row had it may be: what stood under it is held.
+      if (anchor.below case final below?) {
+        final top = (topOf ?? _laidOutContentTop)(below.messageId);
+        if (top != null) return _heldOffset(below, top, topOf);
       }
     }
     return contentTop - anchor.offsetFromTopInset;
@@ -791,19 +760,19 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       widget.topContentInset -
       widget.bottomPadding;
 
-  /// The row whose content begins [offset] from the top inset, or the words
-  /// first read in it where that is above the screen.
-  _VisibleAnchor _anchorAt(String id, double offset, [HeldLine? held]) {
+  /// The row whose content begins [offset] from the top inset, by the words
+  /// first read in it.
+  VisibleAnchor _anchorAt(String id, double offset, [HeldLine? held]) {
     final row = _mountedRows[id];
     final moved = switch (_dimensionedPosition) {
       final _ChatTimelineScrollPosition position => position.movedSinceLayout,
       _ => 0.0,
     };
     final rowOffset = offset - _leadOf(id);
-    final words = held != null || row == null || rowOffset >= 0
+    final words = held != null || row == null
         ? held
-        : HeldLine.of(row, from: -rowOffset, to: _wordsEnd - rowOffset);
-    return _VisibleAnchor(
+        : HeldLine.of(row, from: math.max(0, -rowOffset), to: _wordsEnd - rowOffset);
+    return VisibleAnchor(
       id,
       offset - moved,
       line: words == null
@@ -1100,7 +1069,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
   /// Where the row is that [id] replaces in this update, before it goes, or
   /// where its own is.
-  _VisibleAnchor? _placeTakenBy(String? id) {
+  VisibleAnchor? _placeTakenBy(String? id) {
     if (id == null) return null;
     final index = widget.messageIds.indexOf(id);
     final row = _messageIdSet.contains(id)
@@ -1112,7 +1081,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       return null;
     }
     final place = _captureVisibleMaintenanceAnchorForMessage(row);
-    return place == null ? null : _VisibleAnchor(id, place.offsetFromTopInset);
+    return place == null ? null : VisibleAnchor(id, place.offsetFromTopInset);
   }
 
   void _handleOwnerGenerationChange() {
@@ -1536,7 +1505,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// What is held while something around it changes: the first words on screen.
   /// So what stands above a change that is on screen stays, and what comes after
   /// it makes room.
-  _VisibleAnchor? _captureVisibleMaintenanceAnchor([
+  VisibleAnchor? _captureVisibleMaintenanceAnchor([
     Map<String, Rect>? rowRects,
   ]) {
     final viewport = _viewportRect;
@@ -1568,19 +1537,24 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         if (words != null) return _anchorAt(id, rect.top + _leadOf(id) - top, words);
       }
     }
+    VisibleAnchor? first;
     for (final MapEntry(key: id, value: rect) in rows) {
       if (rect.top >= bottom) break;
       final anchor = _anchorAt(id, rect.top + _leadOf(id) - top);
       // A message may show no words any more, a picture that is loading say.
-      if (rect.top >= top || anchor.line != null) return anchor;
+      if (anchor.line == null && (rect.top < top || first != null)) continue;
+      if (first != null) return first.over(anchor);
+      if (anchor.line == null) return anchor;
+      first = anchor;
     }
+    if (first != null) return first;
     final row = rows.firstOrNull;
     return row == null
         ? null
         : _anchorAt(row.key, row.value.top + _leadOf(row.key) - top);
   }
 
-  _VisibleAnchor? _captureVisibleMaintenanceAnchorForMessage(String messageId) {
+  VisibleAnchor? _captureVisibleMaintenanceAnchorForMessage(String messageId) {
     final rect = _rowRect(messageId);
     final viewport = _viewportRect;
     if (rect == null || viewport == null) return null;
@@ -1794,11 +1768,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         rowRects: rowRects,
       );
     }
-    final currentOffset =
-        current.top +
-        _leadOf(anchor.messageId) -
-        (viewport.top + widget.topContentInset);
-    final delta = _heldOffset(anchor, currentOffset);
+    double? offsetOf(String id) => switch (rowRects[id]) {
+      final rect? => rect.top + _leadOf(id) - viewport.top - widget.topContentInset,
+      null => null,
+    };
+    final delta = _heldOffset(anchor, offsetOf(anchor.messageId)!, offsetOf);
     final position = _dimensionedPosition;
     if (delta.abs() > _geometryEpsilon && position != null) {
       if (position.isScrollingNotifier.value) {

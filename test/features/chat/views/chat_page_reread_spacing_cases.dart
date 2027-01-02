@@ -230,10 +230,19 @@ void _readAgainMovesNothing() {
     });
   }
 
-  for (final silent in [false, true]) {
+  for (final (silent, atTop, hasMore) in [
+    (false, false, true),
+    (true, false, true),
+    // Where the older page is asked for.
+    (false, true, true),
+    (true, true, true),
+    (false, true, false),
+  ]) {
     testWidgets(
       'an older page above the steps of an answer moves none of them: '
-      '${silent ? 'steps without words' : 'words in each'}',
+      '${silent ? 'steps without words' : 'words in each'}, '
+      '${atTop ? 'from the top of what was there' : 'further down'}'
+      '${hasMore ? '' : ', and it is the last'}',
       (tester) async {
         PreferencesStore.debugOverride(InMemoryKeyValueStore());
         addTearDown(PreferencesStore.debugReset);
@@ -292,8 +301,18 @@ void _readAgainMovesNothing() {
                 ),
               ),
             );
+        void pages({required bool hasOlder}) => app
+            .read(hermesTranscriptPagingProvider.notifier)
+            .set(
+              HermesTranscriptPagingState(
+                sessionId: 'tides',
+                loadedRaw: const [],
+                hasOlder: hasOlder,
+              ),
+            );
         try {
           open(all.sublist(20));
+          pages(hasOlder: true);
           await _settle(tester);
           for (var i = 0; i < 12; i++) {
             await tester.drag(
@@ -302,14 +321,20 @@ void _readAgainMovesNothing() {
             );
             await tester.pump(const Duration(milliseconds: 50));
           }
-          // The steps it joins begin above the screen.
-          await tester.drag(
-            find.byType(ChatTimelineViewport),
-            const Offset(0, -500),
-          );
+          check(
+            find.byKey(const ValueKey('chat-show-earlier-button')).evaluate(),
+          ).isNotEmpty();
+          if (!atTop) {
+            // The steps it joins begin above the screen.
+            await tester.drag(
+              find.byType(ChatTimelineViewport),
+              const Offset(0, -500),
+            );
+          }
           await _settle(tester);
           final before = _lines(tester);
           check(before).length.isGreaterThan(4);
+          pages(hasOlder: hasMore);
           open(all);
           for (var frame = 0; frame < 20; frame++) {
             await tester.pump(const Duration(milliseconds: 16));
