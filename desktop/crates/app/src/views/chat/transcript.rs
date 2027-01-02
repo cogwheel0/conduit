@@ -68,7 +68,7 @@ use super::CitationTarget;
 use super::rows::{RowFlags, RowHost, RowView, parts::room_between};
 use super::time_line::{TimeLines, under_its_time};
 use crate::l10n::ActiveL10n as _;
-use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
+use crate::stores::chat::{AnswerGroup, ChatStore, ChatStoreEvent, Role as ChatRole, Row};
 use crate::stores::hermes_admin::HermesAdminStore;
 use crate::views::hermes_sign_in;
 
@@ -1288,7 +1288,10 @@ impl Transcript {
         // The row's key, not its message's id: a regenerate's answer is the
         // same row (and view) from the regenerate to the stored copy.
         let key = store.row_key(row);
-        let goes_on = (store.blocks_above(row)).map(|above| room_between(above, &item.blocks));
+        let ends = !matches!(item.group, AnswerGroup::Part { .. });
+        let goes_on = store
+            .blocks_above(row)
+            .map(|above| room_between(above, &item.blocks, ends));
         let flags = self.flags(cx);
         let view = match self.rows.get(&key) {
             Some(view) if view.set(item.clone(), flags.clone(), cx) => view.clone(),
