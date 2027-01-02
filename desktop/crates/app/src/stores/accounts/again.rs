@@ -73,6 +73,23 @@ impl AccountsStore {
         }
     }
 
+    /// Every account there is, as [`Self::scope_key`] names it.
+    pub fn scopes(&self) -> Vec<String> {
+        let libre_chat = self.libre_chat_accounts().iter();
+        let libre_chat = libre_chat.map(|a| format!("librechat:{}", a.id));
+        let open_web_ui = self.accounts().iter().map(|a| a.id.clone());
+        open_web_ui.chain(libre_chat).collect()
+    }
+
+    /// Every saved account, LibreChat's and those that can't be read too.
+    pub fn count(&self) -> usize {
+        self.list.as_ref().map_or(0, |list| {
+            list.accounts.len()
+                + list.libre_chat_accounts.len()
+                + list.unread_libre_chat_accounts.len()
+        })
+    }
+
     /// Who the account session is of. Unlike [`InSession`](super::InSession), the
     /// same again after conduitd started anew.
     pub fn session_of(&self) -> SessionOf {

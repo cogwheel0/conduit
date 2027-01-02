@@ -57,7 +57,7 @@ pub struct AreaPane {
     /// The open channel's pane, while a channel is shown.
     pub channel: Option<Entity<crate::views::channels::ChannelPane>>,
     /// What is written in the channels not shown.
-    channel_words: crate::views::channels::words::KeptWords,
+    pub channel_words: crate::views::channels::words::KeptWords,
     /// The Notes section's list and note panes.
     pub notes: Entity<NotesArea>,
     /// The calendar's pane, once it was shown.
@@ -152,6 +152,7 @@ impl AreaPane {
                 None => vec![],
             });
         });
+        channels::asks_about_words(&stores, window, cx);
         let terminals_account = stores.accounts.read(cx).active().map(|a| a.id.clone());
         let terminals_session = InSession::now(&stores.accounts, cx);
         Self {

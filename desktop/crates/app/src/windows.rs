@@ -374,6 +374,20 @@ mod tests {
         vcx.update(|_, cx| sheet::session_ended(cx));
         assert!(!is_open(vcx), "the account's, wherever it hangs");
 
+        // Ended a moment before the main window goes, as `sync` does it.
+        let window = opens(vcx);
+        let went = std::rc::Rc::new(std::cell::Cell::new(false));
+        let goes = went.clone();
+        vcx.update(|_, cx| {
+            sheet::session_ended(cx);
+            sheet::goes_before(main, cx, move |cx| {
+                assert!(window.update(cx, |_, _, _| ()).is_err(), "the sheet first");
+                goes.set(true);
+            });
+        });
+        vcx.run_until_parked();
+        assert!(went.get());
+
         let window = opens(vcx);
         vcx.cx.update(|cx| {
             cx.global_mut::<AppState>().main_window = Some(main);

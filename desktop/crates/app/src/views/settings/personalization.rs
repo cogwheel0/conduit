@@ -30,10 +30,16 @@ use crate::stores::connection::ConnectionEvent;
 use crate::stores::memories::{Reading, Refused, Tried};
 use crate::stores::prompts::{AnotherPerson, PromptAnswered, PromptOf};
 use crate::stores::session::SessionEvent;
+use crate::stores::unsaved::{self, Typist, goes_with, is_of};
 use crate::views::forms;
 use crate::views::not_loaded::{Unread, unread_section};
 
 use super::controls::{self, Choice, popup};
+
+mod typed;
+
+/// Where the system prompt is kept ([`unsaved::keep`]).
+const PROMPT: &str = "system-prompt";
 
 /// A memory being written: a new one (`id` None) or an edit.
 pub struct MemoryEditor {
@@ -42,6 +48,8 @@ pub struct MemoryEditor {
     pub kind: String,
     /// The server refused what it holds.
     pub failed: bool,
+    pub opened_with: String,
+    opened_path: String,
 }
 
 pub struct PersonalizationPane {
@@ -51,11 +59,15 @@ pub struct PersonalizationPane {
     pub account: Option<AccountSettingsDto>,
     account_unread: Option<Unread>,
     pub system_prompt: Entity<TextareaState>,
-    /// The server's prompt as the field was filled with it, until Save.
-    prompt_read: Option<String>,
+    /// What was read of it last, or sent: another text in the field is typed and not saved.
+    stored_prompt: String,
+    /// Whose Settings these are.
+    typist: Typist,
     pub image_model: Entity<InputState>,
     /// The image model field holds the loaded settings' value.
     image_filled: bool,
+    /// The one a save that is out has.
+    image_sent: Option<String>,
     pub memory_input: Entity<TextareaState>,
     pub memory_path: Entity<InputState>,
     pub editor: Option<MemoryEditor>,
@@ -160,14 +172,7 @@ impl PersonalizationPane {
         cx.subscribe_in(
             &stores.prompts,
             window,
-            |this: &mut Self, _, _: &AnotherPerson, window, cx| {
-                this.account = None;
-                this.prompt_read = None;
-                this.prompt_note = None;
-                this.system_prompt
-                    .update(cx, |s, cx| s.set_value("", window, cx));
-                this.read_account(window, cx);
-            },
+            |this: &mut Self, _, _: &AnotherPerson, window, cx| this.follow_typist(window, cx),
         )
         .detach();
         stores.prompts.update(cx, |p, _| {
@@ -179,9 +184,35 @@ impl PersonalizationPane {
                 p.on_page.remove(&PromptOf::Own);
             });
             this.keep_refused(account, cx);
+            this.keep_prompt(cx);
             this.stores.memories.update(cx, |m, _| m.left());
         })
         .detach();
+        cx.observe_in(
+            &stores.accounts,
+            window,
+            |this: &mut Self, _, window, cx| this.follow_typist(window, cx),
+        )
+        .detach();
+        let typist = Typist::in_open_web_ui(stores.accounts.read(cx), cx);
+        let weak = cx.entity().downgrade();
+        let holds = move |scope: Option<&str>, cx: &App| {
+            weak.upgrade().is_some_and(|pane| {
+                let pane = pane.read(cx);
+                (pane.prompt_typed(cx) || pane.memory_typed(cx) || pane.image_typed(cx))
+                    && is_of(pane.typist.scope.as_deref(), scope, cx)
+            })
+        };
+        let weak = cx.entity().downgrade();
+        // The field goes with its page. Until then it holds nothing of anybody's own.
+        let forgets = move |account: Option<&str>, cx: &mut App| {
+            let _ = weak.update(cx, |pane, cx| {
+                if goes_with(pane.typist.scope.as_deref(), account) {
+                    pane.stored_prompt = pane.system_prompt.read(cx).value().to_string();
+                }
+            });
+        };
+        unsaved::asks_in(PROMPT, holds, forgets, cx);
         let mut this = Self {
             stores,
             models: None,
@@ -189,18 +220,54 @@ impl PersonalizationPane {
             account: None,
             account_unread: None,
             system_prompt,
-            prompt_read: None,
+            stored_prompt: String::new(),
+            typist,
             image_model,
             memory_input,
             memory_path,
             editor: None,
             image_filled: false,
+            image_sent: None,
             prompt_note: None,
             librechat: None,
         };
+        this.take_prompt(window, cx);
         this.refresh(window, cx);
         this.show_refused(window, cx);
         this
+    }
+
+    /// Somebody else can sign in to the same account while Settings is open: nothing that was
+    /// typed or read for the one before stays.
+    fn follow_typist(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let accounts = self.stores.accounts.read(cx);
+        if accounts.known_scope().is_none() {
+            return;
+        }
+        let now = Typist::in_open_web_ui(accounts, cx);
+        if !self.typist.is_another(&now) {
+            // Known by now: what was kept for them is theirs again.
+            if self.typist != now && now.person.is_some() {
+                self.typist = now;
+                if !self.prompt_typed(cx) {
+                    self.take_prompt(window, cx);
+                }
+            }
+            return;
+        }
+        self.editor = None;
+        self.memory_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.memory_path
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        self.keep_prompt(cx);
+        self.typist = now;
+        self.stored_prompt.clear();
+        self.prompt_note = None;
+        self.account = None;
+        (self.system_prompt).update(cx, |s, cx| s.set_value("", window, cx));
+        self.take_prompt(window, cx);
+        self.read_account(window, cx);
     }
 
     fn rpc(&self, cx: &App) -> crate::stores::rpc::Rpc {
@@ -250,22 +317,30 @@ impl PersonalizationPane {
     fn read_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.account_unread = self.account_unread.map(|_| Unread::AskedAgain);
         let call = self.rpc(cx).call::<methods::SettingsGetAccount>(&NoParams);
+        let typist = self.typist.clone();
         cx.spawn_in(
             window,
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let account = call.await;
                 let _ = this.update_in(cx, |s, window, cx| {
+                    if typist.is_another(&s.typist) {
+                        return;
+                    }
                     match account {
                         Ok(a) => {
+                            // What was sent and isn't taken yet, or was refused, is the
+                            // store's; over what was typed since, neither comes.
                             let unsaved = s.stores.prompts.read(cx).unsaved(&PromptOf::Own, cx);
                             s.prompt_note = unsaved.is_some_and(|u| u.refused).then_some(false);
                             let prompt = match unsaved {
                                 Some(unsaved) => unsaved.text.clone(),
                                 None => a.system_prompt.clone().unwrap_or_default(),
                             };
-                            s.prompt_read = unsaved.is_none().then(|| prompt.clone());
-                            s.system_prompt
-                                .update(cx, |i, cx| i.set_value(prompt, window, cx));
+                            if !s.prompt_typed(cx) {
+                                s.system_prompt
+                                    .update(cx, |i, cx| i.set_value(&prompt, window, cx));
+                            }
+                            s.stored_prompt = prompt;
                             s.account = Some(a);
                             s.account_unread = None;
                         }
@@ -300,33 +375,11 @@ impl PersonalizationPane {
             .update(cx, |s, cx| s.set(patch, cx));
     }
 
-    pub fn save_image_model(&mut self, cx: &mut Context<Self>) {
-        let model = forms::text(&self.image_model, cx);
-        // Before the settings are in, an empty field is no choice: nothing
-        // is cleared.
-        if model.is_empty() && !self.stores.app_settings.read(cx).loaded {
-            return;
-        }
-        let patch = if model.is_empty() {
-            AppSettingsPatch {
-                clear: vec!["openRouterImageGenerationModel".into()],
-                ..Default::default()
-            }
-        } else {
-            AppSettingsPatch {
-                open_router_image_generation_model: Some(model),
-                ..Default::default()
-            }
-        };
-        self.stores
-            .app_settings
-            .update(cx, |s, cx| s.set(patch, cx));
-    }
-
     pub fn save_system_prompt(&mut self, cx: &mut Context<Self>) {
         let prompt = self.system_prompt.read(cx).value().to_string();
+        // The store has them from here on, also if they are refused.
+        self.stored_prompt.clone_from(&prompt);
         self.prompt_note = None;
-        self.prompt_read = None;
         let title = cx.l10n().your_system_prompt();
         self.stores
             .prompts
@@ -340,14 +393,16 @@ impl PersonalizationPane {
         let Some(unsaved) = self.stores.prompts.read(cx).unsaved(&PromptOf::Own, cx) else {
             return;
         };
-        if self.prompt_read.as_deref() != Some(self.system_prompt.read(cx).value().as_ref()) {
+        if self.account.is_none() || self.prompt_typed(cx) {
             return;
         }
         let (text, refused) = (unsaved.text.clone(), unsaved.refused);
-        self.prompt_read = None;
         self.prompt_note = refused.then_some(false);
-        self.system_prompt
-            .update(cx, |s, cx| s.set_value(text, window, cx));
+        if self.stored_prompt != text {
+            self.system_prompt
+                .update(cx, |s, cx| s.set_value(&text, window, cx));
+            self.stored_prompt = text;
+        }
         cx.notify();
     }
 
@@ -410,6 +465,8 @@ impl PersonalizationPane {
             id: edit.id,
             kind: edit.r#type.unwrap_or_else(|| "user".into()),
             failed,
+            opened_with: edit.content.clone(),
+            opened_path: edit.path.clone().unwrap_or_default(),
         });
         self.memory_input
             .update(cx, |s, cx| s.set_value(edit.content, window, cx));

@@ -754,7 +754,7 @@ impl ChannelStore {
     /// into its editor at the other place goes along.
     pub fn start_editing(&mut self, id: Option<String>, in_thread: bool, cx: &mut Context<Self>) {
         if self.editing != id {
-            self.set_edit_aside();
+            self.set_edit_aside(id.is_some());
             self.edit_draft = id.as_deref().and_then(|id| self.take_waiting(id));
             self.editing = id;
         } else if self.editing_in_thread == in_thread {

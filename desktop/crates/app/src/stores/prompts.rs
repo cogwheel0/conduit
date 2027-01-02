@@ -13,6 +13,7 @@ use super::Stores;
 use super::accounts::AccountsStore;
 use super::composer::DraftsRead;
 use super::rpc::{Rpc, was_written};
+use super::unsaved;
 use super::whose::{Sitting, Turn, Whose};
 use crate::l10n::ActiveL10n as _;
 
@@ -205,8 +206,16 @@ impl PromptsStore {
     }
 }
 
-/// Says a refusal that no page does.
+/// Says a refusal that no page does. Quit asks about what was refused.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    let (holds, forgets) = (stores.prompts.clone(), stores.prompts.clone());
+    unsaved::asks_in_open_web_ui(
+        "refused-prompts",
+        &stores.accounts,
+        move |cx| holds.read(cx).unsaved.values().any(|u| u.refused),
+        move |cx| forgets.update(cx, |p, _| p.unsaved.retain(|_, u| !u.refused)),
+        cx,
+    );
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.prompts, move |s, answered: &PromptAnswered, cx| {
         if answered.kept || !answered.theirs || s.read(cx).says(&answered.of) {

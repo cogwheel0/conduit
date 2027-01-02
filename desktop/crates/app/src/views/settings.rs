@@ -103,6 +103,7 @@ use crate::stores::connection::ConnectionStore;
 use crate::stores::prompts::AnotherPerson;
 use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
+use crate::stores::unsaved::Typist;
 use crate::views::accounts::{
     accounts_sections, kept_only_here, leaving_all_sheet, remove_account, sign_out_message,
     sign_outs, signed_out_of_all,
@@ -648,7 +649,7 @@ pub struct SettingsView {
     pub about_info: Option<conduit_protocol::AboutInfo>,
     /// The account the panes above were made for: another one starts them
     /// over, so nothing of the last account's is shown or saved to it.
-    account: Option<String>,
+    typist: Typist,
     /// About's last fetch failed: asked again when About shows next.
     about_failed: bool,
     /// Bumped per account: an About answer for the last one is dropped.
@@ -688,10 +689,11 @@ impl SettingsView {
             // The account in charge of the chats: an Open WebUI account, or
             // a LibreChat one while the Open WebUI account stays parked.
             cx.observe(&stores.accounts, |this: &mut Self, accounts, cx| {
-                if accounts.read(cx).is_another(&this.account) {
-                    this.account = accounts.read(cx).scope_key();
+                let now = Typist::now(accounts.read(cx), cx);
+                if this.typist.is_another(&now) {
                     this.forget_account(cx);
                 }
+                this.typist = now;
                 cx.notify()
             }),
             cx.subscribe(
@@ -733,7 +735,7 @@ impl SettingsView {
                 .update(cx, |a, cx| a.refresh_connections(cx));
         }
         in_view::told(&stores, tab, cx);
-        let account = stores.accounts.read(cx).scope_key();
+        let typist = Typist::now(stores.accounts.read(cx), cx);
         // The system's answers may have changed since (System Settings).
         crate::desktop::refresh_statuses(cx);
         let focus = cx.focus_handle();
@@ -765,7 +767,7 @@ impl SettingsView {
             personal_connections: None,
             tailscale: None,
             about_info: None,
-            account,
+            typist,
             about_failed: false,
             about_round: 0,
             tab,
@@ -782,7 +784,7 @@ impl SettingsView {
         }
     }
 
-    /// Another account is active: the panes holding the last one's profile,
+    /// Another account is active, or another person's: the panes holding the last one's profile,
     /// prompt, memories, chats, voices and data counts start over, and
     /// About asks its server again.
     fn forget_account(&mut self, cx: &mut Context<Self>) {
@@ -1118,7 +1120,7 @@ impl SettingsView {
             .clone()
     }
 
-    fn personalization_pane(
+    pub(crate) fn personalization_pane(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,

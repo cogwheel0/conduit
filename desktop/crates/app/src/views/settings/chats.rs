@@ -33,6 +33,7 @@ use crate::stores::app_settings::AppSettingsStore;
 use crate::stores::connection::ConnectionEvent;
 use crate::stores::prompts::{AnotherPerson, PromptOf};
 use crate::stores::session::SessionEvent;
+use crate::stores::unsaved;
 use crate::views::forms;
 
 use super::controls::{self, Choice, checkbox, popup};
@@ -152,6 +153,12 @@ impl ChatsPane {
         .detach();
         cx.on_release(|this: &mut Self, cx| this.leaves_prompts(cx))
             .detach();
+        let weak = cx.entity().downgrade();
+        let holds = move |cx: &App| {
+            weak.upgrade()
+                .is_some_and(|pane| pane.read(cx).prompt_typed(cx))
+        };
+        unsaved::asks_in_open_web_ui("model-prompt", &stores.accounts, holds, |_| (), cx);
         let mut this = Self {
             stores,
             tool_sign_ins,
@@ -411,6 +418,11 @@ impl ChatsPane {
             },
         )
         .detach();
+    }
+
+    fn prompt_typed(&self, cx: &App) -> bool {
+        let read = (self.editor.as_ref()).and_then(|editor| editor.prompt.as_ref());
+        read.is_some_and(|read| read.prompt != *self.prompt_input.read(cx).value())
     }
 
     /// Saves the prompt typed. Its editor goes at once, and is there again with the words

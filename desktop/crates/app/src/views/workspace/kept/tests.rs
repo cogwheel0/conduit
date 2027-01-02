@@ -461,8 +461,29 @@ impl sheet::SheetBody for Sheet {
     }
 }
 
-/// The Dock, a shutdown and an update's installer ask the same, on the sheet that is down:
-/// one that would lose something itself is looked at first.
+/// A sheet whose save is on its way.
+struct Working;
+
+impl gpui_kit::Render for Working {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl gpui_kit::IntoElement {
+        gpui_kit::div()
+    }
+}
+
+impl sheet::SheetBody for Working {
+    fn cancel(&mut self, _: &mut Window, _: &mut Context<Self>) {}
+
+    fn label(&self, _: &App) -> gpui_kit::SharedString {
+        "Working".into()
+    }
+
+    fn busy(&self, _: &App) -> bool {
+        true
+    }
+}
+
+/// The Dock, a shutdown and an update's installer ask the same, on the sheet that is down,
+/// whether that would lose something itself or not.
 #[gpui_kit::test]
 fn an_end_from_outside_asks_about_edits(cx: &mut TestAppContext) {
     let (_, stores, vcx) = workspace(cx);
@@ -474,7 +495,8 @@ fn an_end_from_outside_asks_about_edits(cx: &mut TestAppContext) {
         (None, 1, true),
         (None, 1, false),
         (Some(false), 1, true),
-        (Some(true), 0, false),
+        (Some(true), 1, true),
+        (Some(true), 1, false),
     ] {
         if let Some(unsaved) = down {
             vcx.update(|window, cx| sheet::open(window, 400., cx, move |_, _| Sheet(unsaved)));
@@ -494,6 +516,19 @@ fn an_end_from_outside_asks_about_edits(cx: &mut TestAppContext) {
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
     }
+
+    // At work it would be cut off: no, also with nothing typed.
+    vcx.update(|_, cx| pane.update(cx, |p, _| p.editors.clear()));
+    vcx.update(|window, cx| sheet::open(window, 400., cx, move |_, _| Working));
+    vcx.run_until_parked();
+    let answer = vcx.update(|_, cx| may_quit(cx)).expect("a no");
+    assert_eq!(
+        (answers(true, vcx), answer.now_or_never()),
+        (0, Some(false))
+    );
+    vcx.update(|_, cx| sheet::dismiss(cx));
+    vcx.run_until_parked();
+    types(&pane, EDITORS[2], Some("i"), "High at six", vcx);
 
     let told = Rc::new(Cell::new(0));
     let counts = told.clone();

@@ -18,6 +18,7 @@ use super::accounts::AccountsStore;
 use super::composer::DraftsRead;
 use super::prompts::AnotherPerson;
 use super::rpc::{Rpc, outcome_unknown};
+use super::unsaved;
 use super::whose::{Sitting, Turn, Whose};
 use crate::l10n::ActiveL10n as _;
 
@@ -526,8 +527,21 @@ fn read_photo(path: &str, renderer: gpui_kit::SvgRenderer) -> Option<Arc<RenderI
     tile.ok().map(|tile| tile.render)
 }
 
-/// Says a refusal that no page does.
+/// Says a refusal that no page does. Quit asks about what was refused.
 pub fn wire(stores: &Stores, cx: &mut App) {
+    let (holds, forgets) = (stores.profile.clone(), stores.profile.clone());
+    let refused = move |cx: &App| {
+        let store = holds.read(cx);
+        store.details.iter().flatten().any(|asked| asked.refused)
+            || store.rows.as_ref().is_some_and(|rows| rows.refused)
+    };
+    let forgets = move |cx: &mut App| {
+        forgets.update(cx, |p, _| {
+            (0..p.details.len()).for_each(|detail| p.let_go(detail));
+            p.let_go_rows();
+        })
+    };
+    unsaved::asks_in_open_web_ui("refused-profile", &stores.accounts, refused, forgets, cx);
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.profile, move |s, answered: &ProfileAnswered, cx| {
         let store = s.read(cx);

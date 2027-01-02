@@ -56,6 +56,12 @@ fn close_for_it(cx: &mut App) {
     end_sheet(cx, Ending::ClosedForIt);
 }
 
+/// [`close_for_it`] from outside the sheet: what is typed in it stays for who typed it.
+fn goes(cx: &mut App) {
+    super::typed::goes_with_its_window(cx);
+    close_for_it(cx);
+}
+
 /// The last sheet body that said it belongs to an account.
 #[derive(Default)]
 struct Belongs {
@@ -85,7 +91,7 @@ fn belongs(cx: &App) -> Option<bool> {
 /// Another account is in charge.
 pub fn account_changed(cx: &mut App) {
     if belongs(cx) == Some(false) {
-        close_for_it(cx);
+        goes(cx);
     }
 }
 
@@ -93,16 +99,17 @@ pub fn account_changed(cx: &mut App) {
 /// account closes, also on a window that stays.
 pub fn session_ended(cx: &mut App) {
     if belongs(cx).is_some() {
-        close_for_it(cx);
+        goes(cx);
     }
 }
 
 /// `window` is about to go, and `then` takes it. AppKit would only hide a sheet of its.
 pub fn goes_before(window: AnyWindowHandle, cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     let open = cx.default_global::<OpenSheet>();
-    if open.current.is_none() || open.parent != Some(window) {
+    // One that was just ended can have its window still, and is waited for, too.
+    if open.parent != Some(window) {
         return then(cx);
     }
-    close_for_it(cx);
+    goes(cx);
     once_sheet_window_gone(cx, then);
 }

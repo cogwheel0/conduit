@@ -391,6 +391,9 @@ pub fn begin(parent: &Window, handle: AnyWindowHandle, cx: &mut App) {
                 if cx.update(|cx| current_window(cx)) != Some(handle) {
                     return;
                 }
+                // AppKit would refuse the Dock's Quit and a shutdown before they could be
+                // asked about here (`workspace::may_quit`).
+                sheet.setPreventsApplicationTerminationWhenModal(false);
                 crate::shell::macos::begin_sheet(&parent, &sheet)
             })
             .detach();
@@ -429,6 +432,7 @@ pub fn forget(handle: AnyWindowHandle, cx: &mut App) {
         .try_global::<OpenSheet>()
         .and_then(|o| o.current.as_ref().map(|(h, _)| *h));
     if current == Some(handle) {
+        typed::goes_with_its_window(cx);
         let open = cx.global_mut::<OpenSheet>();
         open.current = None;
         open.after = None;
@@ -522,6 +526,14 @@ pub(crate) fn quit_with(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
         });
         cx.defer(move |cx| ask(ticket, cx));
         return;
+    }
+    quit_discarding(cx, then);
+}
+
+/// [`quit_with`], with what the sheet down now holds.
+pub(crate) fn quit_discarding(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
+    if !is_open(cx) {
+        return after_saves(cx, then);
     }
     cx.default_global::<OpenSheet>().after = None;
     dismiss(cx);
@@ -788,6 +800,8 @@ fn end_sheet(cx: &mut App, ending: Ending) {
     let Some((handle, _)) = open.current.take() else {
         return;
     };
+    typed::ended(cx);
+    let open = cx.default_global::<OpenSheet>();
     open.unsaved = None;
     let quit = open
         .quit
@@ -1464,6 +1478,7 @@ mod tests {
 mod answers;
 mod on_their_way;
 mod scroll;
+mod typed;
 mod with_account;
 
 pub(crate) use answers::{
@@ -1471,6 +1486,7 @@ pub(crate) use answers::{
 };
 pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
+pub(crate) use typed::{holds_still, keep_with_account, leave, quit_asks};
 pub(crate) use with_account::{account_changed, goes_before, session_ended};
 pub use with_account::{belongs_to_account, close_with_account, close_with_open_web_ui};
 

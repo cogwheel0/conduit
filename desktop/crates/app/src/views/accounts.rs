@@ -26,6 +26,7 @@ use crate::stores::accounts::{
     AccountChange, AccountsStore, display_name, libre_chat_display_name,
 };
 use crate::stores::rpc::Rpc;
+use crate::stores::unsaved;
 use crate::views::privacy;
 use crate::views::workspace::{discards, has_edits, kept};
 
@@ -139,7 +140,13 @@ fn change_now(
                 if matches!(result.outcome, Done | NeedsSignIn)
                     && let Some(account) = &loses
                 {
-                    cx.update(|cx| kept::forget(Some(account), cx));
+                    cx.update(|cx| {
+                        kept::forget(Some(account), cx);
+                        // After a switch the rest waits for its account.
+                        if change.signs_out() {
+                            unsaved::forget(Some(account), cx);
+                        }
+                    });
                 }
                 return;
             }
@@ -258,6 +265,7 @@ pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx
 /// Every account was signed out of, and `left` are there still.
 pub fn signed_out_of_all(accounts: &Entity<AccountsStore>, left: AccountList, cx: &mut App) {
     kept::forget(None, cx);
+    unsaved::forget(None, cx);
     accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx));
 }
 

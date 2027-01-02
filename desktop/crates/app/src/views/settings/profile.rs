@@ -31,6 +31,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::profile::{Details, Photo, Picture};
+use crate::stores::unsaved;
 use crate::views::forms::{self, field, form_group, form_row};
 
 use super::controls::{self, Choice, popup, value};
@@ -178,6 +179,12 @@ impl ProfilePane {
             security: None,
             variables: Default::default(),
         };
+        let weak = cx.entity().downgrade();
+        let holds = move |cx: &App| {
+            weak.upgrade()
+                .is_some_and(|pane| pane.read(cx).is_typed(cx))
+        };
+        unsaved::asks_in_open_web_ui("profile-page", &this.stores.accounts, holds, |_| (), cx);
         this.follow_saves(window, cx);
         this.refresh(window, cx);
         this.refresh_variables(window, cx);
@@ -303,6 +310,25 @@ impl ProfilePane {
             },
         )
         .detach();
+    }
+
+    /// Whether the details, the status or the variables are others than the server has, and not on their
+    /// way.
+    fn is_typed(&self, cx: &App) -> bool {
+        let now = details(&self.typed(cx));
+        let details = self.profile.is_some()
+            && (self.held.iter().zip(&now)).any(|(held, now)| held.as_ref() != Some(now));
+        let kept = self
+            .variables
+            .kept
+            .as_ref()
+            .filter(|_| !self.variables.busy);
+        let status = self.profile.as_ref().filter(|p| p.status_editable);
+        let status = status.is_some_and(|p| {
+            let shown = |text: &Option<String>| text.clone().unwrap_or_default();
+            self.typed_status(cx) != (shown(&p.status_emoji), shown(&p.status_message))
+        });
+        details || status || kept.is_some_and(|kept| *kept != self.typed_variables(cx))
     }
 
     /// What the details fields hold now.
@@ -1083,6 +1109,8 @@ mod tests {
         });
         vcx.run_until_parked();
         assert_eq!(message(vcx), "Weeding", "the details save replaced it");
+        let is_typed = |vcx: &mut VisualTestContext| view.read_with(vcx, |p, cx| p.is_typed(cx));
+        assert!(is_typed(vcx), "Quit asks about it");
 
         let held = daemon.hold::<methods::ProfileSetStatus>();
         view.update_in(vcx, |p, window, cx| {
@@ -1096,6 +1124,12 @@ mod tests {
         held.release();
         vcx.run_until_parked();
         assert_eq!(message(vcx), "Watering the beans");
+        assert!(is_typed(vcx));
+        view.update_in(vcx, |p, window, cx| {
+            p.status_message
+                .update(cx, |i, cx| i.set_value("Watering", window, cx));
+        });
+        assert!(!is_typed(vcx), "as it is set");
     }
 
     #[gpui_kit::test]

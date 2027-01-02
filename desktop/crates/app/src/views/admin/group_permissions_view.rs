@@ -113,9 +113,10 @@ impl AdminWindow {
     /// The window's close, however asked (its button, ⌘W, Quit), by the
     /// same rule as a way out of each pane: refused with a beep while a
     /// change is out, asked first when switches or settings not saved would
-    /// be lost. `closed` runs once it has gone.
+    /// be lost, unless it was `told` to discard them. `closed` runs once it has gone.
     pub(crate) fn close(
         &mut self,
+        told: bool,
         closed: Box<dyn FnOnce(&mut gpui_kit::App)>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -127,7 +128,7 @@ impl AdminWindow {
         // An open import first (its own way out: a beep while a row is out,
         // its question while rows are unsent), then the window's drafts.
         self.leaving_import(window, cx, move |this, window, cx| {
-            this.leaving_drafts(closed, window, cx)
+            this.leaving_drafts(told, closed, window, cx)
         });
     }
 
@@ -135,6 +136,7 @@ impl AdminWindow {
     /// (the Groups pane's switches and the settings draft together).
     fn leaving_drafts(
         &mut self,
+        told: bool,
         closed: Box<dyn FnOnce(&mut gpui_kit::App)>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -143,7 +145,9 @@ impl AdminWindow {
             crate::shell::sheet::beep(cx);
             return;
         }
-        if self.window_leaving() == Leaving::Go {
+        if told || self.window_leaving() == Leaving::Go {
+            self.groups.discard_switches();
+            self.settings.discard();
             window.remove_window();
             closed(cx);
             return;

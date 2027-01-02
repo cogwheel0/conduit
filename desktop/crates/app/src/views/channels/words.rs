@@ -6,6 +6,8 @@
 //! typed in and for the person signed in to it, and are there again when it is. What
 //! of them outlasts the app is kept on the device ([`super::kept_boxes`]).
 
+pub mod kept_edits;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,15 +28,15 @@ use crate::stores::composer::{
     ComposerEvent, ComposerPrefs, ComposerStore, OneShot, UploadError, Uploader,
 };
 use crate::stores::toasts::ToastStore;
+use crate::stores::unsaved::{Typist, person};
 use crate::views::chat::composer::{ChatComposer, composer_notice, composer_notice_about};
 use crate::views::chat_pane::daemon_uploader;
 
 pub struct ChannelWords {
     /// The account they were typed in.
     pub account: Option<String>,
-    /// Who was signed in to it, once known: somebody else can sign in to it
-    /// later.
-    person: Option<String>,
+    /// Who types here.
+    typist: Typist,
     pub composer_store: Entity<ComposerStore>,
     pub composer: Entity<ChatComposer>,
     pub thread_store: Entity<ComposerStore>,
@@ -110,7 +112,7 @@ impl ChannelWords {
         let accounts = stores.accounts.read(cx);
         let mut this = Self {
             account: accounts.active_in_session(),
-            person: accounts.active().and_then(person),
+            typist: Typist::in_open_web_ui(accounts, cx),
             composer_store,
             composer,
             thread_store,
@@ -127,8 +129,15 @@ impl ChannelWords {
             away,
             gone: false,
         };
+        let edits = kept_edits::take(&this.place(channel_id), cx);
+        (this.edit, this.waiting_edits) = (edits.open, edits.waiting);
         this.read_box(None, window, cx);
         this
+    }
+
+    /// Whose they are, and of which channel.
+    pub(super) fn place(&self, channel_id: &str) -> (Typist, String) {
+        (self.typist.clone(), channel_id.to_string())
     }
 
     /// They are shown: with the settings and the models as they are now.
@@ -153,26 +162,31 @@ impl ChannelWords {
     /// A session that ran out still names its person, who can come back to
     /// them; a sign-out names nobody. One not known yet is learned while the
     /// sign-in lasts.
-    pub fn stays(&mut self, listed: &[AccountSummary]) -> bool {
-        if !self.gone && !self.are_theirs(listed) {
+    pub fn stays(&mut self, listed: &[AccountSummary], now: &Typist, cx: &mut App) -> bool {
+        if !self.gone && !self.are_theirs(listed, now, cx) {
             self.gone = true;
             self.away.store(true, Ordering::Relaxed);
         }
         !self.gone
     }
 
-    fn are_theirs(&mut self, listed: &[AccountSummary]) -> bool {
+    fn are_theirs(&mut self, listed: &[AccountSummary], now: &Typist, cx: &mut App) -> bool {
         let Some(id) = &self.account else {
             return true;
         };
         let Some(account) = listed.iter().find(|a| a.id == *id) else {
             return false;
         };
-        let now = person(account);
-        if self.person.is_some() {
-            return self.person == now;
+        if self.typist.person.is_some() {
+            return self.typist.person == person(account);
         }
-        self.person = now;
+        if now.scope == self.account {
+            if self.typist.is_another(now) {
+                return false;
+            }
+            self.typist = now.clone();
+            self.take_edits(cx);
+        }
         account.has_session
     }
 
@@ -277,13 +291,6 @@ pub fn box_holds_any(composer: &Entity<ChatComposer>, cx: &App) -> bool {
     !composer.text(cx).trim().is_empty() || !composer.composer.read(cx).attachments.is_empty()
 }
 
-/// Who `account` is, once known. The list has no id for the person.
-fn person(account: &AccountSummary) -> Option<String> {
-    let user = account.user.as_ref()?;
-    let email = user.email.as_ref().map(|email| email.to_lowercase());
-    email.or_else(|| user.name.clone())
-}
-
 /// Says why the server took no file of `store`'s, where that is known: the
 /// file's chip has no room for it. Not under another account, which it is
 /// nothing to: the chip keeps the reason.
@@ -355,6 +362,10 @@ impl KeptWords {
         self.0.values().cloned().collect()
     }
 
+    pub fn by_channel(&self) -> impl Iterator<Item = (&str, &Entity<ChannelWords>)> {
+        self.0.iter().map(|((_, id), words)| (id.as_str(), words))
+    }
+
     /// Channel `id` is shown again under `account`, or was left.
     pub fn take(&mut self, account: Option<String>, id: &str) -> Option<Entity<ChannelWords>> {
         self.0.remove(&(account, id.to_string()))
@@ -367,12 +378,13 @@ impl KeptWords {
         &mut self,
         active: Option<&str>,
         listed: &[AccountSummary],
+        now: &Typist,
         cx: &mut App,
     ) {
         self.0.retain(|_, words| {
             words.read(cx).follow(active);
             words.update(cx, |w, cx| {
-                let stays = w.stays(listed);
+                let stays = w.stays(listed, now, cx);
                 // What couldn't be stored while another account was in use.
                 w.keep_all(cx);
                 stays
