@@ -60,7 +60,8 @@ final class LibreChatRun {
   /// versions, so a copy of the chat taken before shows it only there.
   String? _replaces;
 
-  bool _stopRequested = false;
+  bool get _stopRequested => _stopped.isCompleted;
+  final Completer<void> _stopped = Completer<void>();
 
   /// The server said that it writes the reply no longer. A run can end here
   /// without that: once nothing came of a stop, or the server was lost.
@@ -369,7 +370,7 @@ final class LibreChatRunRegistry {
   /// Completes with whether the server said that the reply is over.
   Future<bool> stop(LibreChatRun run) async {
     if (run.isDone) return run._overThere;
-    run._stopRequested = true;
+    if (!run._stopRequested) run._stopped.complete();
     // A pause the run waits on is over from the press: its card goes now,
     // not when the server's aborted frame comes.
     if (run.pendingAction != null) {
@@ -507,9 +508,16 @@ Stream<LibreChatTurnUpdate> _startLibreChatTurn(
     } on LibreChatTurnDeferredException catch (error) {
       if (started || attempt >= _libreChatStartAttempts) rethrow;
       final wait = error.retryAfter ?? Duration(seconds: 2 * attempt);
-      await sleep(
-        wait > const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
-      );
+      if (!run._stopRequested) {
+        await Future.any([
+          sleep(
+            wait > const Duration(seconds: 30)
+                ? const Duration(seconds: 30)
+                : wait,
+          ),
+          run._stopped.future,
+        ]);
+      }
       if (run._stopRequested) return;
     }
   }
