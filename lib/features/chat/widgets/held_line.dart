@@ -217,6 +217,66 @@ class _HeldSpot extends HeldLine {
 /// Words on screen, and where they are from the list's top inset.
 typedef WordsAtTop = ({HeldLine words, double offset});
 
+/// How far the words [at] the top are from where they were, in [rows] with their tops from
+/// the list's top inset, one under the other. Read as several messages an answer is higher
+/// or lower than it was as one, so the distance can lead to one before or after theirs.
+/// Where the words are there more than once, those that followed them tell which, and then
+/// the distance.
+double? nearestMoveOf(
+  WordsAtTop at,
+  Iterable<({RenderObject row, double top})> rows,
+) {
+  final now = <(String, RenderParagraph, double)>[];
+  for (final (:row, :top) in rows) {
+    _visitTexts(row, top, (box, top) {
+      now.add((box.text.toPlainText(), box, top));
+      return true;
+    });
+  }
+  final found = at.words._found;
+  for (final (i, text) in found.indexed) {
+    (int, double)? best;
+    for (final (place, (words, box, top)) in now.indexed) {
+      if (words != text.words) continue;
+      final by =
+          top +
+          HeldLine._lineTop(box, text.line) -
+          (text.top - found.first.top) -
+          at.offset;
+      final apart = _apart(now, place, found.skip(i + 1));
+      if (best == null ||
+          apart < best.$1 ||
+          apart == best.$1 && by.abs() < best.$2.abs()) {
+        best = (apart, by);
+      }
+    }
+    if (best != null) return best.$2;
+  }
+  return null;
+}
+
+/// How much stands between the text at [place] of [now] and [next], one after the other.
+/// One that doesn't come soon counts as the furthest.
+int _apart(
+  List<(String, RenderParagraph, double)> now,
+  int place,
+  Iterable<_Text> next,
+) {
+  const furthest = 8;
+  var apart = 0;
+  for (final text in next) {
+    final until = min(place + 1 + furthest, now.length);
+    final at = now.indexWhere((it) => it.$1 == text.words, place + 1);
+    if (at < 0 || at >= until) {
+      apart += furthest;
+    } else {
+      apart += at - place - 1;
+      place = at;
+    }
+  }
+  return apart;
+}
+
 /// [top] is of [line] in it, or of the text itself where that is null.
 typedef _Text = ({
   RenderParagraph? box,

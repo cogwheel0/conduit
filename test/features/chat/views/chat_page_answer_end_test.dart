@@ -51,7 +51,7 @@ import 'package:conduit_core/features/hermes/services/hermes_history_edit.dart'
 import 'package:conduit_core/features/hermes/services/hermes_local_document_trust_store.dart'
     show kHermesConnectionIdentityMetadataKey;
 import 'package:conduit_core/features/hermes/services/hermes_message_mapper.dart'
-    show restoreHermesDesktopRunningMessage;
+    show hermesMessagesToChatMessages, restoreHermesDesktopRunningMessage;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/models/chat_message.dart';

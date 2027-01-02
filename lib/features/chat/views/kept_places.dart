@@ -18,8 +18,8 @@ class KeptPlaces {
         (ChatScrollAnchor, HermesMessagePlace?, Object? gateway, WordsAtTop?)
       >{};
 
-  /// The chat on screen, as the page last drew it: its Hermes connection can come after
-  /// its messages.
+  /// The chat on screen as it is now, until after it is left: its Hermes connection can
+  /// come after its messages, also while another page covers it.
   Conversation? shown;
 
   /// The words that were at the top of the place that is opened, where they are in

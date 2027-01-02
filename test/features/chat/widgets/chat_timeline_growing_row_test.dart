@@ -7,9 +7,10 @@ import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/answer_words.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_sliver_list.dart';
 import 'package:conduit/features/chat/widgets/chat_timeline_viewport.dart';
+import 'package:conduit/features/chat/widgets/held_line.dart';
 import 'package:conduit/shared/widgets/markdown/renderer/chunked_block_column.dart';
 import 'package:conduit_core/database/models/chat_transcript_window.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderObject, RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -57,6 +58,8 @@ Future<ScrollPosition> _openRows(
   ValueChanged<ChatTimelineViewportMetrics>? onMetrics,
   bool turnEnded = false,
   List<String>? messageIds,
+  int ownerGeneration = 1,
+  WordsAtTop? words,
 }) async {
   tester.view
     ..physicalSize = const Size(411, 914)
@@ -69,9 +72,10 @@ Future<ScrollPosition> _openRows(
       home: Scaffold(
         body: ChatTimelineViewport(
           controller: controller ?? ChatTimelineViewportController(),
-          ownerGeneration: 1,
+          ownerGeneration: ownerGeneration,
           messageIds: ids,
           initialAnchor: place,
+          initialWords: words,
           restsAtEnd: restsAtEnd,
           turnEnded: turnEnded,
           topContentInset: 60,
@@ -378,6 +382,226 @@ void main() {
       check(_onScreen(tester)['line 15']).equals(before['line 15']);
     });
   }
+
+  // An answer that was kept as one message is read as several.
+  for (final moved in [false, true]) {
+    testWidgets('a place in a later step of an answer whose first is prepared for long '
+        '${moved ? 'is given up where the reader moves' : 'is found'}', (tester) async {
+      final lines = ValueNotifier(4);
+      addTearDown(lines.dispose);
+      late BuildContext first;
+      final list = ChatTimelineViewportController();
+      final told = <(bool, double?)>[];
+      await _openRows(
+        tester,
+        4,
+        controller: list,
+        onMetrics: (_) =>
+            told.add((list.hasOpened, _onScreen(tester)['later 11'])),
+        (index) => switch (index) {
+          1 => _Coming(
+            child: ValueListenableBuilder(
+              valueListenable: lines,
+              builder: (context, lines, _) {
+                first = context;
+                return _shortLines(lines);
+              },
+            ),
+          ),
+          2 => Column(
+            children: [
+              for (var line = 1; line <= 40; line++)
+                SizedBox(height: 62, child: Text('later $line')),
+            ],
+          ),
+          _ => SizedBox(height: 700, child: Text('short $index')),
+        },
+        place: const ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -62.0 * 30,
+          continuesIn: ['message-2'],
+        ),
+      );
+      check(_onScreen(tester)['line 1']).equals(60);
+      if (moved) {
+        await tester.drag(find.byType(Scrollable), const Offset(0, 100));
+        await tester.pumpAndSettle();
+      }
+      lines.value = 20;
+      await tester.pumpAndSettle();
+      final before = _onScreen(tester);
+      told.clear();
+      AnswerWholeNotification(first).dispatch(first);
+      await tester.pumpAndSettle();
+      if (moved) {
+        check(_onScreen(tester)).deepEquals(before);
+      } else {
+        check(_onScreen(tester)['later 11']).equals(60);
+        // The page follows the end again only from a place that is found.
+        check([for (final (isFound, top) in told) if (isFound) top])
+          ..isNotEmpty()
+          ..every((it) => it.equals(60));
+      }
+    });
+  }
+
+  testWidgets('a chat opens within a second at a place many steps down', (
+    tester,
+  ) async {
+    final list = ChatTimelineViewportController();
+    const steps = 12;
+    await _openRows(
+      tester,
+      steps + 2,
+      (index) => index == 0
+          ? _short(index)
+          : SizedBox(
+              height: index > steps ? 900 : 300,
+              child: Text('step $index'),
+            ),
+      place: ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -300.0 * (steps - 1) - 20,
+        continuesIn: [for (var i = 2; i <= steps + 1; i++) 'message-$i'],
+      ),
+      controller: list,
+      settles: false,
+    );
+    for (var frame = 0; frame < 59 && !list.hasOpened; frame++) {
+      await tester.pump(const Duration(microseconds: 16667));
+    }
+    check(list.hasOpened).isTrue();
+    check(_onScreen(tester)['step $steps']).isNotNull().isCloseTo(40, 1);
+  });
+
+  testWidgets('words that are there twice are found where the same ones follow, in their '
+      'order', (tester) async {
+    Future<List<RenderObject>> show(List<List<String>> rows) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Column(
+            children: [
+              for (final (i, row) in rows.indexed)
+                Column(
+                  key: ValueKey(i),
+                  children: [
+                    for (final words in row)
+                      SizedBox(height: 40, child: Text(words)),
+                  ],
+                ),
+            ],
+          ),
+        ),
+      );
+      return [
+        for (var i = 0; i < rows.length; i++)
+          tester.renderObject(find.byKey(ValueKey(i))),
+      ];
+    }
+
+    final [written] = await show([
+      ['rope', 'note', 'next'],
+    ]);
+    final at = (words: HeldLine.of(written, from: 0)!.apart, offset: 120.0);
+    final rows = await show([
+      ['note', 'next', 'rope'],
+      ['rope'],
+      ['note'],
+      ['next'],
+    ]);
+    check(
+      nearestMoveOf(at, [
+        for (final (i, row) in rows.indexed)
+          (row: row, top: const [0.0, 120.0, 160.0, 200.0][i]),
+      ]),
+    ).equals(0);
+  });
+
+  // The distance leads to the first step; what is found further on is laid out as far as
+  // the first one no longer is from there.
+  for (final step in [4, 6, 7]) {
+    testWidgets('a chat opens at the words found in step $step, far from where the distance '
+        'leads', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: Align(child: Text('step $step', key: const ValueKey(0)))),
+      );
+      final words = HeldLine.of(
+        tester.renderObject(find.byKey(const ValueKey(0))),
+        from: 0,
+      )!.apart;
+      await _openRows(
+        tester,
+        30,
+        (index) => index == 0
+            ? _short(index)
+            : SizedBox(height: 300, child: Text('step $index')),
+        place: ChatScrollAnchor(
+          messageId: 'message-1',
+          offsetWithinMessage: -20,
+          continuesIn: [for (var i = 2; i < 30; i++) 'message-$i'],
+        ),
+        words: (words: words, offset: -20),
+      );
+      check(_onScreen(tester)['step $step']).isNotNull().isCloseTo(40, 1);
+    });
+  }
+
+  testWidgets('a chat left far up opens there after a longer one was at its end', (
+    tester,
+  ) async {
+    await _openRows(
+      tester,
+      40,
+      (index) => SizedBox(height: 700, child: Text('other $index')),
+    );
+    await _openRows(
+      tester,
+      30,
+      (index) => SizedBox(height: 300, child: Text('row $index')),
+      messageIds: [for (var i = 0; i < 30; i++) 'chat-$i'],
+      place: const ChatScrollAnchor(messageId: 'chat-3', offsetWithinMessage: -20),
+      ownerGeneration: 2,
+    );
+    check(_onScreen(tester)['row 3']).isNotNull().isCloseTo(40, 1);
+  });
+
+  testWidgets('a chat opens at a place many steps down once a step on the way has its '
+      'text', (tester) async {
+    const steps = 12;
+    late BuildContext waited;
+    await _openRows(
+      tester,
+      steps + 2,
+      (index) => index == 0
+          ? _short(index)
+          : index == 5
+          ? _Coming(
+              hasText: false,
+              child: Builder(
+                builder: (context) {
+                  waited = context;
+                  return const SizedBox(height: 300, child: Text('step 5'));
+                },
+              ),
+            )
+          : SizedBox(height: index == 1 ? 6000 : 300, child: Text('step $index')),
+      place: ChatScrollAnchor(
+        messageId: 'message-1',
+        offsetWithinMessage: -6000 - 300.0 * 5 - 20,
+        continuesIn: [for (var i = 2; i <= steps + 1; i++) 'message-$i'],
+      ),
+      settles: false,
+    );
+    for (var frame = 0; frame < 30; frame++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    check(_onScreen(tester)['step 5']).equals(60);
+    AnswerComesNotification(waited).dispatch(waited);
+    await tester.pump();
+    AnswerWholeNotification(waited).dispatch(waited);
+    await tester.pumpAndSettle();
+    check(_onScreen(tester)['step 7']).isNotNull().isCloseTo(40, 1);
+  });
 
   /// Whether the list still counts on blocks of some answer.
   bool blocksCome(WidgetTester tester) => tester

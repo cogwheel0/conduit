@@ -522,10 +522,127 @@ void _hermesBegins() {
     });
   }
 
-  // A chat begun here has its connection only with its id. An answer with steps, written
-  // here as one message, is read as several.
-  for (final what in ['begun here', 'in a later step of an answer written here']) {
+  // A chat begun here has its connection only with its id, or later still. An answer with
+  // steps, written here as one message, is read as several.
+  for (final what in [
+    'begun here',
+    'on a connection that came while another page covered it',
+    'in a later step of an answer written here',
+  ]) {
+    final inSteps = what.startsWith('in a later step');
+    final covered = what.contains('covered');
     testWidgets('a reader further up in a Hermes chat $what is where they were', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway();
+      final (:app, :close) = await _open(
+        tester,
+        realCore: true,
+        model: hermesSyntheticModel(),
+        more: [
+          hermesApiServiceProvider.overrideWithValue(gateway.service),
+          hermesConfigProvider.overrideWith(_GatewayConfig.new),
+        ],
+      );
+      final active = app.read(activeConversationProvider.notifier);
+      Conversation tides(List<ChatMessage> messages, {bool connected = true}) =>
+          markNativeHermesConversation(
+            Conversation(
+              id: 'local:hermes_tides',
+              title: 'Tides',
+              createdAt: DateTime.utc(2026),
+              updatedAt: DateTime.utc(2026),
+              messages: messages,
+              metadata: {
+                'hermesSessionId': 'tides',
+                if (connected) kHermesConnectionIdentityMetadataKey: 'pier',
+              },
+            ),
+          );
+      String step(int n) =>
+          [for (var j = 0; j < 30; j++) 'mark${n}l${j}x line.'].join('\n\n');
+      final question = said('q', 'user', 'markAskedx tides?')
+          .copyWith(metadata: const {kHermesRowIdMeta: 1});
+      final written = said('a', 'assistant', [for (var n = 0; n < 3; n++) step(n)].join('\n\n'));
+      try {
+        if (what == 'begun here') {
+          // New Chat: its messages are on screen before it has an id.
+          active.clear();
+          await _settle(tester);
+          app.read(chatMessagesProvider.notifier).setMessages([question, written]);
+          await _settle(tester);
+        }
+        active.set(tides([question, written], connected: !covered));
+        await _settle(tester);
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          const Offset(0, 900),
+        );
+        await _settle(tester);
+        // Under each step stands what stands under an answer, so the next is lower.
+        Map<String, double> reading() => {
+          for (final MapEntry(:key, :value) in _lines(tester).entries)
+            if (key.startsWith('mark1l')) key: value,
+        };
+        final place = reading();
+        check(place).isNotEmpty();
+        final pages = Navigator.of(tester.element(find.byType(ChatPage)));
+        if (covered) {
+          unawaited(
+            pages.push(
+              MaterialPageRoute<void>(builder: (_) => const Text('Settings')),
+            ),
+          );
+          await _settle(tester);
+          check(find.byType(ChatPage).evaluate()).isEmpty();
+          active.set(tides([question, written]));
+          await _settle(tester);
+        }
+        active.set(
+          _chat('other').copyWith(
+            messages: [said('o', 'assistant', 'Elsewhere.')],
+          ),
+        );
+        await _settle(tester);
+        if (covered) {
+          pages.pop();
+          await _settle(tester);
+        }
+        active.set(
+          tides([
+            question.copyWith(id: 'new-q'),
+            if (!inSteps)
+              written.copyWith(
+                id: 'new-a',
+                metadata: const {kHermesRowIdMeta: 2},
+              )
+            else
+              for (var n = 0; n < 3; n++)
+                said('new-$n', 'assistant', step(n))
+                    .copyWith(metadata: {kHermesRowIdMeta: n + 2}),
+          ]),
+        );
+        await _settle(tester);
+        check(reading()).deepEquals(place);
+      } finally {
+        await close();
+        gateway.close();
+        await tester.pump(const Duration(minutes: 1));
+      }
+    });
+  }
+
+  // Read again, an answer with steps is less high than it was written here: then the place is
+  // in a later step by its distance, or past them all.
+  // And the list still stands as far down as the chat before it was scrolled.
+  for (final (left, steps, above, other) in [
+    (5, 12, 260, 1),
+    (4, 12, 90, 1),
+    (5, 12, 0, 300),
+    (2, 30, 0, 300),
+  ]) {
+    testWidgets('a reader at the end of step $left of $steps written here is there again as Hermes '
+        'has a message for each${other > 1 ? ', after a long chat' : ''}', (tester) async {
       PreferencesStore.debugOverride(InMemoryKeyValueStore());
       addTearDown(PreferencesStore.debugReset);
       final gateway = _Gateway();
@@ -547,61 +664,82 @@ void _hermesBegins() {
               createdAt: DateTime.utc(2026),
               updatedAt: DateTime.utc(2026),
               messages: messages,
-              metadata: const {
-                'hermesSessionId': 'tides',
-                kHermesConnectionIdentityMetadataKey: 'pier',
-              },
+              metadata: const {'hermesSessionId': 'tides'},
             ),
           );
-      String step(int n) =>
-          [for (var j = 0; j < 30; j++) 'mark${n}l${j}x line.'].join('\n\n');
-      final question = said('q', 'user', 'markAskedx tides?')
-          .copyWith(metadata: const {kHermesRowIdMeta: 1});
-      final written = said('a', 'assistant', [for (var n = 0; n < 3; n++) step(n)].join('\n\n'));
+      // As the gateway gives them: each step asks for the tool of the next one.
+      final rows = [
+        {'id': 1, 'role': 'user', 'content': 'markAskedx tides?'},
+        for (var n = 0; n <= steps; n++) ...[
+          {
+            'id': 2 * n + 2,
+            'role': 'assistant',
+            'content': n == 0
+                ? [
+                    for (var i = 0; i < 25; i++)
+                      '## Pier $i\n\nLow water comes **six hours** later.\n\n'
+                          '- Count the ropes\n- Look at the tide table',
+                  ].join('\n\n')
+                : '### mark${n}l0x\n\n${'Its rope is coiled. ' * 4}\n\n'
+                      'Its keeper left a note: *mind rung $n*.',
+            if (n < steps)
+              'tool_calls': [
+                {
+                  'id': 'call_$n',
+                  'function': {'name': 'terminal', 'arguments': '{}'},
+                },
+              ],
+          },
+          if (n < steps)
+            {
+              'id': 2 * n + 3,
+              'role': 'tool',
+              'tool_call_id': 'call_$n',
+              'content': '{"output": "lamp"}',
+            },
+        ],
+      ];
+      final read = hermesMessagesToChatMessages(rows, modelId: 'hermes');
+      final written = said(
+        'a',
+        'assistant',
+        ['Before. ' * above, for (final step in read.skip(1)) step.content].join('\n\n'),
+      ).copyWith(
+        model: 'hermes',
+        statusHistory: [for (final step in read) ...step.statusHistory],
+      );
       try {
-        if (what == 'begun here') {
-          // New Chat: its messages are on screen before it has an id.
-          active.clear();
-          await _settle(tester);
-          app.read(chatMessagesProvider.notifier).setMessages([question, written]);
-          await _settle(tester);
-        }
-        active.set(tides([question, written]));
-        await _settle(tester);
-        await tester.drag(
-          find.byType(ChatTimelineViewport),
-          const Offset(0, 900),
+        active.set(
+          tides([read.first.copyWith(id: 'asked'), written]),
         );
         await _settle(tester);
-        // Under each step stands what stands under an answer, so the next is lower.
-        Map<String, double> reading() => {
-          for (final MapEntry(:key, :value) in _lines(tester).entries)
-            if (key.startsWith('mark1l')) key: value,
-        };
-        final place = reading();
-        check(place).isNotEmpty();
+        double? top() => _lines(tester)['mark${left + 1}l0x'];
+        for (var i = 0; i < 400 && top() == null; i++) {
+          await tester.drag(
+            find.byType(ChatTimelineViewport),
+            const Offset(0, 400),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        await tester.drag(
+          find.byType(ChatTimelineViewport),
+          Offset(0, 150 - (top() ?? 150)),
+        );
+        await _settle(tester);
+        final next = top();
+        check(next).isNotNull().isLessThan(200);
         active.set(
           _chat('other').copyWith(
-            messages: [said('o', 'assistant', 'Elsewhere.')],
+            messages: [said('o', 'assistant', _answer(other))],
           ),
         );
         await _settle(tester);
         active.set(
-          tides([
-            question.copyWith(id: 'new-q'),
-            if (what == 'begun here')
-              written.copyWith(
-                id: 'new-a',
-                metadata: const {kHermesRowIdMeta: 2},
-              )
-            else
-              for (var n = 0; n < 3; n++)
-                said('new-$n', 'assistant', step(n))
-                    .copyWith(metadata: {kHermesRowIdMeta: n + 2}),
-          ]),
+          tides(read),
         );
         await _settle(tester);
-        check(reading()).deepEquals(place);
+        // The gap between two steps is a little smaller.
+        check(top()).isNotNull().isCloseTo(next!, 15);
       } finally {
         await close();
         gateway.close();

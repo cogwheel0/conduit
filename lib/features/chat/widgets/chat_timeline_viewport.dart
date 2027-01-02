@@ -227,6 +227,7 @@ class ChatTimelineViewportController {
   /// Whether the chat stands where it was to open, and no row is waited for there.
   bool get hasOpened =>
       (_state?._initialPositionResolved ?? false) &&
+      _state?._walksOn == false &&
       _state?._awaitedPlace == null;
 
   /// Whether it opened at its end, with no message of the place it was to open at.
@@ -553,6 +554,15 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// answer is prepared beside the frames. Found once it is there.
   ChatScrollAnchor? _awaitedPlace;
   final Set<String> _comingRows = {};
+
+  /// It is looked for in the messages after that one, though the chat is open.
+  bool _walksOn = false;
+
+  /// How far the search for the place has come, in the messages after its first, and the
+  /// message it last went to because it wasn't laid out: once for each.
+  ChatScrollAnchor? _walkedTo;
+  String? _soughtRow;
+  bool _isAtWords = false; // Found by them: the message is no longer looked for.
 
   /// The answer another version was chosen of, until the next touch: what was
   /// pressed for it is held, wherever its words go.
@@ -1882,7 +1892,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
   void _restoreInitialPosition() {
     final ownerGeneration = widget.ownerGeneration;
-    final saved = widget.initialAnchor;
+    // The message it began with can be out of reach by now.
+    final saved = _messageIdSet.contains(_walkedTo?.messageId)
+        ? _walkedTo
+        : widget.initialAnchor;
     if (_messageIds.isEmpty) {
       // The transcript can arrive asynchronously, with or without a saved
       // anchor. Keep settlement unresolved so a later message-list update can
@@ -1919,12 +1932,13 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
 
   bool _ownsInitialPosition(int ownerGeneration) {
     return mounted &&
-        !_initialPositionResolved &&
+        (!_initialPositionResolved || _walksOn) &&
         widget.ownerGeneration == ownerGeneration;
   }
 
   void _scheduleInitialPositionCallback(VoidCallback callback) {
-    if (_initialPositionResolved || _initialPositionCallbackScheduled) return;
+    if (_initialPositionResolved && !_walksOn) return;
+    if (_initialPositionCallbackScheduled) return;
     _initialPositionCallbackScheduled = true;
     final callbackGeneration = ++_initialPositionCallbackGeneration;
     final ownerGeneration = widget.ownerGeneration;
@@ -1952,14 +1966,38 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     }
     final rect = _rowRect(saved.messageId);
     final viewport = _viewportRect;
-    if (rect == null || viewport == null) {
-      _settleInitialLatestPosition(ownerGeneration);
+    final inset = (viewport?.top ?? 0) + widget.topContentInset;
+    if (rect == null && _isAtWords) {
+      _goBy(_fromWordsAtTop(inset) ?? 0, saved, ownerGeneration);
       return;
     }
+    if (rect == null && viewport != null && _soughtRow != saved.messageId) {
+      // The list stands as far down as in the chat before. This frame is no attempt.
+      _soughtRow = saved.messageId;
+      _recenterForSeek(saved.messageId, 0);
+      _scheduleInitialPositionCallback(
+        () => _settleInitialSavedAnchor(saved, ownerGeneration),
+      );
+      return;
+    }
+    if (rect == null || viewport == null) {
+      _walksOn
+          ? _finishInitialPosition(ownerGeneration)
+          : _settleInitialLatestPosition(ownerGeneration);
+      return;
+    }
+    // What is on screen on the way is no place to hold: that would undo the next step.
+    _freeAnchor = null;
     final lead = _leadOf(saved.messageId);
     _awaitedPlace = _isTooShortFor(saved) ? saved : null;
+    final isHiddenTooLong = !_walksOn && _opening?.isActive == false;
     if (_awaitedPlace != null &&
-        _initialPositionAttempts < _maxInitialPositionAttempts) {
+        _initialPositionAttempts <
+            (isHiddenTooLong ? 1 : _maxInitialPositionAttempts) &&
+        // One that is whole by its second frame won't get longer.
+        (_initialPositionAttempts == 0 ||
+            saved.continuesIn.isEmpty ||
+            _comingRows.contains(saved.messageId))) {
       // An answer whose blocks come over a few frames is whole before it shows.
       _initialPositionAttempts += 1;
       _scheduleInitialPositionCallback(
@@ -1975,7 +2013,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       final height = _contentHeight(saved);
       if (_dimensionedPosition case final position?) {
         position.jumpTo(
-          (position.pixels + rect.bottom - viewport.top - widget.topContentInset)
+          (position.pixels + rect.bottom - inset)
               .clamp(position.minScrollExtent, position.maxScrollExtent)
               .toDouble(),
         );
@@ -1986,6 +2024,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
         offsetWithinMessage: saved.offsetForContentHeight(height) + height,
         continuesIn: saved.continuesIn.sublist(1),
       );
+      _walkedTo = next;
       _scheduleInitialPositionCallback(
         () => _settleInitialSavedAnchor(next, ownerGeneration),
       );
@@ -1995,11 +2034,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       // Then its message's top, rather than what comes after it.
       if (_dimensionedPosition case final position?) {
         position.jumpTo(
-          (position.pixels +
-                  rect.top +
-                  lead -
-                  viewport.top -
-                  widget.topContentInset)
+          (position.pixels + rect.top + lead - inset)
               .clamp(position.minScrollExtent, position.maxScrollExtent)
               .toDouble(),
         );
@@ -2007,55 +2042,46 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       _finishInitialPosition(ownerGeneration);
       return;
     }
-    final inset = viewport.top + widget.topContentInset;
-    final delta =
-        _fromWordsAtTop(saved, inset) ??
-        rect.top +
-            lead -
-            inset -
-            saved.offsetForContentHeight(rect.height - lead);
+    final words = _fromWordsAtTop(inset);
+    _isAtWords = words != null;
+    final height = rect.height - lead;
+    _goBy(
+      words ?? rect.top + lead - inset - saved.offsetForContentHeight(height),
+      saved,
+      ownerGeneration,
+    );
+  }
+
+  /// The place is [delta] further down, by where [saved] or its words are.
+  void _goBy(double delta, ChatScrollAnchor saved, int ownerGeneration) {
     if (delta.abs() <= _geometryEpsilon ||
         _initialPositionAttempts >= _maxInitialPositionAttempts) {
       _finishInitialPosition(ownerGeneration);
       return;
     }
-    final position = _dimensionedPosition;
-    if (position == null) {
-      if (_initialPositionAttempts >= _maxInitialPositionAttempts) {
-        _finishInitialPosition(ownerGeneration);
-        return;
-      }
-      _initialPositionAttempts += 1;
-      _scheduleInitialPositionCallback(
-        () => _settleInitialSavedAnchor(saved, ownerGeneration),
+    _freeAnchor = null;
+    if (_dimensionedPosition case final position?) {
+      position.jumpTo(
+        (position.pixels + delta)
+            .clamp(position.minScrollExtent, position.maxScrollExtent)
+            .toDouble(),
       );
-      return;
     }
-    position.jumpTo(
-      (position.pixels + delta)
-          .clamp(position.minScrollExtent, position.maxScrollExtent)
-          .toDouble(),
-    );
     _initialPositionAttempts += 1;
     _scheduleInitialPositionCallback(
       () => _settleInitialSavedAnchor(saved, ownerGeneration),
     );
   }
 
-  /// How far the words of [widget.initialWords] are from where they were, in the rows
-  /// that [saved] is in or after. Each has a foot of its own, which the distance takes
-  /// for a part of the answer: it leads no further than to them.
-  double? _fromWordsAtTop(ChatScrollAnchor saved, double inset) {
-    final at = widget.initialWords;
-    if (at == null) return null;
-    for (final id in [saved.messageId, ...saved.continuesIn]) {
-      final (row, rect) = (_mountedRows[id], _rowRect(id));
-      if (row == null || rect == null) break;
-      if (at.words.topIn(row) case final inRow?) {
-        return rect.top + inRow - inset - at.offset;
-      }
-    }
-    return null;
+  /// How far the words of [widget.initialWords] are from where they were.
+  double? _fromWordsAtTop(double inset) {
+    final (at, first) = (widget.initialWords, widget.initialAnchor);
+    if (at == null || first == null) return null;
+    return nearestMoveOf(at, [
+      for (final id in [first.messageId, ...first.continuesIn])
+        if ((_mountedRows[id], _rowRect(id)) case (final row?, final rect?))
+          (row: row, top: rect.top - inset),
+    ]);
   }
 
   void _settleInitialLatestPosition(int ownerGeneration) {
@@ -2122,6 +2148,11 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   void _finishInitialPosition(int ownerGeneration) {
     if (!_ownsInitialPosition(ownerGeneration) || _awaitsText()) return;
     _invalidateInitialPositionCallback();
+    if (_walksOn) _lastReportedMetrics = null; // So that it is told of the place.
+    _walksOn = false;
+    _walkedTo = null;
+    _soughtRow = null;
+    _isAtWords = false;
     if (_isOlderCopy(_messageIds)) _awaitedPlace = widget.initialAnchor;
     _freeAnchor = _captureVisibleMaintenanceAnchor()?.recovering(
       _centerRecoveryPending,
@@ -2139,6 +2170,10 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
     _awaited.clear();
     _pressed = null;
     _awaitedPlace = null;
+    _walksOn = false;
+    _walkedTo = null;
+    _soughtRow = null;
+    _isAtWords = false;
     _freeAnchor = null;
   }
 
@@ -2942,8 +2977,20 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
           }
         case AnswerWholeNotification():
           _comesNoMore(row);
-          // It has all its height now, and the place was found if there is one.
-          if (_awaitedPlace?.messageId == row) _awaitedPlace = null;
+          // It has all its height now, and the place was found if there is one in it.
+          if (_awaitedPlace case final place? when place.messageId == row) {
+            _awaitedPlace = null;
+            if (_initialPositionResolved &&
+                place.continuesIn.isNotEmpty &&
+                _isTooShortFor(place)) {
+              _walksOn = true;
+              _initialPositionAttempts = 1;
+              final owner = widget.ownerGeneration;
+              _scheduleInitialPositionCallback(
+                () => _settleInitialSavedAnchor(place, owner),
+              );
+            }
+          }
         case AnswerVersionNotification(:final below):
           _goesElsewhere();
           _pressed = (row: row, below: below);
@@ -2957,7 +3004,7 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
   /// meantime would be replaced under whoever began to read them.
   bool _awaitsText() {
     final viewport = _viewportRect;
-    if (viewport == null || _opening?.isActive != true) return false;
+    if (viewport == null || _walksOn || _opening?.isActive != true) return false;
     return _textlessRows.any(
       (row) => _rowRect(row)?.overlaps(viewport) ?? false,
     );
@@ -3275,42 +3322,6 @@ class _ChatTimelineViewportState extends State<ChatTimelineViewport>
       ],
     );
   }
-}
-
-/// Rough height of a chat row in a [viewportWidth]-wide transcript. Only the
-/// row's own content feeds in, so the value is O(1) and never changes with
-/// scroll position; it stands in until the row is measured.
-double estimateChatRowExtent({
-  required String text,
-  required double viewportWidth,
-  double textScale = 1,
-  bool isUser = false,
-  int attachmentCount = 0,
-  int imageCount = 0,
-  int followUpCount = 0,
-  bool hasTimeLine = false,
-}) {
-  // ponytail: flat per-kind terms plus body-text lines, as paseo does; code
-  // blocks, tables, and markdown structure are not modelled. Refine only if
-  // the thumb still drifts.
-  // Assistant chrome includes the 16 + 44 pt action row.
-  final chrome = isUser ? 56.0 : 100.0;
-  final lineHeight = 22.0 * textScale;
-  final glyphWidth = 8.0 * textScale;
-  const minCharsPerLine = 20.0;
-  final charsPerLine = math.max(
-    minCharsPerLine,
-    (viewportWidth - 96) / glyphWidth,
-  );
-  final lines = text.isEmpty
-      ? 0
-      : math.max(1, (text.length / charsPerLine).ceil());
-  return chrome +
-      lines * lineHeight +
-      attachmentCount * 72 +
-      imageCount * 220 +
-      followUpCount * 44 * textScale +
-      (hasTimeLine ? 24 + 16 * textScale : 0);
 }
 
 /// SliverChildBuilderDelegate whose `shouldRebuild` defaults to true, which
