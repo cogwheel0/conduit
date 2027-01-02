@@ -420,7 +420,8 @@ class NotificationSocketListener extends _$NotificationSocketListener {
     if (muted == null || !ref.mounted || _currentUserId != userId) return;
     _route(
       notification,
-      alert: shouldNotifyChannelMessage(
+      alert: channelMessageAlerts(
+        notification,
         isMuted: muted,
         content: content,
         userId: userId,

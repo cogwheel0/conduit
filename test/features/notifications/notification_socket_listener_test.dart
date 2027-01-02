@@ -286,14 +286,17 @@ Map<String, dynamic> _channelMessage({
   String channelId = 'chan-1',
   String type = 'message',
   String content = 'hi',
+  String id = 'm1',
+  String? model,
 }) => {
   'channel_id': channelId,
   'channel': {'type': 'group', 'name': 'general'},
   'data': {
     'type': type,
     'data': {
-      'id': 'm1',
+      'id': id,
       'content': content,
+      'meta': ?(model == null ? null : {'model_id': model}),
       'created_at': 1790000000000000000,
       'user': {'id': 'other', 'name': 'Ada'},
     },
@@ -965,6 +968,30 @@ void main() {
     final row = container.read(channelsListProvider).value!.single;
     check(row.unreadCount).equals(1);
     check(row.lastMessageAt).equals(1790000000000000000);
+  });
+
+  test('a message that mentions the user and a model alerts once: not for the '
+      'answer, which comes empty and as the asker\'s', () async {
+    final socket = _MockSocketService();
+    addTearDown(socket.disposeController);
+    final container = makeContainer(socket);
+    container.read(notificationSocketListenerProvider);
+    await container.read(currentUserProvider.future);
+    await container.read(channelsListProvider.future);
+
+    socket.channel.single.handler(
+      _channelMessage(content: '<@U:me|Me>, and <@M:oak|Oak>?'),
+      null,
+    );
+    socket.channel.single.handler(
+      _channelMessage(id: 'm2', content: '', model: 'oak'),
+      null,
+    );
+    await pumpEventQueue();
+
+    check(routed.map((it) => it.dedupKey))
+        .deepEquals(['owui:acct-1|channel:chan-1:m1']);
+    check(unreads).length.equals(2);
   });
 
   // Open WebUI 0.12.1 +layout.svelte with shouldNotifyChannelMessage.
