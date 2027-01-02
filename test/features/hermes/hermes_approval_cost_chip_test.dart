@@ -78,7 +78,8 @@ void main() {
           alignment: Alignment.bottomCenter,
           child: HermesApprovalCard(
             state: HermesApprovalState.pending,
-            summary: shown.summary,
+            // Longer than the room in any font.
+            summary: '${shown.summary} ' * 10,
             cost: shown.cost,
             choices: const ['once', 'deny'],
             onChoice: (_) {},
@@ -100,10 +101,12 @@ void main() {
     final text = find.textContaining('wants to run.');
     final warning = find.byKey(const ValueKey('hermes-approval-over-limit'));
     final list = tester.getRect(find.byType(Scrollable).last);
+    final scrolls = tester.state<ScrollableState>(find.byType(Scrollable).last);
+    expect(scrolls.position.maxScrollExtent, isPositive);
     expectInSight();
     expect(tester.getRect(text).top, greaterThanOrEqualTo(list.top));
     expect(tester.getRect(warning).bottom, greaterThan(list.bottom));
-    await tester.dragFrom(list.center, const Offset(0, -2000));
+    await tester.dragFrom(list.center, const Offset(0, -20000));
     await tester.pumpAndSettle();
     expect(tester.getRect(warning).bottom, lessThanOrEqualTo(list.bottom));
     expectInSight();
