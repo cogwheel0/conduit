@@ -100,8 +100,7 @@ Future<void> _resumeLibreChatPause(
   }
 
   if (!_sameLibreChatPause(run.pendingAction, raw)) return over();
-  run.pendingAction = null;
-  registry._publishAwaiting();
+  registry._waitsOn(run, null);
   final assistant = run.assistant;
   if (assistant != null) run.assistant = _withoutPendingAction(assistant);
   // The caller's ref may be a page's, gone if it closed during the resume;

@@ -982,8 +982,7 @@ Future<void> _runLibreChatTurn(
           materialize();
           // A pause streamed after Stop is not the user's to answer.
           if (run._stopRequested) break;
-          run.pendingAction = action;
-          registry._publishAwaiting();
+          registry._waitsOn(run, action);
           updateAssistant(
             (message) => message.copyWith(
               metadata: <String, dynamic>{
@@ -996,8 +995,7 @@ Future<void> _runLibreChatTurn(
           // Answered elsewhere while the stream was away: its card goes,
           // and the reply carries on.
           if (run.pendingAction == null) break;
-          run.pendingAction = null;
-          registry._publishAwaiting();
+          registry._waitsOn(run, null);
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
         case LibreChatTurnReach(:final reached):
           held.reached = reached;

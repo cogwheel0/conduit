@@ -2,6 +2,7 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -11,6 +12,8 @@ import '../../../shared/widgets/conduit_components.dart';
 
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show HermesDecisionAnswerOutcome;
+import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart'
+    show HermesClarifyDraft;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 
 final class HermesDecisionCard extends StatefulWidget {
@@ -25,6 +28,8 @@ final class HermesDecisionCard extends StatefulWidget {
     this.multiSelect = false,
     this.title,
     this.onSendAgain,
+    this.answer = const HermesClarifyDraft(),
+    this.onAnswer,
   });
 
   final HermesDecisionKind kind;
@@ -42,12 +47,19 @@ final class HermesDecisionCard extends StatefulWidget {
   /// [onSubmit] with it.
   final Future<HermesDecisionAnswerOutcome> Function()? onSendAgain;
 
+  /// What was chosen and typed before, and what is now: never a password or a
+  /// secret.
+  final HermesClarifyDraft answer;
+  final ValueChanged<HermesClarifyDraft>? onAnswer;
+
   @override
   State<HermesDecisionCard> createState() => _HermesDecisionCardState();
 }
 
 final class _HermesDecisionCardState extends State<HermesDecisionCard> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(
+    text: _sensitive ? '' : widget.answer.text,
+  );
   bool _submitting = false;
   bool _resolved = false;
 
@@ -57,7 +69,26 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
 
   /// The answer on its way as it was chosen or typed.
   String? _shown;
-  final Set<String> _selectedChoices = <String>{};
+  late final Set<String> _selectedChoices = {...widget.answer.choices};
+  late HermesClarifyDraft _told = widget.answer;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_sensitive) _controller.addListener(_tell);
+  }
+
+  void _tell() {
+    final answer = HermesClarifyDraft(
+      choices: _selectedChoices.toList(),
+      text: _controller.text,
+    );
+    if (answer.text == _told.text && listEquals(answer.choices, _told.choices)) {
+      return;
+    }
+    _told = answer;
+    widget.onAnswer?.call(answer);
+  }
 
   /// Only an action the card names may be approved: Hermes runs what it
   /// asked, which may remove the server.
@@ -106,7 +137,11 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
         : widget.onSubmit(value));
     if (!mounted) return;
     final resolved = outcome == HermesDecisionAnswerOutcome.answered;
-    if (resolved) _controller.clear();
+    if (resolved) {
+      _controller
+        ..removeListener(_tell)
+        ..clear();
+    }
     setState(() {
       _submitting = false;
       _resolved = resolved;
@@ -219,6 +254,7 @@ final class _HermesDecisionCardState extends State<HermesDecisionCard> {
                                       ? _selectedChoices.add(choice)
                                       : _selectedChoices.remove(choice);
                                 });
+                                _tell();
                               },
                       ),
                   ],
