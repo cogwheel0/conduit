@@ -988,6 +988,47 @@ void main() {
     });
   }
 
+  for (final inCall in [true, false]) {
+    test('a recording without words ends ${inCall ? 'a call\'s listen with '
+        'nothing' : 'dictation with an error'}, and a failed request both',
+        () async {
+      for (final fails in [false, true]) {
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+        final vad = _Vad();
+        final server = _ServerSpeech(ServerSpeechSource.direct);
+        final capture = container.read(
+          Provider((ref) => _Capture.hearing(ref, vad, server)),
+        )..updatePreference(SttPreference.serverOnly);
+        addTearDown(capture.dispose);
+        final owner = Object();
+        if (inCall) {
+          container
+              .read(recorderOwnershipProvider)
+              .acquire(RecorderUse.call, owner);
+        }
+        final said = <Object?>[];
+        final errors = <Object>[];
+        var over = false;
+        (inCall
+                ? await capture.beginListeningEvents()
+                : await capture.beginListening())
+            .listen(said.add, onError: errors.add, onDone: () => over = true);
+        await pumpEventQueue();
+        vad.speech.add(List.filled(512, 0.5));
+        await pumpEventQueue();
+        fails
+            ? server.heard.single.completeError(StateError('synthetic'))
+            : server.heard.single.complete(' ');
+        await pumpEventQueue();
+        expect(said, isEmpty);
+        expect(errors, hasLength(inCall && !fails ? 0 : 1));
+        expect(over, isTrue);
+        expect(capture.lastCompletedTranscriptSendable, isFalse);
+      }
+    });
+  }
+
   for (final (isFinal, last) in [(false, 'two herons'), (true, '')]) {
     test('a device listen finished for a mute gives its '
         '${isFinal ? 'finished words no second time' : 'unfinished words'}',
