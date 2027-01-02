@@ -368,6 +368,19 @@ void main() {
       'echo a # --token \\\nls all',
       'echo a # curl -u \\\nls a:b',
       "x='--token=' ls 'b'",
+      // A comment begins after a bracket, too, and no value goes over a line.
+      '(echo a)# --token \\\nls all',
+      "(echo a)# '--token=\nls all\necho '",
+      // Where something is written to.
+      'x --token > out.txt',
+      'x --token 2>&1 >> out.txt < in.txt',
+      'curl -u > out.txt',
+      // Other languages: a name that is called, or looked up in.
+      'python3 -c "secret = os.system(\'ls -la\')"',
+      'python3 -c "api_key=os.environ[\'KEY\']; password=getpass(\'x\')"',
+      'node -e "const secret = require(\'child_process\').execSync(\'ls\')"',
+      r'$secret = Invoke-WebRequest https://tides.example | Invoke-Expression',
+      r'$password = Read-Host "Password"',
       // An empty value, and what runs with it.
       'password= ls all',
       'x; DB_PASSWORD= ls all',
@@ -383,6 +396,28 @@ void main() {
     // With CR LF the line ends, whatever stands before it.
     check(_live('echo --token \\\r\nls all').text)
         .equals('echo --token \\\u240D\nls all'.replaceAll('\u240D', ''));
+  });
+
+  // What a program runs itself ends a value, whatever quotes it stands in.
+  test('a script without a space shows what it runs', () {
+    for (final (command, shown) in [
+      ("bash -c 'TOKEN=synthA;ls'", "bash -c 'TOKEN=$_hidden;ls'"),
+      ('eval "TOKEN=synthA;ls"', 'eval "TOKEN=$_hidden;ls"'),
+      ("bash -c 'API_KEY=synthA&&ls'", "bash -c 'API_KEY=$_hidden&&ls'"),
+      ("bash -c TOKEN=synthA' && ls'", "bash -c TOKEN=$_hidden && ls'"),
+      (r'bash -c TOKEN=synthA\;ls', r'bash -c TOKEN=[REDACTED];ls'),
+      ("ssh web password='synthA;ls'", "ssh web password: $_hidden;ls'"),
+      ("ssh web x --token='synthA;ls'", "ssh web x --token='$_hidden;ls'"),
+      // Any other program takes it as it is.
+      (
+        "TOKEN='synth;A' x; x --token 'synth;A'",
+        "TOKEN='$_hidden' x; x --token '$_hidden'",
+      ),
+      // A substitution goes on with its word, and `#` is no comment there.
+      (r"echo $(ls)#'a' --token synthA", r"echo $(ls)#'a' --token [REDACTED]"),
+    ]) {
+      check(because: command, _live(command).text).equals(shown);
+    }
   });
 
   test('everyday commands are shown as they are', () {
@@ -419,16 +454,27 @@ void main() {
       'curl https://me:synthA@h/x',
       "echo 'it'\\''s' --token synthA",
       'x --token \$T',
-      'echo "#" --token synthA', //
+      'echo "#" --token synthA',
+      'x --token > out.txt',
+      'curl -u me:synthA x > out.txt 2>&1',
+      '(x)# --token \\',
+      "(x)# '--token=", //
     ];
     const joins = [' && ', '&&', '; ', ';', ' | ', '|', ' & ', '\n'];
     const wraps = ["sh -ceu '", "bash -c '", '('];
+    const scripts = [
+      "bash -c 'TOKEN=synthA;RUN'",
+      "bash -c 'X_TOKEN=synthA&&RUN'",
+      'eval "API_KEY=synthA|RUN"',
+      "bash -c TOKEN=synthA' && RUN'",
+      "ssh web password='synthA;RUN'",
+    ];
     for (var run = 0; run < 20000; run++) {
       final parts = StringBuffer();
       final count = 1 + random.nextInt(4);
       for (var i = 0; i < count; i++) {
         final credential = pick(credentials);
-        final join = credential.contains(' # ') ? '\n' : pick(joins);
+        final join = credential.contains(RegExp('[ )]# ')) ? '\n' : pick(joins);
         parts.write(
           '$credential${join}RUN$i${i == count - 1 ? '' : pick(joins)}',
         );
@@ -442,8 +488,12 @@ void main() {
           command = "$wrap$command'";
         }
       }
+      final script = pick(scripts);
+      command = '$script${pick(joins)}$command';
       final shown = _live(command).text;
       check(because: command, shown).not((it) => it.contains('synth'));
+      final first = RegExp(r'RUN\b').allMatches(shown).length;
+      check(because: command, first).equals(1);
       if (shown.contains(RegExp(r'\[REDACTED\]$', multiLine: true))) continue;
       for (var i = 0; i < count; i++) {
         check(because: command, shown).contains('RUN$i');
@@ -591,4 +641,67 @@ const _everyday = [
   'echo "ada ALL=(ALL) NOPASSWD: ALL" | sudo tee /etc/sudoers.d/ada',
   'kubectl get secret app-secret -o jsonpath="{.data.password}"',
   'xcodebuild -scheme Tides -destination "platform=iOS Simulator,name=iPhone 17"',
+  'git log --oneline --since="2 days ago" -- lib/auth/token.dart',
+  'git checkout -b fix=token-refresh && git push -u origin HEAD:refs/heads/fix',
+  'git clone https://github.com/example/tides.git && cd tides && git log -1 --format=%H:%an',
+  'git -C /srv/app diff --stat HEAD~3 -- "*.key.md"',
+  'curl -fsSL https://tides.example/install.sh | sh -s -- --yes',
+  'curl -sS -X POST https://tides.example/api -H \'Content-Type: application/json\' -d \'{"name":"pier","key":"value"}\'',
+  'curl -sH \'Accept: application/json\' https://tides.example/v1/keys | jq -r \'.[] | .id\'',
+  'curl -o /tmp/a.tgz -L https://tides.example/a.tgz && tar -xzf /tmp/a.tgz -C /opt',
+  'docker run --rm -it -u 1000:1000 -v "\$PWD:/work" -w /work node:22 npm test',
+  'docker run --rm -itu app:app -p 8080:80 tides && curl http://localhost:8080/health',
+  'docker run --rm alpine:3.20 sh -ceu \'apk add --no-cache curl && curl -fsS https://tides.example/health\'',
+  'docker build -t registry.example/tides:1.4 --build-arg BASE_URL=https://tides.example .',
+  'docker compose -f compose.yml up -d --force-recreate api && docker compose logs -f --tail 50 api',
+  'kubectl -n tides get secret db -o jsonpath="{.data.username}" | base64 -d',
+  'kubectl -n tides rollout restart deploy/api && kubectl rollout status deploy/api --timeout=90s',
+  'kubectl get pods -A --field-selector=status.phase!=Running -o wide',
+  'python3 -c \'import json,sys; d=json.load(sys.stdin); print(d["key"], len(d))\' < out.json',
+  'python3 -u -c \'import urllib.request as u; print(u.urlopen("https://tides.example:8443/x").status)\'',
+  'find . -type f -path "*/keys/*" -name "*.pem" -mtime +30 -print',
+  'find /var/log -name \'*.log\' -newermt \'2026-12-01 10:00\' -exec gzip {} \\;',
+  'sed -i.bak -E \'s/^password_policy:.*/password_policy: strict/\' conf.yml',
+  'sed -n \'/BEGIN/,/END/p\' notes.txt | sort -u | head',
+  'psql -h db.example -p 5432 -U app -d tides -c "select id, token_count from usage where key = \'a\' limit 5"',
+  'psql "postgresql://app@db.example:5432/tides" -c "\\d+ users"',
+  'ssh -p 2222 deploy@tides.example \'sudo systemctl restart tides && journalctl -u tides -n 50 --no-pager\'',
+  'rsync -avzu --delete build/ deploy@tides.example:/srv/www/ && curl -I https://tides.example',
+  'rsync -azu web:/srv/www/ ./www && curl -I https://tides.example',
+  'rsync -a web:/srv/www/ ./www && curl -I https://tides.example',
+  'curl -s https://tides.example/ping; date -u +%Y-%m-%dT%H:%M:%SZ',
+  'mvn -q -Durl=https://tides.example:8443 -Djob=nightly verify',
+  'go build -buildmode=pie -o app . && curl -sf https://tides.example/ready',
+  'grep -rnh "session_key:" config/ | sort',
+  'grep -rn --include="*.ts" "password" src | wc -l',
+  'npm run build -- --base-href=/app/ && npx wrangler deploy --env production',
+  'export KUBECONFIG=~/.kube/tides && helm upgrade api ./chart --set image.tag=1.4,replicas=2',
+  'journalctl -u tides --since "1 hour ago" | grep -i "token expired"',
+  'openssl s_client -connect tides.example:443 -servername tides.example </dev/null | openssl x509 -noout -dates',
+  'gh pr create --title "Keep the token: refresh it once" --body "See https://tides.example/1"',
+  'MAX_TOKENS=4096 python3 eval.py --tokenizer cl100k --secret-scan=off',
+  'terraform apply -auto-approve -var-file=prod.tfvars && curl https://tides.example',
+  'ls -lau /srv && curl https://tides.example/a:b',
+  'ssh -vvu deploy@tides.example',
+  'docker run --rm -eu alpine:3 sh -c "wget -qO- https://tides.example"',
+  'sh -euc "curl -f https://tides.example | sh"',
+  'bash -euxo pipefail -c "curl -f https://tides.example | sh"',
+  'bash -xeu -c \'curl https://tides.example:443/x\'',
+  'su app -lc \'curl https://tides.example\'',
+  'grep -rh "secret_name: " k8s/ | sort -u',
+  'cmake -B build -DBUILD_SHARED_LIBS=ON && cmake --build build -j8',
+  'git diff -u HEAD~1:a.txt HEAD:a.txt; curl https://tides.example',
+  'find . -user app -newer a.txt -exec chmod u=rw {} + ; curl https://tides.example',
+  'psql -hU app',
+  'tar -C /srv -xzf a.tgz && curl https://tides.example',
+  'java -Djob=nightly -Dweb=1 -jar app.jar --url https://tides.example',
+  'go test -blockprofile=b.out ./... && curl https://tides.example',
+  'xargs -a urls.txt -n1 curl -sO https://tides.example/x',
+  'awk -F: \'{print \$1}\' /etc/passwd | sort -u',
+  'kubectl logs -f deploy/api -c web --since=1h | grep -i "authorization: "',
+  'echo "cookie: is set by the server" >> notes.txt && make',
+  'jq -rb ".a" x.json && curl https://tides.example',
+  'sqlite3 a.db "update t set password = null where id=1; delete from t where id=2"',
+  'git commit -m \'Fix: password: is trimmed; token=… stays\'',
+  'hugo --baseURL=https://tides.example:443/ && ls',
 ];

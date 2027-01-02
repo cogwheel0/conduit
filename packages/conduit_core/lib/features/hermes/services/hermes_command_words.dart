@@ -35,12 +35,13 @@ final class CommandWord {
 
   /// Whether it stands in quotes and can be a command itself (`sh -c '…'`),
   /// which is read as one.
-  bool get canBeCommand => _quotes != null && said.contains(CommandText._gap);
+  bool get canBeCommand => _quotes != null && said.contains(CommandText._parts);
 
   /// What it says from [at] on, in the whole text, if that is a value to hide:
   /// not empty, no reference (`$TOKEN` names a credential and holds none), and
-  /// nothing that runs in its place.
-  CommandSpan? valueFrom(int at) {
+  /// nothing that runs in its place. Where its program [runs] what it is given, it
+  /// ends where that could begin a command, whatever quotes it stands in.
+  CommandSpan? valueFrom(int at, {bool runs = false}) {
     var start = _from + at;
     var end = _from + said.length;
     var quotes = _quotes;
@@ -54,17 +55,29 @@ final class CommandWord {
         quotes = null;
       }
     }
+    if (runs) end = _in._beforePart(start, end);
     if (start >= end) return null;
     final literal = quotes != null && _in._text[quotes.open] == "'";
     final value = _in._text.substring(start, end);
     if (!literal && (value.contains(r'$') || value.contains('`'))) return null;
-    // The end of a line that does not go on.
-    if (_onlyEscape.hasMatch(value)) return null;
+    // The end of a line that does not go on. No value goes over one.
+    if (value.contains('\n') || _onlyEscape.hasMatch(value)) return null;
     return (start: _in._inAll(start), end: _in._inAll(end));
   }
 }
 
 final _onlyEscape = RegExp(r'^[\\\r]+$');
+
+/// Whether the program of [words] runs what it is given (`bash -c`, `ssh host`).
+bool runsItsWords(List<CommandWord> words) => words.any(
+  (word) =>
+      _shells.contains(word.said.substring(word.said.lastIndexOf('/') + 1)),
+);
+
+const _shells = {
+  'sh', 'bash', 'dash', 'zsh', 'ksh', 'fish', 'eval', 'ssh', 'su', 'watch', //
+  'parallel', 'tmux', 'screen',
+};
 
 /// A command's text by the shell's quotes and words, as far as they can be told
 /// ([_lost]).
@@ -94,12 +107,24 @@ final class CommandText {
 
   void _read() {
     final text = _text;
+    // For each open bracket, whether its word goes on after it (`$(…)`).
+    final brackets = <bool>[];
+    var goesOn = false;
     var at = 0;
     while (at < text.length) {
       switch (text[at]) {
         case r'\':
           at += 2;
-        case '#' when at == 0 || _beforeWord.contains(text[at - 1]):
+        case '(':
+          brackets.add(at > 0 && r'$<>'.contains(text[at - 1]));
+          at++;
+        case ')':
+          goesOn = brackets.isNotEmpty && brackets.removeLast();
+          at++;
+        case '#'
+            when at == 0 ||
+                _beforeWord.contains(text[at - 1]) &&
+                    !(goesOn && text[at - 1] == ')'):
           final end = text.indexOf('\n', at);
           _comments.add((start: at, end: end < 0 ? text.length : end));
           at = _comments.last.end;
@@ -125,7 +150,7 @@ final class CommandText {
     }
   }
 
-  static const _beforeWord = ' \t\n;|&(';
+  static const _beforeWord = ' \t\n;|&()<>';
 
   /// Where the quote opened at [open] closes, or -1: also where a command
   /// stands in it, whose own quotes are others.
@@ -206,7 +231,7 @@ final class CommandText {
     yield* _looseCommands();
     if (_depth == _deepest) return;
     for (final quoted in _quoted) {
-      if (_text.substring(quoted.open, quoted.close).contains(_gap)) {
+      if (_text.substring(quoted.open, quoted.close).contains(_parts)) {
         yield* _within(quoted).commands();
       }
     }
@@ -215,7 +240,7 @@ final class CommandText {
     }
   }
 
-  static final _gap = RegExp(r'[ \t\n]');
+  static final _parts = RegExp(r'[ \t\n;|&()<>]');
   static const _apart = ' \t\n;|&()<>';
 
   Iterable<List<CommandWord>> _commandsTo(int limit) sync* {
@@ -226,10 +251,15 @@ final class CommandText {
       if (char == ' ' || char == '\t' || _text.startsWith('\\\n', at)) {
         at += char == r'\' ? 2 : 1;
       } else if (char == '<' || char == '>') {
-        // `2>&1`, `&>` and the file are still the same command's.
-        at++;
-        while (at < limit && '<>&'.contains(_text[at])) {
-          at++;
+        // Where it reads and writes is no word of the command: `2>&1`, `> file`.
+        if (words.isNotEmpty &&
+            words.last._end == at &&
+            _descriptor.hasMatch(words.last.said)) {
+          words.removeLast();
+        }
+        at = _redirect.matchAsPrefix(_text, at)!.end;
+        if (at < limit && !_apart.contains(_text[at])) {
+          at = _wordEnd(at) ?? limit;
         }
       } else if (_commentAt(at) case final comment? when comment.start == at) {
         at = comment.end;
@@ -246,6 +276,9 @@ final class CommandText {
     }
     if (words.isNotEmpty) yield words;
   }
+
+  static final _descriptor = RegExp(r'^\d+$');
+  static final _redirect = RegExp(r'[<>&|]+(?:[ \t]|\\\n)*');
 
   /// Where quotes are not known: words of plain characters, apart at whatever
   /// could be a quote or begin a command.
@@ -293,6 +326,27 @@ final class CommandText {
   /// there is none to hide.
   int valueEnd(int value) => _valueEnd(value, value);
 
+  /// [end], or the first place before it from [start] that parts a command.
+  int _beforePart(int start, int end) {
+    final at = _text.substring(start, end).indexOf(_parts);
+    return at < 0 ? end : start + at;
+  }
+
+  /// The commands here whose program runs what it is given, by where they stand.
+  late final List<CommandSpan> _running = [
+    for (final words in _commandsTo(_lost))
+      if (runsItsWords(words))
+        (start: words.first._start, end: words.last._end),
+  ];
+
+  bool _isRun(int at) {
+    final index = _running.lowerBoundBy<num>((
+      start: at + 1,
+      end: at + 1,
+    ), (it) => it.end);
+    return index < _running.length && _running[index].start <= at;
+  }
+
   int _valueEnd(int all, int here) {
     if (here < _lost && _depth < _deepest) {
       if (_commentAt(here) case final comment? when here > comment.start) {
@@ -306,13 +360,23 @@ final class CommandText {
         final at = _indexIn(inner._at!, all);
         return at < 0 ? all : inner._valueEnd(all, at);
       }
+      if (_isRun(here)) {
+        final from = around == null ? here : here + 1;
+        final end = _beforePart(from, _wordEnd(here) ?? _text.length);
+        return end == from ? all : _inAll(end);
+      }
       // `"password": "…",`
       if (around != null && _closes(around.close)) {
         return _inAll(around.close + 1);
       }
       if (_wordEnd(here) case final wordEnd?) {
-        // `$(` runs in place of a value.
-        return _inAll(_runsAt(wordEnd) ? wordEnd - 1 : wordEnd);
+        // `$(` runs in place of a value. In another language a name is called or
+        // looked up in.
+        if (_runsAt(wordEnd)) return _inAll(wordEnd - 1);
+        final called = wordEnd < _text.length && _text[wordEnd] == '(';
+        return called || _text.substring(here, wordEnd).contains('[')
+            ? all
+            : _inAll(wordEnd);
       }
     }
     // Plain characters only, in quotes or not.

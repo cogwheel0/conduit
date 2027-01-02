@@ -20,7 +20,17 @@ const List<CredentialPass> hermesCommandCredentials = [
 
 const _marker = '[REDACTED]';
 
-bool _isMarked(String text, int at) => text.startsWith(_marker, at);
+/// Whether the value at [at], in quotes or not, is hidden already.
+bool _isMarked(String text, int at) => _marked.matchAsPrefix(text, at) != null;
+
+final _marked = RegExp(r'''["']?\[REDACTED\]''');
+
+/// Whether nothing after the label [match] is its value.
+bool _isNone(String text, Match match) =>
+    _emptyValue.hasMatch(match[0]!) &&
+        !(match[0]!.contains(_spacedEquals) &&
+            '"\''.contains(text[match.end])) ||
+    _prose.matchAsPrefix(text, match.end) != null;
 
 List<CredentialSpan> _headers(String text) {
   final spans = <CredentialSpan>[];
@@ -39,7 +49,7 @@ List<CredentialSpan> _headers(String text) {
       }
       continue;
     }
-    if (_isMarked(text, value) || _emptyValue.hasMatch(match[0]!)) continue;
+    if (_isMarked(text, value) || _isNone(text, match)) continue;
     final keyQuoted = match[2]!.isNotEmpty;
     final name = match[1]!;
     final credential = command.credential(
@@ -74,9 +84,9 @@ List<CredentialSpan> _labels(String text) {
   for (final match in _label.allMatches(text)) {
     if (spans.isNotEmpty && match.start < spans.last.end) continue;
     final value = match.end;
-    if (_isMarked(text, value) || _emptyValue.hasMatch(match[0]!)) continue;
+    if (_isMarked(text, value) || _isNone(text, match)) continue;
     final end = command.valueEnd(value);
-    if (end <= value) continue;
+    if (end <= value || text.substring(value, end).contains('\n')) continue;
     spans.add((start: match.start, end: end, written: '${match[1]}: $_marker'));
   }
   return spans;
@@ -103,8 +113,9 @@ List<CredentialSpan> _urlPasswords(String text) {
 List<CredentialSpan> _options(String text) {
   final spans = <CredentialSpan>[];
   for (final words in CommandText(text).commands()) {
+    final runs = runsItsWords(words);
     _hideOptions(words, (word, from) {
-      final value = word.valueFrom(from);
+      final value = word.valueFrom(from, runs: runs);
       if (value == null || _isMarked(text, value.start)) return;
       spans.add((start: value.start, end: value.end, written: _marker));
     });
@@ -265,8 +276,14 @@ final _label = RegExp(
   caseSensitive: false,
 );
 
-/// `password= ls`: the value is empty, and what follows runs.
-final _emptyValue = RegExp(r'''[^ \t]=(?:[ \t]+|\\\n)''');
+/// `password= ls`: the value is empty, and what follows runs. And `password = x`
+/// is another language's, where a bare word can be what runs.
+final _emptyValue = RegExp(r'''[^ \t]=(?:[ \t]+|\\\n)|[ \t]=[ \t]*$''');
+
+final _spacedEquals = RegExp(r'[ \t]=');
+
+/// `the cookie: is set by the server`
+final _prose = RegExp(r'(?:is|was|are|were) ');
 
 /// Where a command of its own can begin.
 final _mayRun = RegExp(r'[|;<>()&`]|\$\(');
