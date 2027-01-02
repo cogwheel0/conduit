@@ -21,7 +21,7 @@ enum NoteToolbarAction {
 ///
 /// On iOS 26 it takes the place of [NoteFloatingActions] and of the ⋯ menu
 /// in the top bar. A read-only note shows only what reading allows: Pages,
-/// Copy, and Pin.
+/// Copy, and Pin; and Stop while it is still being enhanced.
 class NoteBottomToolbar extends StatelessWidget {
   const NoteBottomToolbar({
     super.key,
@@ -67,7 +67,8 @@ class NoteBottomToolbar extends StatelessWidget {
     return AdaptiveBottomToolbar(
       tint: theme.textPrimary,
       items: [
-        if (!readOnly) ...[_voiceItem(l10n, theme.error), _enhanceItem(l10n)],
+        if (!readOnly) _voiceItem(l10n, theme.error),
+        if (!readOnly || isEnhancing) _enhanceItem(l10n),
         const AdaptiveBottomToolbarSpace.flexible(id: 'space'),
         if (canShare && !readOnly)
           AdaptiveBottomToolbarButton(
