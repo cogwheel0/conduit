@@ -21,6 +21,7 @@ extension _NativeRecognition on VoiceCapture {
       VoiceInputLanguageMissingException(error.toString()),
     NativeSttException(
       code: 'ANDROID_SPEECH_START_FAILED' ||
+          'ANDROID_SPEECH_NOT_AGAIN' ||
           'ANDROID_SPEECH_4' || // ERROR_SERVER
           'ANDROID_SPEECH_5' || // ERROR_CLIENT
           'ANDROID_SPEECH_11' || // ERROR_SERVER_DISCONNECTED
@@ -234,6 +235,11 @@ extension _NativeRecognition on VoiceCapture {
           ),
         );
       case 'done':
+        if (event.code case final code?) {
+          lastListenFailure = _nameNativeFailure(
+            NativeSttException('The recognizer did not begin', code: code),
+          );
+        }
         if (_isListening && !_usingServerStt) {
           unawaited(_stopListening());
         }

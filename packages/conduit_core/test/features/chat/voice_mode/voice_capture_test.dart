@@ -1030,6 +1030,31 @@ void main() {
     expect(capture.heardToTheEnd, isFalse);
   });
 
+  test('a listen whose recognizer did not begin again says why', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final capture = container.read(Provider(_Capture.new));
+    addTearDown(capture.dispose);
+    Future<void> listen(NativeSttEvent ends) async {
+      final errors = <Object>[];
+      (await capture.beginListeningEvents()).listen(
+        (_) {},
+        onError: errors.add,
+      );
+      capture.speech.events.add(ends);
+      await pumpEventQueue();
+      expect(errors, isEmpty);
+      expect(capture.isListening, isFalse);
+    }
+
+    await listen(
+      const NativeSttEvent(type: 'done', code: 'ANDROID_SPEECH_NOT_AGAIN'),
+    );
+    expect(capture.lastListenFailure, isA<VoiceInputDeviceFailedException>());
+    await listen(const NativeSttEvent(type: 'done'));
+    expect(capture.lastListenFailure, isNull);
+  });
+
   test('a recognizer that heard words works, so its failure is another',
       () async {
     expect(

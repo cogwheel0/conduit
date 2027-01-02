@@ -1945,10 +1945,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       return;
     }
     if (_talk != null) return _setMuted(true);
-    state = state.copyWith(
-      errorMessage: 'No speech detected.',
-      errorKind: ChatVoiceModeError.noSpeech,
-    );
+    final (message, kind) = _nothingHeard;
+    state = state.copyWith(errorMessage: message, errorKind: kind);
     _hold();
   }
 

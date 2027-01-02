@@ -56,6 +56,9 @@ class _FakeVoiceInputService implements VoiceModeInput {
   bool get lastCompletedTranscriptSendable => completedTranscriptSendable;
 
   @override
+  Object? lastListenFailure;
+
+  @override
   bool get isUsingNativeLocalStt => nativeLocalStt;
 
   @override
