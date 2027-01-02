@@ -6,6 +6,8 @@ import 'package:conduit/shared/widgets/adaptive_toolbar_components.dart'
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:flutter/widgets.dart';
 
+import 'context_attachment_widget.dart';
+
 /// What the message box leaves free below itself where it keeps clear of the
 /// system by its own means (Android): the open keyboard, else the system's
 /// bar. Never less than its small margin.
@@ -28,9 +30,10 @@ double _roomForNotice(BuildContext context) {
   final below = PlatformUiCapabilities.isAndroid
       ? composerSystemInset(context)
       : math.max(
-          keyboard,
-          MediaQueryData.fromView(View.of(context)).viewPadding.bottom,
-        ) + Spacing.sm;
+              keyboard,
+              MediaQueryData.fromView(View.of(context)).viewPadding.bottom,
+            ) +
+            Spacing.sm;
   final above =
       MediaQueryData.fromView(View.of(context)).viewPadding.top +
       conduitAdaptiveToolbarHeightOf(context) +
@@ -61,7 +64,12 @@ class ComposerNoticeArea extends StatelessWidget {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: _roomForNotice(context)),
-        child: SingleChildScrollView(child: child),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [const ComposerAttachments(), child],
+          ),
+        ),
       ),
     );
   }

@@ -4,6 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/horizontal_gesture_ownership.dart';
+import '../../../shared/widgets/horizontal_overflow_fade.dart';
+import 'attachment_chip.dart';
+import 'composer_under_card.dart';
 import 'file_attachment_widget.dart';
 
 import 'package:conduit_core/features/chat/models/chat_context_attachment.dart';
@@ -12,16 +16,66 @@ import 'package:conduit_core/services/share_import.dart'
     show sharedAttachmentImportStatusProvider;
 
 /// What a message box holds beside its words, under one heading: files, then
-/// web pages, notes and knowledge.
-class ComposerAttachments extends StatelessWidget {
-  const ComposerAttachments({super.key});
+/// web pages, notes and knowledge. While a card waits, a row of chips stands for
+/// them, and their own height still counts to the page.
+class ComposerAttachments extends ConsumerWidget {
+  const ComposerAttachments({super.key, this.gap = 0});
+
+  /// What it leaves free below, where there is anything.
+  final double gap;
 
   @override
-  Widget build(BuildContext context) => const Column(
-    mainAxisSize: MainAxisSize.min,
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [FileAttachmentWidget(), ContextAttachmentWidget()],
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final files = ref.watch(boxFilesProvider);
+    final pages = ref.watch(boxContextProvider);
+    final any = files.isNotEmpty || pages.isNotEmpty;
+    final flat = any && UnderWaitingCard.of(context);
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Offstage(
+            offstage: flat,
+            child: AttachedHeight(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const FileAttachmentWidget(),
+                  const ContextAttachmentWidget(),
+                  if (any) SizedBox(height: gap),
+                ],
+              ),
+            ),
+          ),
+          if (flat)
+            Padding(
+              padding: EdgeInsets.only(top: Spacing.sm, bottom: gap),
+              child: HorizontalOverflowFade(
+                child: HorizontalScrollGestureBoundary(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+                    child: AttachedRow(
+                      child: Row(
+                        spacing: Spacing.sm,
+                        children: [
+                          for (final file in files)
+                            FileAttachmentChip(fileState: file),
+                          for (final page in pages) _PageChip(page: page),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class ContextAttachmentWidget extends ConsumerWidget {
@@ -40,7 +94,6 @@ class ContextAttachmentWidget extends ConsumerWidget {
           ),
         );
     final l10n = AppLocalizations.of(context)!;
-    final attachmentsNotifier = ref.read(contextAttachmentsProvider.notifier);
     return Padding(
       padding: const EdgeInsets.fromLTRB(Spacing.md, Spacing.sm, Spacing.md, 4),
       child: Column(
@@ -57,18 +110,31 @@ class ContextAttachmentWidget extends ConsumerWidget {
             spacing: Spacing.sm,
             runSpacing: Spacing.sm,
             children: [
-              for (final attachment in attachments)
-                _ContextAttachmentChip(
-                  label: attachment.displayName,
-                  icon: _iconForType(attachment.type),
-                  onDeleted: () => attachmentsNotifier.remove(attachment.id),
-                ),
+              for (final attachment in attachments) _PageChip(page: attachment),
             ],
           ),
         ],
       ),
     );
   }
+}
+
+class _PageChip extends ConsumerWidget {
+  const _PageChip({required this.page});
+
+  final ChatContextAttachment page;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => AttachmentChip(
+    leading: Icon(
+      _iconForType(page.type),
+      size: 18,
+      color: context.conduitTheme.textSecondary,
+    ),
+    label: page.displayName,
+    onDeleted: () =>
+        ref.read(contextAttachmentsProvider.notifier).remove(page.id),
+  );
 
   IconData _iconForType(ChatContextAttachmentType type) {
     switch (type) {
@@ -81,65 +147,5 @@ class ContextAttachmentWidget extends ConsumerWidget {
       case ChatContextAttachmentType.note:
         return Icons.sticky_note_2_outlined;
     }
-  }
-}
-
-class _ContextAttachmentChip extends StatelessWidget {
-  const _ContextAttachmentChip({
-    required this.label,
-    required this.icon,
-    required this.onDeleted,
-  });
-
-  final String label;
-  final IconData icon;
-  final VoidCallback onDeleted;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = context.conduitTheme;
-    final deleteTooltip = MaterialLocalizations.of(context).deleteButtonTooltip;
-
-    return Container(
-      constraints: const BoxConstraints(maxWidth: 260),
-      padding: const EdgeInsets.symmetric(
-        horizontal: Spacing.sm,
-        vertical: Spacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: theme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(AppBorderRadius.round),
-        border: Border.all(color: theme.cardBorder, width: BorderWidth.thin),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 18, color: theme.textSecondary),
-          const SizedBox(width: Spacing.xs),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: theme.textPrimary),
-            ),
-          ),
-          const SizedBox(width: Spacing.xs),
-          Semantics(
-            button: true,
-            label: deleteTooltip,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: onDeleted,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: Icon(Icons.close, size: 16, color: theme.textSecondary),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
