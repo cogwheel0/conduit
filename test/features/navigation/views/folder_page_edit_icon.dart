@@ -41,6 +41,7 @@ final class _TakenThereApi extends _FakeFolderApiService {
 /// One whose folder is long in coming.
 final class _SlowFolderApi extends _FakeFolderApiService {
   Completer<void>? gate;
+  String? icon;
 
   @override
   Future<Map<String, dynamic>?> getFolderById(
@@ -48,7 +49,11 @@ final class _SlowFolderApi extends _FakeFolderApiService {
     Object? authSnapshot,
   }) async {
     await gate?.future;
-    return super.getFolderById(id);
+    final folder = await super.getFolderById(id);
+    return {
+      ...?folder,
+      if (icon case final icon?) 'meta': {'icon': icon},
+    };
   }
 }
 
@@ -93,8 +98,46 @@ void _editIconTests() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
     }
-  }
 
+    testWidgets('the icon in Edit Folder ${typed ? 'stays as chosen while' : 'follows'} '
+        'the folder that is read', (tester) async {
+      final api = _SlowFolderApi();
+      await tester.pumpWidget(
+        _buildHarness(
+          api: api,
+          folders: const [Folder(id: 'work', name: 'Work')],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final gate = api.gate = Completer<void>();
+      api.icon = 'canoe';
+      await tester.tap(
+        find.byKey(const ValueKey<String>('folder-page-overflow-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit Folder'));
+      Future<void> settled() async {
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await settled();
+      final emoji = find.byKey(const ValueKey<String>('folder-emoji-field'));
+      String? icon() =>
+          tester.widget<FolderEmojiField>(find.byType(FolderEmojiField)).icon;
+      expect(icon(), isNot('canoe'));
+      if (typed) {
+        await tester.ensureVisible(emoji);
+        await tester.enterText(emoji, '🔥');
+      }
+      gate.complete();
+      await settled();
+      expect(icon(), typed ? 'fire' : 'canoe');
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('a folder edited without a look at its icon keeps it', (
     tester,
