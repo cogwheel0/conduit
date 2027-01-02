@@ -45,10 +45,10 @@ pub struct PersonalConnectionsPane {
     pub error: Option<String>,
 }
 
-/// The main window's composer reads its tools again, so a personal tool
+/// The main window's composer reads its tools again, so a tool
 /// server added, switched or deleted here is offered (or not) at once, as on
 /// the phone. Deferred: this runs inside a Settings update.
-fn refresh_composer_tools(cx: &mut App) {
+pub(in crate::views) fn refresh_composer_tools(cx: &mut App) {
     cx.defer(|cx| {
         let Some(view) = cx
             .try_global::<crate::AppState>()

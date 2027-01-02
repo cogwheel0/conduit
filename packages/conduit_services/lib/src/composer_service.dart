@@ -23,6 +23,8 @@ import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
     show voiceCallEligibilityFor;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart'
+    show directMcpRestsBeside;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -407,6 +409,9 @@ final class ComposerService {
       imageGeneration: imageGeneration,
       tools: tools,
       mcpTools: mcpTools,
+      mcpRestsBeside: [
+        for (final it in directMcpRestsBeside(read, answersFor)) it.name,
+      ],
       filters: <ToolSummary>[
         for (final filter in model?.filters ?? const [])
           ToolSummary(

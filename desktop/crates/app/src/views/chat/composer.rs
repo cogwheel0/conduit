@@ -62,6 +62,7 @@ use super::dictation::{self as dictation_view, RecordingMenu};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::BusyMode;
 use crate::stores::composer::LibreChatTool;
+use crate::stores::composer::McpRest;
 use crate::stores::composer::{
     Attachment, ComposerEvent, ComposerStore, CompositionTicket, MentionTarget, Trigger,
     TriggerKind, UploadState, has_more_models, match_models, match_prompts, mentions_in,
@@ -2926,6 +2927,21 @@ impl ChatComposer {
                     Some(tool_ids.contains(&tool.id)),
                     ComposerMenu::Tool(tool.id.clone()),
                 );
+                if store.mcp_server_rests(&tool.id)
+                    && let Some(rest) = store.mcp_rest()
+                {
+                    let what = match rest {
+                        McpRest::WebSearch => l10n.web_search(),
+                        McpRest::ImageGeneration => l10n.desktop_image_generation(),
+                    };
+                    item(
+                        &mut rows,
+                        l10n.off_while_feature_on(&what),
+                        true,
+                        None,
+                        ComposerMenu::Heading,
+                    );
+                }
             }
             for (id, tool) in librechat {
                 let (label, action) = match tool {
@@ -5386,6 +5402,7 @@ mod tests {
     mod held_to_talk;
     mod keyboard;
     mod mcp_content;
+    mod mcp_rest;
     mod menu_keys;
     mod no_model;
     mod placeholder;

@@ -108,6 +108,12 @@ abstract class ComposerOptions with _$ComposerOptions {
     /// server, and a direct model never reaches it.
     @Default(<ToolSummary>[]) List<ToolSummary> mcpTools,
 
+    /// What a message to this model can't have beside [mcpTools]: `webSearch`, where
+    /// its provider does the search, and `imageGeneration`. While one of these is on, the
+    /// servers that were turned on rest: they show as off, with why, and don't go with a
+    /// message. They stay chosen. Turning one on turns these off.
+    @Default(<String>[]) List<String> mcpRestsBeside,
+
     /// Open WebUI's toggle filters (the server's `toggle` functions), as
     /// mobile's + panel lists them under Filters.
     @Default(<ToolSummary>[]) List<ToolSummary> filters,

@@ -7234,6 +7234,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "signedIn": false
     }
   ],
+  "mcpRestsBeside": [
+    "webSearch",
+    "imageGeneration"
+  ],
   "filters": [
     {
       "id": "tidy",
@@ -8254,6 +8258,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -8306,6 +8311,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15223,6 +15229,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15259,6 +15266,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15301,6 +15309,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15342,6 +15351,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15382,6 +15392,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15421,6 +15432,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,

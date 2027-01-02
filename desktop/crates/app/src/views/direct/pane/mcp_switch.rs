@@ -4,6 +4,7 @@ use conduit_protocol::{McpEnable, McpServerList, methods};
 use gpui_kit::{AsyncWindowContext, Context, WeakEntity, Window};
 
 use super::{DirectPane, Writes};
+use crate::views::settings::connections::refresh_composer_tools;
 
 impl DirectPane {
     /// The servers the daemon read out, each on the side pressed last while that is not
@@ -45,6 +46,9 @@ impl DirectPane {
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let refused = result.is_err();
+                if !refused {
+                    let _ = cx.update(|_, cx| refresh_composer_tools(cx));
+                }
                 if let Err(e) = &result {
                     log::warn!("mcp.setEnabled: {}", e.code);
                 }
@@ -92,7 +96,7 @@ impl DirectPane {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::{TestAppContext, VisualTestContext};
+    use gpui_kit::{AppContext as _, TestAppContext, VisualTestContext};
     use serde_json::json;
 
     use super::*;
@@ -163,5 +167,43 @@ mod tests {
         vcx.run_until_parked();
         assert!(!shown(vcx), "a list asked for before the press");
         assert_eq!(told(vcx).len(), 1);
+    }
+
+    /// A server turned off, or changed in its sheet, goes from the message box at once.
+    #[gpui_kit::test]
+    fn the_message_box_reads_its_servers_again(cx: &mut TestAppContext) {
+        use crate::views::main_window::chat_menu_tests::bench_on_a_chat;
+        const TIDES: &str = "local_mcp:tides";
+        let daemon = FakeDaemon::new();
+        let (stores, main, vcx) = bench_on_a_chat(&daemon, cx);
+        let composer = main.read_with(vcx, |m, cx| m.chat_pane.read(cx).composer_store.clone());
+        let offer = |ids: &[&str]| {
+            let tools: Vec<_> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+            daemon.returns::<methods::ComposerOptions>(
+                serde_json::from_value(json!({"mcpTools": tools})).unwrap(),
+            );
+        };
+        daemon.returns::<methods::McpList>(list(true));
+        daemon.returns::<methods::McpSetEnabled>(list(false));
+        let pane = vcx.update(|window, cx| cx.new(|cx| DirectPane::new(stores, window, cx)));
+        for sheet in [false, true] {
+            offer(&[TIDES]);
+            composer.update(vcx, |c, cx| c.refresh_options(cx));
+            vcx.run_until_parked();
+            composer.update(vcx, |c, cx| {
+                c.toggle_tool(TIDES, cx);
+                assert!(c.tools_on().contains(TIDES));
+            });
+            offer(&[]);
+            pane.update_in(vcx, |p, window, cx| {
+                if sheet {
+                    p.on_change(cx)(cx);
+                } else {
+                    p.set_mcp_enabled("tides".into(), false, window, cx);
+                }
+            });
+            vcx.run_until_parked();
+            composer.read_with(vcx, |c, _| assert!(c.tool_ids.is_empty(), "sheet: {sheet}"));
+        }
     }
 }

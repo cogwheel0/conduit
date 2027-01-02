@@ -20,6 +20,10 @@
       "signedIn": false
     }
   ],
+  "mcpRestsBeside": [
+    "webSearch",
+    "imageGeneration"
+  ],
   "filters": [
     {
       "id": "tidy",
