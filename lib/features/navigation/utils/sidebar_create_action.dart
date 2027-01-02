@@ -14,7 +14,7 @@ import 'package:conduit_core/features/direct_connections/services/direct_model_r
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show isHermesModel, kHermesModelIdPrefix;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
-    show hermesConfigProvider;
+    show hermesConfigProvider, hermesSecretsLoadingProvider;
 import 'package:conduit_core/features/navigation/models/sidebar_navigation_model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
@@ -270,12 +270,16 @@ Future<NewChatStart> _startNewChat(
 }
 
 /// Where the server has no models, a Hermes agent is the usual one. That isn't known
-/// before one of the server's is listed.
-bool _hermesCouldStepIn(WidgetRef ref) =>
-    ref.read(hermesConfigProvider).isUsable &&
-    !(ref.read(modelsProvider).value ?? const <Model>[]).any(
-      (model) => ModelService.of(model).isOpenWebUi,
-    );
+/// before one of the server's is listed, nor whether Hermes can be used before its
+/// credentials have been read.
+bool _hermesCouldStepIn(WidgetRef ref) {
+  final hermes = ref.read(hermesConfigProvider);
+  return (hermes.isUsable ||
+          hermes.enabled && ref.read(hermesSecretsLoadingProvider)) &&
+      !(ref.read(modelsProvider).value ?? const <Model>[]).any(
+        (model) => ModelService.of(model).isOpenWebUi,
+      );
+}
 
 /// Says that the models could not be read, if the chat started just now is still the
 /// new one on show and has none.

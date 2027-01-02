@@ -13,8 +13,10 @@ import 'package:conduit_core/features/settings_pages/settings_page_parts.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/backend_config.dart';
 import 'package:conduit_core/models/model.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/providers/backend_mode_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:mocktail/mocktail.dart' show Fake;
 import 'package:riverpod/riverpod.dart';
@@ -94,6 +96,27 @@ final class _Config extends BackendConfigNotifier {
     () =>
         const BackendConfig(serverId: 'server', enableDirectConnections: true),
   );
+}
+
+final class _Api extends Fake implements ApiService {
+  _Api(String server)
+    : serverConfig = ServerConfig(
+        id: server,
+        name: server,
+        url: 'https://$server.example',
+      );
+
+  @override
+  final ServerConfig serverConfig;
+}
+
+final _serverInUse = NotifierProvider<_ServerInUse, String>(_ServerInUse.new);
+
+final class _ServerInUse extends Notifier<String> {
+  @override
+  String build() => 'quay';
+
+  void use(String server) => state = server;
 }
 
 final class _Listed extends Models {
@@ -177,7 +200,8 @@ void main() {
   }
 
   fakeTimeTest('a default that is gone is awaited only until the configuration '
-      'is there, where that says nothing of Direct connections', () async {
+      'is there, where that says nothing of Direct connections, and again with '
+      'another server until its own is', () async {
     final container = ProviderContainer(
       retry: (_, _) => null,
       overrides: [
@@ -189,16 +213,18 @@ void main() {
           PrimaryAccountKind.openWebUi,
         ),
         modelsProvider.overrideWith(_Listed.new),
-        backendConfigProvider.overrideWithBuild(
-          (_, _) => Future.delayed(
+        apiServiceProvider.overrideWith((ref) => _Api(ref.watch(_serverInUse))),
+        backendConfigProvider.overrideWithBuild((ref, _) {
+          final server = ref.watch(_serverInUse);
+          return Future.delayed(
             const Duration(seconds: 1),
             // As Open WebUI 0.14.3 has it, which keeps none.
             () => BackendConfig.fromJson(const {
               'version': '0.14.3',
               'features': {'tether': true, 'enable_folders': true},
-            }),
-          ),
-        ),
+            }).copyWith(serverId: server),
+          );
+        }),
         openWebUiDirectConnectionsAvailableProvider.overrideWithValue(false),
         appSettingsProvider.overrideWithValue(
           const AppSettings(defaultModel: 'harbour-desk'),
@@ -211,10 +237,17 @@ void main() {
     addTearDown(container.dispose);
     container.listen(defaultModelAwaitedProvider, (_, _) {});
     bool awaited() => container.read(defaultModelAwaitedProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 500));
-    check(awaited()).isTrue();
-    await Future<void>.delayed(const Duration(seconds: 1));
-    check(awaited()).isFalse();
+    for (final server in ['quay', 'lock']) {
+      container.read(_serverInUse.notifier).use(server);
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      if (server == 'lock') {
+        check(container.read(backendConfigProvider).value?.serverId)
+            .equals('quay');
+      }
+      check(awaited()).isTrue();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(awaited()).isFalse();
+    }
   });
 
   final cove = DirectModelId.encode('shed', 'cove');
