@@ -148,9 +148,7 @@ impl ChannelWords {
     ) {
         self.shown = Some(store.downgrade());
         let (answers, chosen) = (self.boxes.answers.clone(), self.replying_to.clone());
-        store.update(cx, |s, _| {
-            (s.kept_answer, s.replying_to) = (answers, chosen)
-        });
+        store.update(cx, |s, cx| s.answers_again(answers, chosen, cx));
         // Another reply is chosen, or none.
         self.boxes._shown = Some(cx.observe(store, |w, _, cx| w.box_changed(false, cx)));
         self.keep_all(cx);

@@ -370,7 +370,7 @@ fn words_of_a_person_not_known_go_with_the_sign_in(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_reply_chosen_and_nothing_written_is_there_again(cx: &mut TestAppContext) {
-    let (_daemon, stores, vcx) = bench(cx);
+    let (daemon, stores, vcx) = bench(cx);
     let (area, vcx) = area(&stores, vcx);
     let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
     pane.update_in(vcx, |p, window, cx| p.reply_to("m3".into(), window, cx));
@@ -378,6 +378,14 @@ fn a_reply_chosen_and_nothing_written_is_there_again(cx: &mut TestAppContext) {
     show(&stores, &area, Some("c2"), vcx);
     let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
     assert_eq!(answers(&pane, vcx).as_deref(), Some("m3"));
+    // The daemon is told again, or it wouldn't say that it is gone.
+    let said: Vec<_> = (daemon.calls::<methods::ChannelsAnswering>().iter())
+        .map(|c| {
+            assert_eq!(c["channelId"], "c1");
+            c["messageId"].as_str().map(String::from)
+        })
+        .collect();
+    assert_eq!(said, [Some("m3".to_string()), None, Some("m3".to_string())]);
 }
 
 /// The channel is open again by the time its post is refused, or not yet: the message
