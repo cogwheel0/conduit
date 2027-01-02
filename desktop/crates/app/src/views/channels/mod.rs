@@ -212,10 +212,8 @@ impl ChannelPane {
                 w.replying_to.clone(),
             )
         };
-        let server = (stores.accounts.read(cx).active()).map(|a| a.connection.url.clone());
         store.update(cx, |s, cx| {
             s.take_back(unsent, cx);
-            s.on_server(server, cx);
             s.reply_to(replying_to, cx);
             if let Some((id, in_thread, text)) = edit {
                 s.start_editing(Some(id), in_thread, cx);
@@ -413,6 +411,9 @@ impl ChannelPane {
             }
             ChannelStoreEvent::Posted => {
                 self.timeline.update(cx, |t, cx| t.jump_to_latest(cx));
+            }
+            ChannelStoreEvent::SentAlone => {
+                self.toast(NoticeLevel::Info, l.reply_sent_alone(), cx);
             }
             ChannelStoreEvent::Failed(failure) => {
                 let text = match failure {

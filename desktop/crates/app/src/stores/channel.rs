@@ -46,6 +46,7 @@ pub const CHANNEL_EVENTS: &[&str] = &[
     events::CHANNELS_MESSAGE,
     events::CHANNELS_TYPING,
     events::CHANNELS_APP_REPLY,
+    events::CHANNELS_ANSWER_GONE,
 ];
 
 /// The event scope of channel `id`.
@@ -264,6 +265,8 @@ pub enum ChannelStoreEvent {
     Failed(Failure),
     /// A message was posted by the user: the timeline goes to the end.
     Posted,
+    /// One that was to answer another is sent, as an ordinary one: that other is gone.
+    SentAlone,
 }
 
 /// What failed, for the words the pane uses.
@@ -318,9 +321,12 @@ pub struct ChannelStore {
     pub replying_to: Option<String>,
     /// That of the words kept here, as it was then: it may not be among those read.
     pub kept_answer: Option<DraftAnswerDto>,
-    answer_gone: answer_gone::AnswerGone,
+    /// The message to answer, once it is gone ([`answer_gone`]).
+    answer_gone: Option<String>,
     /// Messages the server doesn't have, in the order written ([`sending`]).
     sending: Vec<sending::Sending>,
+    /// Those of them found after all, that answer none ([`answer_gone`]).
+    found_alone: Vec<sending::Sending>,
     sent_count: u64,
     /// The pane is gone.
     closed: bool,
@@ -365,8 +371,9 @@ impl ChannelStore {
             edits: Default::default(),
             replying_to: None,
             kept_answer: None,
-            answer_gone: Default::default(),
+            answer_gone: None,
             sending: vec![],
+            found_alone: vec![],
             sent_count: 0,
             closed: false,
             pace: TypingPace::default(),
@@ -397,7 +404,7 @@ impl ChannelStore {
 
     fn changed(&mut self, cx: &mut Context<Self>) {
         self.open_waiting_edit();
-        self.follow_answer(cx);
+        self.tell_found_alone(cx);
         self.revision += 1;
         cx.notify();
     }
@@ -407,6 +414,9 @@ impl ChannelStore {
     pub fn close(&mut self, cx: &mut Context<Self>) -> Vec<sending::Sending> {
         if let Some(stop) = self.pace.sent() {
             self.say_typing(stop, cx);
+        }
+        if self.replying_to.is_some() {
+            self.says_answer(None, cx);
         }
         (self.subscribe)(None, cx);
         self.closed = true;
@@ -633,6 +643,9 @@ impl ChannelStore {
             Event::ChannelsAppReply(reply) if reply.channel_id == self.channel_id => {
                 self.add_app_reply(reply.clone(), cx);
             }
+            Event::ChannelsAnswerGone(told) if told.channel_id == self.channel_id => {
+                self.answer_told(told, cx);
+            }
             _ => {}
         }
     }
@@ -642,6 +655,9 @@ impl ChannelStore {
         (self.subscribe)(Some(&self.channel_id), cx);
         self.open(cx);
         self.fetch(cx);
+        if self.replying_to.is_some() {
+            self.says_answer(self.replying_to.clone(), cx);
+        }
     }
 
     fn forget_gone_replies(&mut self) {
@@ -682,6 +698,7 @@ impl ChannelStore {
     pub fn reply_to(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.replying_to != id {
             self.replying_to = id;
+            self.says_answer(self.replying_to.clone(), cx);
             self.changed(cx);
         }
     }
@@ -806,7 +823,6 @@ impl ChannelStore {
                 message_id: id.to_string(),
             });
         let id = id.to_string();
-        self.deletes(&id, true, cx);
         let task = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| match result {
@@ -826,7 +842,6 @@ impl ChannelStore {
                 }
                 Err(e) => {
                     log::warn!("channels.deleteMessage: {e}");
-                    s.deletes(&id, false, cx);
                     cx.emit(ChannelStoreEvent::Failed(Failure::Delete));
                 }
             });
