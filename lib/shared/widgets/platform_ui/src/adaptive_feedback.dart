@@ -375,11 +375,19 @@ class AdaptiveSnackBar {
   static void _showNext() {
     while (_queued.isNotEmpty) {
       final next = _queued.removeAt(0);
+      var overlay = next.overlay;
       if (next.overSidebar && overPushedPage?.call() == null) {
-        next.showOnPage?.call();
-        continue;
+        // The sidebar is gone, or something lies over it: the page is no place
+        // for a notice under a popup.
+        final popup = overlay != null && overlay.mounted
+            ? _overPopup(overlay.context)
+            : null;
+        if (popup == null) {
+          next.showOnPage?.call();
+          continue;
+        }
+        overlay = popup;
       }
-      final overlay = next.overlay;
       if (overlay == null ||
           !overlay.mounted ||
           next.whileMeant?.call() == false)

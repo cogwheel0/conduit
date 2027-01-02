@@ -145,6 +145,39 @@ void main() {
     });
   }
 
+  for (final closes in [false, true]) {
+    testWidgets('one that waited is over a dialog, not on the page under it'
+        '${closes ? ', once the sidebar has closed, too' : ''}', (
+      tester,
+    ) async {
+      final (layout, page, sidebar) = await _open(
+        tester,
+        TargetPlatform.android,
+      );
+      AdaptiveSnackBar.show(page, message: 'Saved');
+      await tester.pumpAndSettle();
+      showDialog<void>(
+        context: sidebar,
+        builder: (_) => const AlertDialog(content: Text('Rename')),
+      ).ignore();
+      await tester.pumpAndSettle();
+      AdaptiveSnackBar.show(
+        tester.element(find.text('Rename')),
+        message: said,
+      );
+      if (closes) layout.close();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Saved'), findsNothing);
+      check(notice.hitTestable().evaluate()).length.equals(1);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(notice, findsNothing);
+    });
+  }
+
   testWidgets('one said as the sidebar goes is the page\'s', (tester) async {
     final (layout, page, _) = await _open(tester, TargetPlatform.android);
     layout.close();
