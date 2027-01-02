@@ -364,6 +364,9 @@ class _Draft extends SingleChildRenderObjectWidget {
 }
 
 class _RenderDraft extends RenderProxyBox {
+  /// Where it said last how much is missing.
+  _RenderStack? _told;
+
   _RenderStack? get _stack {
     RenderObject? above = parent;
     while (above != null && above is! _RenderStack) {
@@ -375,7 +378,7 @@ class _RenderDraft extends RenderProxyBox {
   @override
   void performLayout() {
     super.performLayout();
-    final stack = _stack;
+    final stack = _told = _stack;
     if (stack == null) return;
     stack._missing = stack._rule.$1
         ? math.max(
@@ -383,5 +386,13 @@ class _RenderDraft extends RenderProxyBox {
             child!.getMaxIntrinsicHeight(constraints.maxWidth) - size.height,
           )
         : 0;
+  }
+
+  /// A box without a draft's field misses nothing.
+  @override
+  void detach() {
+    _told?._missing = 0;
+    _told = null;
+    super.detach();
   }
 }

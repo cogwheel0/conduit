@@ -226,6 +226,30 @@ void main() {
       expect(sent, isEmpty);
     });
 
+    testWidgets('a low card at the largest text scrolls to each of its buttons', (
+      tester,
+    ) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(
+        tester,
+        Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 120),
+            child: OpenWebUiPromptOverlay(prompt: _berthForm, onElicit: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final button in ['Cancel', 'Decline', 'Submit']) {
+        await tester.ensureVisible(find.text(button));
+        await tester.pump();
+        expect(find.text(button).hitTestable(), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a form it can\'t show offers only Decline and Cancel', (
       tester,
     ) async {
