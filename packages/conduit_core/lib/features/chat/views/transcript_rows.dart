@@ -23,7 +23,8 @@ import '../../../services/chat_completion_transport.dart'
 import '../../../utils/model_display_name.dart';
 import '../../../services/file_refusal.dart';
 import '../../hermes/models/hermes_model.dart' show kHermesModelIdPrefix;
-import '../../hermes/services/hermes_answer_text.dart' show hermesThoughtsOf;
+import '../../hermes/services/hermes_answer_text.dart'
+    show HermesThought, hermesThoughtsOf, withHermesThoughts;
 import '../../librechat/models/librechat_model.dart'
     show isLibreChatLabel, kLibreChatModelIdPrefix;
 import '../../direct_connections/services/direct_adapter_helpers.dart'
@@ -351,6 +352,56 @@ List<List<ChatStatusUpdate>> groupHermesToolStatuses(
           ...tools,
         ]),
   ]);
+}
+
+/// The [parts] of one answer as their rows show them: Hermes's tools on the first row with
+/// one ([groupHermesToolStatuses]), and what was thought in a step without words with what
+/// was thought before the next words, as it stands while the answer is written. Each part
+/// itself where nothing moves.
+List<ChatMessage> answerPartsAsShown(List<ChatMessage> parts) {
+  final tools = groupHermesToolStatuses([
+    for (final part in parts) part.statusHistory,
+  ]);
+  final shown = [
+    for (final (index, part) in parts.indexed)
+      identical(tools[index], part.statusHistory)
+          ? part
+          : part.copyWith(statusHistory: tools[index]),
+  ];
+  // What was thought since the last words, and the last part that holds any of it.
+  final waiting = <String>[];
+  var holder = -1;
+  void stand(int index, List<HermesThought> own) {
+    shown[index] = shown[index].copyWith(
+      metadata: withHermesThoughts(shown[index].metadata, [
+        (at: 0, text: waiting.join('\n\n')),
+        for (final thought in own)
+          if (thought.at > 0) thought,
+      ]),
+    );
+    waiting.clear();
+  }
+
+  for (final (index, part) in parts.indexed) {
+    final thoughts = hermesThoughtsOf(part.metadata);
+    final hasWords = part.content.trim().isNotEmpty || part.isStreaming;
+    if (thoughts.isEmpty && !(hasWords && waiting.isNotEmpty)) continue;
+    if (waiting.isNotEmpty) {
+      shown[holder] = shown[holder].copyWith(
+        metadata: withHermesThoughts(shown[holder].metadata, const []),
+      );
+    } else if (hasWords) {
+      continue;
+    }
+    holder = index;
+    waiting.addAll([
+      for (final thought in thoughts)
+        if (!hasWords || thought.at == 0) thought.text,
+    ]);
+    if (hasWords) stand(index, thoughts);
+  }
+  if (waiting.length > 1) stand(holder, const []);
+  return shown;
 }
 
 /// What the tools of a whole answer report, for the message [id] of [messages]

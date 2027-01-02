@@ -157,6 +157,7 @@ import '../widgets/chat_send_flight.dart';
 import '../widgets/context_compaction_line.dart';
 import '../widgets/server_written_rows.dart';
 import '../widgets/user_message_bubble.dart';
+import '../widgets/answer_parts.dart';
 import '../widgets/assistant_message_widget.dart' as assistant;
 import '../widgets/new_chat_folder_menu.dart';
 import '../widgets/composer_notice_area.dart';
@@ -4387,11 +4388,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final readOnly =
         rowRef.watch(activeConversationReadOnlyProvider) ||
         rowRef.watch(activeHermesSessionReadOnlyProvider);
-    final displayedMessage = groupIds.length > 1
-        ? _messageWithGroupedHermesToolStatuses(rowRef, latestMessage, groupIds)
-        : latestMessage;
-    if (displayedMessage.statusHistory.length <
-            latestMessage.statusHistory.length &&
+    final displayedMessage = partOfAnswer(rowRef, latestMessage, groupIds);
+    if (!identical(displayedMessage, latestMessage) &&
         canCollapseGroupedAssistantRow(
           displayedMessage,
           showModelHeader: rowMetadata.showModelHeader,
@@ -4417,7 +4415,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       modelIconUrl: rowMetadata.modelIconUrl,
       showModelHeader: rowMetadata.showModelHeader,
       showActionBar: rowMetadata.showActionBar,
-      answerIds: rowMetadata.showActionBar ? groupIds : const [],
+      answerIds: groupIds,
       versionModelNames: rowMetadata.versionModelNames,
       versionModelIconUrls: rowMetadata.versionModelIconUrls,
       suppressStreamingHaptics: suppressStreamingHaptics,
@@ -4475,26 +4473,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         ),
       );
 
-  ChatMessage _messageWithGroupedHermesToolStatuses(
-    WidgetRef rowRef,
-    ChatMessage message,
-    List<String> groupIds,
-  ) {
-    final histories = <List<ChatStatusUpdate>>[];
-    for (final id in groupIds) {
-      histories.add(
-        rowRef.watch(chatMessageByIdProvider(id))?.statusHistory ??
-            const <ChatStatusUpdate>[],
-      );
-    }
-    final grouped = groupHermesToolStatuses(histories);
-    final index = groupIds.indexOf(message.id);
-    if (index < 0 || identical(grouped[index], message.statusHistory)) {
-      return message;
-    }
-    return message.copyWith(statusHistory: grouped[index]);
-  }
-
   /// Current text of every row in a grouped response, in display order.
   ///
   /// Read on demand rather than cached with the layout metadata, whose
@@ -4537,7 +4515,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     for (final index in candidateIndices) {
       final message = messages[index];
-      final content = _shown(message).content.trim();
+      final shown = readPartOfAnswer(
+        ref,
+        message,
+        layoutMetadata.rows[index].groupMessageIds,
+      );
+      final content = _shown(shown).content.trim();
       rawContents.add(content);
       signatureParts.add(
         '$index:${message.id}:${_cheapMarkdownPrewarmContentSignature(content)}',
