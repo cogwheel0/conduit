@@ -1,13 +1,20 @@
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/models/account_metadata.dart';
 import 'package:conduit_core/models/server_config.dart';
+import 'package:conduit_core/models/user.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
+import 'package:conduit_core/persistence/preferences_store.dart';
+import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart';
+import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -149,6 +156,79 @@ void main() {
     check(profile.refused).isNull();
   });
 
+  // A refresh of the sign-in, which follows a save, shows the user as cached until
+  // the server has answered.
+  for (final (old, name) in [
+    (null, 'none'),
+    ('/api/v1/users/ada/profile/image', 'one at a relative address'),
+  ]) {
+    test(
+      'a saved photo is the account\'s from then on, with $name before',
+      () async {
+        PreferencesStore.debugOverride(
+          InMemoryKeyValueStore({PreferenceKeys.activeServerId: 'home'}),
+        );
+        addTearDown(PreferencesStore.debugReset);
+        const user = User(id: 'ada', username: 'Ada', email: '', role: 'user');
+        registerFallbackValue(user);
+        var cached = user.copyWith(profileImage: old);
+        final storage = _Storage();
+        when(storage.getAuthTokenStrict).thenAnswer((_) async => _token);
+        when(storage.getLocalUserWithAvatar).thenAnswer((_) async => cached);
+        when(
+          () => storage.saveLocalUserWithAvatar(
+            any(),
+            avatarUrl: any(named: 'avatarUrl'),
+          ),
+        ).thenAnswer((call) async {
+          await pumpEventQueue();
+          cached = (call.positionalArguments.single as User).copyWith(
+            profileImage: call.namedArguments[#avatarUrl] as String?,
+          );
+        });
+        final server = _Account(id: 'home', token: _token);
+        final container = ProviderContainer(
+          retry: (_, _) => null,
+          overrides: [
+            optimizedStorageServiceProvider.overrideWithValue(storage),
+            activeServerProvider.overrideWith(
+              (ref) async => server.serverConfig,
+            ),
+            apiServiceProvider.overrideWithValue(server),
+          ],
+        );
+        addTearDown(container.dispose);
+        final photos = <String?>[];
+        container.listen(accountPhotoProvider, (_, photo) => photos.add(photo));
+        await container.read(authStateManagerProvider.future);
+        await pumpEventQueue();
+        check(container.read(accountPhotoProvider)).equals(old);
+        photos.clear();
+
+        const picked = 'data:image/png;base64,AQID';
+        final gate = server.gate = Completer<void>();
+        final saving = container
+            .read(accountProfileProvider.notifier)
+            .edit(const AccountProfileChange(profileImageUrl: picked));
+        await pumpEventQueue();
+        check(photos).deepEquals([picked]);
+        gate.complete();
+        await saving;
+        await pumpEventQueue();
+        // Read anew for the same sign-in, as with other headers.
+        container.invalidate(accountProfileProvider);
+        await pumpEventQueue();
+        check(photos).deepEquals([picked]);
+
+        // What the server says last counts.
+        check(server.checks).isNotEmpty();
+        server.checks.last.complete(user.copyWith(profileImage: '/newer.png'));
+        await pumpEventQueue();
+        check(photos).deepEquals([picked, '/newer.png']);
+      },
+    );
+  }
+
   for (final anew in [false, true]) {
     test(
       'nothing is written once ${anew ? 'the same user signed in anew' //
@@ -179,6 +259,11 @@ void main() {
   }
 }
 
+final class _Storage extends Mock implements OptimizedStorageService {}
+
+/// Shaped like a JWT, as a stored sign-in is.
+const _token = 'eyJhbGciOiJIUzI1NiJ9.eyJpZCI6InUxIn0.signature';
+
 /// Signed in all along; a refresh says so again, by way of loading, as the
 /// real one does.
 final class _Auth extends AuthStateManager {
@@ -200,7 +285,7 @@ final class _Auth extends AuthStateManager {
 
 /// An account as its server keeps it.
 final class _Account extends ApiService {
-  _Account({String id = 'home'})
+  _Account({String id = 'home', String? token})
     : super(
         serverConfig: ServerConfig(
           id: id,
@@ -208,7 +293,18 @@ final class _Account extends ApiService {
           url: 'https://$id.example.test',
         ),
         workerManager: WorkerManager(),
+        authToken: token,
       );
+
+  /// Each check of the sign-in with the server, answered by the test.
+  final checks = <Completer<User>>[];
+
+  @override
+  Future<User> getCurrentUser({
+    bool suppressAuthFailureNotification = false,
+    String? candidateAuthToken,
+    ApiAuthSnapshot? authSnapshot,
+  }) => (checks..add(Completer())).last.future;
 
   final Map<String, String?> fields = {
     'name': 'Ada',

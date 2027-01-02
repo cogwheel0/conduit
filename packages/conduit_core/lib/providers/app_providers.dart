@@ -114,6 +114,7 @@ import 'package:conduit_core/utils/list_repeats.dart';
 import 'package:conduit_core/utils/read_settled.dart'
     show readFirstAnswer, readSettled;
 import 'package:conduit_core/utils/server_version_compat.dart';
+import 'package:conduit_core/utils/user_avatar_utils.dart';
 
 import 'package:conduit_core/services/worker_manager.dart';
 

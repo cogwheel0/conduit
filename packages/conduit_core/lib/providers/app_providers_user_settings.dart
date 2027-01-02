@@ -884,8 +884,7 @@ class UserMemories extends _$UserMemories
 }
 
 /// The photo of an edit of the profile on its way, and the [AccountProfile.session] it
-/// is for: shown for the account's until the server refused it or [currentUserProvider]
-/// has it, which is later than the save.
+/// is for: shown for the account's until the server has answered.
 final accountPhotoOnItsWayProvider =
     NotifierProvider<AccountPhotoOnItsWay, ((String?, String?, String?), String)?>(
       AccountPhotoOnItsWay.new,
@@ -898,6 +897,19 @@ class AccountPhotoOnItsWay
 
   void _is(((String?, String?, String?), String)? photo) => state = photo;
 }
+
+/// The signed-in account's photo as it is shown: one on its way, else the user's.
+final accountPhotoProvider = Provider<String?>((ref) {
+  final sent = ref.watch(accountPhotoOnItsWayProvider);
+  final signedIn = ref.watch(currentUserProvider2);
+  final user = ref
+      .watch(currentUserProvider)
+      .maybeWhen(data: (user) => user ?? signedIn, orElse: () => signedIn);
+  return sent != null &&
+          sent.$1 == ref.read(accountProfileProvider.notifier).session
+      ? sent.$2
+      : deriveUserProfileImage(user);
+});
 
 @Riverpod(keepAlive: true)
 class AccountProfile extends _$AccountProfile {
@@ -914,7 +926,6 @@ class AccountProfile extends _$AccountProfile {
   @override
   Future<AccountMetadata?> build() async {
     final api = ref.watch(apiServiceProvider);
-    ref.onDispose(_letGoOfSaved);
     if (api == null) {
       return null;
     }
@@ -968,32 +979,9 @@ class AccountProfile extends _$AccountProfile {
   void _tellPhoto() => ref
       .read(accountPhotoOnItsWayProvider.notifier)
       ._is([
-        ?_saved,
         for (final (owner, change) in _sent)
           if (change.profileImageUrl case final photo?) (owner, photo),
       ].lastOrNull);
-
-  /// The photo saved last, while the current user is still read with the one before.
-  ((String?, String?, String?), String)? _saved;
-  ProviderSubscription<AsyncValue<User?>>? _untilRead;
-
-  void _letGoOfSaved() {
-    _saved = null;
-    _untilRead?.close();
-    _untilRead = null;
-  }
-
-  /// [photo] is saved: it is kept until the current user has another than [before].
-  void _keepSaved(((String?, String?, String?), String) photo, String? before) {
-    _letGoOfSaved();
-    _saved = photo;
-    // Not [ref]'s own, which is silent while nothing watches this.
-    _untilRead = ref.container.listen(currentUserProvider, (_, user) {
-      if (user.value?.profileImage == before) return;
-      _letGoOfSaved();
-      _tellPhoto();
-    });
-  }
 
   /// Whether an edit of this [session] is on its way.
   bool get saving => _sent.any((sent) => sent.$1 == session);
@@ -1059,20 +1047,13 @@ class AccountProfile extends _$AccountProfile {
       try {
         final next = change.on(await mine().getAccountMetadata());
         mine();
-        String? shown() => ref.read(currentUserProvider).value?.profileImage;
-        final photo = change.profileImageUrl;
-        final before = photo == null ? null : shown();
-        final saved = await save(
+        return await save(
           name: next.name,
           profileImageUrl: normalizeProfileImageUrl(next.profileImageUrl),
           bio: next.bio,
           gender: next.gender,
           dateOfBirth: next.dateOfBirth,
         );
-        if (photo != null && ref.mounted && shown() == before) {
-          _keepSaved((asked, photo), before);
-        }
-        return saved;
       } catch (_) {
         // A field asked for once more since ends as that edit does.
         final words = [
@@ -1130,6 +1111,14 @@ class AccountProfile extends _$AccountProfile {
     _refreshes++;
     state = AsyncData(updated);
     try {
+      await ref
+          .read(authStateManagerProvider.notifier)
+          .profileSaved(
+            updated.id,
+            name: updated.name,
+            photo: updated.profileImageUrl,
+          );
+      if (!ref.mounted) return updated;
       await ref.read(authActionsProvider).refresh();
     } catch (error) {
       // It is saved all the same.
