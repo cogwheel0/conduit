@@ -1,5 +1,8 @@
 //! What had the keyboard goes away with it.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use conduit_protocol::methods;
 use gpui_kit::base::Root;
 use gpui_kit::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
@@ -9,6 +12,7 @@ use super::chat_menu_tests::{bench_on_a_chat, redraw};
 use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::chat::transcript::Transcript;
 use crate::views::chat_pane::ChatPane;
+use crate::views::notes::pane::tests::bench::detail;
 
 /// A chat of two turns, the first answer `long` paragraphs, its last question open for
 /// editing.
@@ -301,4 +305,75 @@ fn a_field_scrolled_off_the_page_leaves_the_commands(cx: &mut TestAppContext) {
     vcx.simulate_input("Thanks");
     let words = pane.read_with(vcx, |p, cx| p.composer.read(cx).input.read(cx).value());
     assert_eq!(words.to_string(), "Thanks");
+}
+
+/// New Note from the chat shown: the note the server makes.
+fn makes_a_note(daemon: &FakeDaemon, view: &Entity<MainWindow>, vcx: &mut VisualTestContext) {
+    daemon.on::<methods::NotesSave>(|_| {
+        Ok(serde_json::to_value(detail("made", "main", "")).unwrap())
+    });
+    let stores = view.read_with(vcx, |v, _| v.stores.clone());
+    vcx.update(|_, cx| crate::views::notes::new_note(&stores, cx));
+    vcx.run_until_parked();
+}
+
+fn words_of_the_note(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> String {
+    view.read_with(vcx, |v, cx| {
+        let notes = v.area_pane.read(cx).notes.read(cx);
+        let note = notes.note_pane().expect("the note").read(cx);
+        note.editor.read(cx).doc.plain_text().trim_end().to_string()
+    })
+}
+
+/// Lets the window's next frame begin once `of` has changed and isn't drawn yet. One only:
+/// each frame is drawn before the next begins. Counts what waited for it.
+fn frame_begins_undrawn<T: 'static>(
+    of: &Entity<T>,
+    vcx: &mut VisualTestContext,
+) -> Rc<Cell<usize>> {
+    let ran = Rc::new(Cell::new(0));
+    let (counted, of) = (ran.clone(), of.clone());
+    vcx.update(|window, cx| {
+        let window = window.window_handle();
+        cx.observe(&of, move |_, cx| {
+            if counted.get() > 0 {
+                return;
+            }
+            let _ = window.update(cx, |_, window, cx| {
+                counted.set(counted.get() + window.simulate_next_frame(cx));
+            });
+        })
+        .detach();
+    });
+    ran
+}
+
+/// A new note's text has the keyboard from its first frame: nothing is read first.
+#[gpui_kit::test]
+fn a_new_note_takes_what_is_typed_at_once(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (_stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+    let _unread = daemon.hold::<methods::NotesGet>();
+    makes_a_note(&daemon, &view, vcx);
+    vcx.simulate_input("Ridge ");
+    redraw(vcx);
+    vcx.simulate_input("walk");
+    assert_eq!(words_of_the_note(&view, vcx), "Ridge walk");
+}
+
+/// A page shown a moment before looks, a frame later, for who has the keyboard: a note made
+/// in between, and not drawn yet, keeps it.
+#[gpui_kit::test]
+fn a_new_note_keeps_the_keyboard_from_the_page_before(cx: &mut TestAppContext) {
+    let daemon: FakeDaemon = super::chat_menu_tests::chats();
+    let (stores, view, vcx) = bench_on_a_chat(&daemon, cx);
+    let notes = view.read_with(vcx, |v, cx| v.area_pane.read(cx).notes.clone());
+    stores.navigation.update(vcx, |n, cx| n.open("chat-b", cx));
+    vcx.run_until_parked();
+    let ran = frame_begins_undrawn(&notes, vcx);
+    makes_a_note(&daemon, &view, vcx);
+    assert!(ran.get() > 0, "the page before had looked already");
+    redraw(vcx);
+    vcx.simulate_input("Ridge walk");
+    assert_eq!(words_of_the_note(&view, vcx), "Ridge walk");
 }

@@ -959,8 +959,7 @@ impl Render for MainWindow {
         // where it is. Focus is the window's own: it activates nothing.
         let shown = (page, self.stores.navigation.read(cx).selection().clone());
         if self.page.as_ref().is_none_or(|p| *p != shown) {
-            let settle = self.keyboard_settles(&shown.0, &shown.1);
-            window.on_next_frame(settle);
+            self.keyboard_settles_next_frame(&shown.0, &shown.1, window, cx);
         }
         self.page = Some(shown);
         // On the main frame the chat pane docks the card above its composer;
