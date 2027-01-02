@@ -475,7 +475,7 @@ fn esc_closes_a_list_before_the_panel(cx: &mut TestAppContext) {
 fn a_search_shows_its_first_model(cx: &mut TestAppContext) {
     let (vcx, _view, _temp) = with_the_model_list("m0", "", cx);
     let models = vcx.debug_bounds("model-menu-list").expect("the models");
-    vcx.simulate_event(gpui_kit::ScrollWheelEvent {
+    vcx.simulate_event(gpui_kit::ScrollEvent {
         position: models.center(),
         delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.), px(-200.))),
         ..Default::default()
