@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:conduit/features/workspace/widgets/workspace_access_grants.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -80,4 +82,52 @@ void main() {
       TargetPlatform.android,
     }),
   );
+
+  testWidgets('with large text and the keyboard up, a search still out shows '
+      'its wheel under the field and the button under that', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 874)
+      ..viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final found = Completer<List<WorkspacePrincipalPreview>>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(TweakcnThemes.t3Chat),
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: Align(
+            alignment: Alignment.bottomCenter,
+            child: WorkspacePrincipalPicker(
+              allowUsers: true,
+              allowGroups: false,
+              multiple: true,
+              directory: WorkspacePrincipalDirectory(
+                searchUsers: (_) => found.future,
+                loadGroups: () async => const [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(EditableText);
+    await tester.enterText(field, 'wr');
+    // The wheel turns for as long as the answer is out.
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    final add = find.byKey(const Key('workspace-principal-add'));
+    final below = tester.getRect(field).bottom;
+    expect(tester.getRect(add).top - below, inInclusiveRange(40, 300));
+
+    found.complete(const []);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -218,4 +218,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(offsets(), [0, 100]);
   });
+
+  testWidgets('where all three scroll, a body that would fill its room is as '
+      'high as what it holds', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 80);
+    addTearDown(tester.view.reset);
+    for (final draggable in [false, true]) {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Widget body(ScrollController _) => const Center(
+        child: SizedBox.square(key: Key('wheel'), dimension: 30),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: draggable
+                ? SheetColumn.draggable(
+                    key: UniqueKey(),
+                    controller: controller,
+                    header: const [title],
+                    body: body,
+                    footer: const [button],
+                  )
+                : SheetColumn(
+                    key: UniqueKey(),
+                    header: const [title],
+                    body: body,
+                    footer: const [button],
+                  ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wheel = tester.getRect(find.byKey(const Key('wheel')));
+      expect(wheel.top, tester.getRect(find.text(title.data!)).bottom);
+      expect(tester.getRect(find.text(button.data!)).top, wheel.bottom);
+    }
+  });
 }

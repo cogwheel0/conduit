@@ -53,10 +53,6 @@ class SheetColumn extends StatefulWidget {
 }
 
 class _SheetColumnState extends State<SheetColumn> {
-  /// The column's bound when it scrolls as one: a [Flexible] needs a finite
-  /// one, and no body comes near it.
-  static const _unpinnedMaximumHeight = 100000.0;
-
   final _ownOuter = ScrollController();
   final _ownList = ScrollController();
   bool? _pinned;
@@ -177,7 +173,7 @@ class _SheetColumnState extends State<SheetColumn> {
             // Dragged lower than its parts, it is cut until the drag ends.
             maxHeight: pinned
                 ? math.max(constraints.maxHeight, _parts)
-                : _unpinnedMaximumHeight,
+                : double.infinity,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -188,6 +184,9 @@ class _SheetColumnState extends State<SheetColumn> {
                 child: _part(widget.header),
               ),
               Flexible(
+                // Without a share in the height, the body is as high as what it
+                // holds: a wheel in a [Center], too.
+                flex: pinned ? 1 : 0,
                 fit: pinned && widget.controller != null
                     ? FlexFit.tight
                     : FlexFit.loose,
