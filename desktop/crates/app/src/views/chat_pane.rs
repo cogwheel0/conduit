@@ -273,7 +273,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
-mod card_room;
+pub mod card_room;
 mod daemon_files;
 mod draft_copies;
 pub mod earlier;

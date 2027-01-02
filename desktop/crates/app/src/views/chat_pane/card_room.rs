@@ -1,12 +1,15 @@
 //! How high a card that asks something may be over the message box (a request's, and Open
-//! WebUI's own question): what it asks begins under the header and its buttons stay in
-//! sight, however long that is.
+//! WebUI's own question), or over a page that is no chat: what it asks begins under the
+//! header and its buttons stay in sight, however long that is.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Entity, Pixels, px};
+use gpui_kit::{AnyElement, App, Entity, Pixels, Window, px};
+
+use conduit_components::ActiveConduitTheme as _;
+use conduit_components::views::shell::header;
 
 use super::ChatPane;
 use crate::views::approvals::ApprovalsView;
@@ -16,6 +19,19 @@ const ABOVE: f32 = 8.;
 /// A card's buttons and a few lines of what it asks. Where less is left, what
 /// docks over the card goes under the header first.
 const LEAST: f32 = 140.;
+/// Under a card that floats over the window.
+pub const FLOATS_AT: f32 = 20.;
+
+/// The most height of a card that floats over the window, where no chat docks it.
+pub fn floating(window: &Window, cx: &App) -> Pixels {
+    let header = header::height_for(&cx.conduit().metrics);
+    within(f32::from(window.viewport_size().height) - header - ABOVE - FLOATS_AT)
+}
+
+/// A card's most height where it has `free` with the gap under it.
+fn within(free: f32) -> Pixels {
+    px((free - ApprovalsView::DOCK_GAP).max(LEAST))
+}
 
 /// Heights as the last frame drew them, in points.
 #[derive(Clone, Default)]
@@ -73,7 +89,7 @@ impl CardRoom {
             let (request, question) = (self.request.get(), self.question.get());
             let free = pane - header - ABOVE - (self.dock.get() - request - question);
             let cards = if request.min(question) > 0. { 2. } else { 1. };
-            px((free / cards - ApprovalsView::DOCK_GAP).max(LEAST))
+            within(free / cards)
         })
     }
 
