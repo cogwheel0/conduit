@@ -192,7 +192,11 @@ bool _isQuotedOrCode(String before, {String behind = ''}) {
   final scanner = FenceScanner(sections: false);
   for (final (index, line) in lines.indexed) {
     // Code can stand out of its list. Its fences say where that ends.
-    if (isCode(index) && !line.contains(_fence)) continue;
+    if (isCode(index) &&
+        _fence.matchAsPrefix(line, behindMarks.matchAsPrefix(line)!.end) ==
+            null) {
+      continue;
+    }
     // A paragraph goes on in a line without its marks.
     final goesOn =
         scanner.inParagraph &&

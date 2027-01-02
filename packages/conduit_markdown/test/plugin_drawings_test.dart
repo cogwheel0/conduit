@@ -97,6 +97,7 @@ void main() {
       ('the example is in a list\'s section, which goes on in a line without its indent', '- <details>\nA tag.\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
       ('the example is in a list\'s section, behind empty lines with Windows line ends', '- <details>\r\n  A tag.\r\n\r\n\r\n  @@@VIZ-START\r\n  <svg>\r\n  @@@VIZ-END'),
       ('the example is in a list\'s section, behind code set out of it', '- <details>\n  ```\n  a\nb\n  ```\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind code with a fence\'s signs in a line that is set out of it', '- <details>\n  ```\n  a\nlog("~~~");\n  ```\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
       ('the example is in a quote\'s section', '> <details>\n> A quoted tag.\n>\n> @@@VIZ-START\n> <svg>\n> @@@VIZ-END'),
       ('the example is indented', 'So:\n\n${_drawing.split('\n').map((l) => '    $l').join('\n')}\n'),
       ('the example is quoted', _drawing.split('\n').map((l) => '> $l').join('\n')),
