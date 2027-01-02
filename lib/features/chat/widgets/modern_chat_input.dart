@@ -2764,7 +2764,7 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
 
     // Create the processor with system variable context
     final systemResolver = SystemVariableResolver(
-      userName: user?.name ?? user?.email,
+      userName: user?.name,
       userLanguage: locale.languageCode,
       userLocation: userLocation,
       clipboard: ref.read(clipboardPortProvider),

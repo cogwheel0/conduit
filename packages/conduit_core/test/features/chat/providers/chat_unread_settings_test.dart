@@ -15,6 +15,8 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/request_completion_runner.dart';
 import 'package:conduit_core/features/integrations/providers/personal_connections_providers.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
+import 'package:conduit_core/l10n/core_strings_locale.dart'
+    show systemLanguageTagsProvider;
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
 import 'package:conduit_core/features/tailscale/providers/tailscale_providers.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_router.dart';
@@ -549,6 +551,8 @@ void main() {
         apiServiceProvider.overrideWithValue(api),
         isAuthenticatedProvider2.overrideWithValue(true),
         currentUserProvider2.overrideWith((ref) => ref.watch(_account)),
+        currentUserProvider.overrideWith((ref) => ref.watch(_account)),
+        systemLanguageTagsProvider.overrideWithValue(const ['pt-BR']),
         selectedModelProvider.overrideWithValue(model),
         reviewerModeProvider.overrideWithValue(false),
         socketServiceProvider.overrideWithValue(_Socket(connecting)),
@@ -1031,8 +1035,12 @@ void main() {
           final request = server.completions.single;
           check(jsonEncode(request['messages'])).contains('Answer briefly.');
           check(request['variables'])
-              .isA<Map<String, dynamic>>()['{{USER_LOCATION}}']
-              .equals('Unknown');
+              .isA<Map<String, dynamic>>()
+            ..['{{USER_LOCATION}}'].equals('Unknown')
+            // The account has no name: its address doesn't stand in for one.
+            ..['{{USER_NAME}}'].equals('User')
+            // None is chosen in the app, and the device's is not told.
+            ..['{{USER_LANGUAGE}}'].equals('en-US');
           check(
             (container.read(locationServiceProvider) as _Location).lookups,
           ).equals(0);

@@ -1,7 +1,8 @@
 import 'dart:convert';
 
+import 'package:clock/clock.dart';
 import 'package:conduit_core/conduit_core.dart';
-import 'package:intl/intl.dart';
+import 'package:conduit_core/utils/openwebui_request_variables.dart';
 
 /// Represents a parsed prompt variable.
 ///
@@ -310,7 +311,8 @@ class _TypeAndProperties {
   final Map<String, String> properties;
 }
 
-/// Resolves system variables to their actual values.
+/// Resolves system variables to their actual values, those that a system prompt gets
+/// ([buildOpenWebUiPromptVariables]).
 class SystemVariableResolver {
   /// [clipboard] resolves `{{CLIPBOARD}}`. It defaults to an always-empty
   /// clipboard because reaching the system one is a host capability the core
@@ -336,22 +338,18 @@ class SystemVariableResolver {
     switch (upper) {
       case 'CLIPBOARD':
         return _getClipboard();
-      case 'CURRENT_DATE':
-        return DateFormat.yMMMd().format(DateTime.now());
-      case 'CURRENT_DATETIME':
-        return DateFormat.yMMMd().add_jm().format(DateTime.now());
-      case 'CURRENT_TIME':
-        return DateFormat.jm().format(DateTime.now());
-      case 'CURRENT_TIMEZONE':
-        return DateTime.now().timeZoneName;
-      case 'CURRENT_WEEKDAY':
-        return DateFormat.EEEE().format(DateTime.now());
-      case 'USER_NAME':
-        return userName ?? '';
-      case 'USER_LANGUAGE':
-        return userLanguage ?? '';
       case 'USER_LOCATION':
         return userLocation ?? '';
+      // Only those that are filled in ([PromptVariable.isSystemVariable]): what else
+      // the map has of the person is theirs to give.
+      case _ when PromptVariable._systemVariableNames.contains(upper):
+        return buildOpenWebUiPromptVariables(
+              now: clock.now(),
+              userName: userName ?? '',
+              userEmail: '',
+              userLanguage: userLanguage ?? '',
+            )['{{$upper}}']
+            as String?;
       default:
         return null;
     }
