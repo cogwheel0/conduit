@@ -19,7 +19,7 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::call_audio::{RATE, Taps};
-use super::mac::{describe, enable_voice_processing, mono_samples};
+use super::mac::{describe, enable_voice_processing, mono_samples, tap};
 
 #[link(name = "AVFAudio", kind = "framework")]
 unsafe extern "C" {
@@ -85,18 +85,12 @@ impl Engine {
                     return Err("There is no microphone.".into());
                 }
                 let rate = rate.round() as u32;
-                let tap = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
+                let heard = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
                     if let Some(samples) = mono_samples(buffer) {
                         taps.send(&samples, rate);
                     }
                 });
-                let _: () = msg_send![
-                    input,
-                    installTapOnBus: 0usize,
-                    bufferSize: 2048u32,
-                    format: format,
-                    block: &*tap
-                ];
+                tap(input, 2048, format, &heard)?;
             }
             let player: Option<Retained<AnyObject>> = msg_send![class!(AVAudioPlayerNode), new];
             let player = player.ok_or("no player")?;
