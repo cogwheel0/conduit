@@ -735,14 +735,31 @@ void main() {
                 .equals(_FakeAndroidAudioManagerChannel.speakerId);
           }
 
-          // The new call restores what the phone had before either call, not
-          // the call mode it found when it started.
+          // The new call doesn't keep the call mode it found when it started.
           await replacement.deactivate();
           check(audioManager.mode).equals(idleMode);
           check(audioManager.bluetoothScoActive).isFalse();
         },
       );
     }
+
+    test('keeps nothing of a call that Telecom had set up first', () async {
+      final coordinator = ChatVoiceAudioSessionCoordinator()
+        ..debugTreatAsAndroid = true;
+      addTearDown(coordinator.dispose);
+      // Telecom has the call in its mode and on the loudspeaker by the time
+      // the app first looks.
+      audioManager
+        ..mode = 3
+        ..telecomDeviceId = _FakeAndroidAudioManagerChannel.speakerId;
+
+      await coordinator.configureForListening();
+      await coordinator.deactivate();
+
+      check(audioManager.speakerphoneOn).isFalse();
+      check(audioManager.communicationDeviceId).isNull();
+      check(audioManager.mode).equals(0);
+    });
 
     test('drops a configure pass that arrives while hanging up', () async {
       final coordinator = ChatVoiceAudioSessionCoordinator()

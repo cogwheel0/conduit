@@ -82,8 +82,6 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
 
   AudioSession? _session;
   AndroidAudioManager? _androidAudioManager;
-  AndroidAudioHardwareMode? _previousAndroidMode;
-  bool? _previousAndroidSpeakerphone;
   bool _speakerphoneEnabled = false;
   bool _speakerphoneChosenByUser = false;
   bool? _accessoryAttached;
@@ -922,17 +920,6 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     final manager = _androidAudioManager ??= AndroidAudioManager();
 
     _claimAndroidRoute();
-    _previousAndroidMode ??= await safeAndroidRouteCall(
-      () => manager.getMode(),
-      operation: 'get-mode',
-      phase: phase,
-    );
-    _previousAndroidSpeakerphone ??= await safeAndroidRouteCall(
-      () => manager.isSpeakerphoneOn(),
-      operation: 'get-speakerphone',
-      phase: phase,
-    );
-
     final modeSet = await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.inCommunication),
       operation: 'set-in-communication',
@@ -1129,16 +1116,10 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
   }
 
   /// Takes the Android call route over from any coordinator still holding
-  /// it. That coordinator's call is ending, and the state it saved from before
-  /// its call is what to hand back when this call ends, not the call mode it
-  /// leaves behind.
+  /// it. That coordinator's call is ending, and it leaves alone from here on
+  /// what this one hands back.
   void _claimAndroidRoute() {
-    final owner = _androidRouteOwner;
-    if (identical(owner, this)) return;
-    if (owner != null) {
-      _previousAndroidMode ??= owner._previousAndroidMode;
-      _previousAndroidSpeakerphone ??= owner._previousAndroidSpeakerphone;
-    }
+    if (identical(_androidRouteOwner, this)) return;
     _androidRouteOwner = this;
     _androidTelecomCallChannel.setMethodCallHandler(_handleAndroidTelecomCall);
   }
@@ -1179,6 +1160,10 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
     });
   }
 
+  /// Withdraws what the call asked of Android. Nothing read before the call is
+  /// put back: Android answers for the whole phone, so that can be Telecom's
+  /// mode and loudspeaker for this very call, and asking for them would leave
+  /// requests of this app's that last as long as its process.
   Future<void> _restoreAndroidVoiceRoute() async {
     if (!_isAndroid) {
       return;
@@ -1189,9 +1174,9 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       return;
     }
 
-    // A replacement call that claims the route meanwhile has inherited what
-    // to restore, so stop before touching its route. A call already on the
-    // wire reaches the platform ahead of anything the replacement sends.
+    // A replacement call that claims the route meanwhile hands it back itself,
+    // so stop before touching its route. A call already on the wire reaches the
+    // platform ahead of anything the replacement sends.
     bool ownsRoute() => identical(_androidRouteOwner, this);
     try {
       if (!ownsRoute()) return;
@@ -1207,32 +1192,23 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
         phase: 'deactivate',
       );
 
-      final previousSpeakerphone = _previousAndroidSpeakerphone;
-      if (previousSpeakerphone != null) {
-        if (!ownsRoute()) return;
-        await safeAndroidRouteCall(
-          () => manager.setSpeakerphoneOn(previousSpeakerphone),
-          operation: 'restore-speakerphone',
-          phase: 'deactivate',
-        );
-      }
-
-      final previousMode = _previousAndroidMode;
-      if (previousMode != null) {
-        if (!ownsRoute()) return;
-        await safeAndroidRouteCall(
-          () => manager.setMode(previousMode),
-          operation: 'restore-mode',
-          phase: 'deactivate',
-        );
-      }
+      if (!ownsRoute()) return;
+      await safeAndroidRouteCall(
+        () => manager.setSpeakerphoneOn(false),
+        operation: 'restore-speakerphone',
+        phase: 'deactivate',
+      );
+      if (!ownsRoute()) return;
+      await safeAndroidRouteCall(
+        () => manager.setMode(AndroidAudioHardwareMode.normal),
+        operation: 'restore-mode',
+        phase: 'deactivate',
+      );
     } finally {
       if (ownsRoute()) {
         _androidRouteOwner = null;
         _androidTelecomCallChannel.setMethodCallHandler(null);
       }
-      _previousAndroidMode = null;
-      _previousAndroidSpeakerphone = null;
     }
   }
 

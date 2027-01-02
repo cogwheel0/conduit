@@ -95,42 +95,28 @@ void main() {
       ..setMockMethodCallHandler(route, null);
   });
 
-  test(
-    'dictation takes a connected Bluetooth microphone and gives it back',
-    () async {
+  for (final (name, there, taken) in [
+    ('Bluetooth', [_builtInSpeaker, _bluetoothSco], _bluetoothSco),
+    ('LE Audio', [_builtInSpeaker, _bleHeadset], _bleHeadset),
+    ('both, by LE Audio', [_bluetoothSco, _bleHeadset], _bleHeadset),
+  ]) {
+    test('dictation takes a headset over $name and gives it back', () async {
+      devices = there;
+      active = taken;
       final route = AndroidDictationRoute(isAndroid: true);
 
       check(await route.take()).isTrue();
-      check(changes)
-          .deepEquals(['mode $_inCommunication', 'device $_bluetoothSco']);
+      check(changes).deepEquals(['mode $_inCommunication', 'device $taken']);
 
       changes.clear();
       await route.release();
-      check(changes).deepEquals([
-        'given back',
-        'mode $_normal',
-      ]);
+      check(changes).deepEquals(['given back', 'mode $_normal']);
 
       changes.clear();
       await route.release();
       check(changes).isEmpty();
-    },
-  );
-
-  test('dictation takes a headset over LE Audio, also where it is both', () async {
-    for (final there in [
-      [_builtInSpeaker, _bleHeadset],
-      [_bluetoothSco, _bleHeadset],
-    ]) {
-      devices = there;
-      active = _bleHeadset;
-      changes.clear();
-      final route = AndroidDictationRoute(isAndroid: true);
-      check(await route.take()).isTrue();
-      check(changes).contains('device $_bleHeadset');
-      await route.release();
-    }
-  });
+    });
+  }
 
   test('a stop while Android still chooses gives back after it, and the next '
       'dictation waits for that', () async {

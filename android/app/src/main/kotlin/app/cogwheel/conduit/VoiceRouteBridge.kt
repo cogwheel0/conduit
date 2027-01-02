@@ -23,6 +23,10 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
     private val manager = context.applicationContext.getSystemService(AudioManager::class.java)
     private var isDisposed = false
 
+    init {
+        newest = this
+    }
+
     fun setup(messenger: BinaryMessenger) {
         MethodChannel(
             messenger,
@@ -96,7 +100,8 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
             if (holder !== this || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
             try {
                 giveBack()
-                manager.mode = AudioManager.MODE_NORMAL
+                // A newer window's call sets the mode before it chooses a device here.
+                if (newest === this) manager.mode = AudioManager.MODE_NORMAL
             } catch (error: RuntimeException) {
                 Log.w("VoiceRouteBridge", "The voice route was not given back", error)
             }
@@ -109,5 +114,9 @@ internal class VoiceRouteBridge(context: Context) : MethodChannel.MethodCallHand
 
         /** Whose choice is in use. */
         var holder: VoiceRouteBridge? = null
+
+        /** Read and set without the lock, which a window that starts can't wait for. */
+        @Volatile
+        var newest: VoiceRouteBridge? = null
     }
 }

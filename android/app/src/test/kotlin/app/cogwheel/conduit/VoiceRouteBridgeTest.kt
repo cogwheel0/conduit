@@ -83,6 +83,19 @@ class VoiceRouteBridgeTest {
         assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
         newer.giveBackWhatIsLeft()
         assertEquals(null, manager.communicationDevice)
+        assertEquals(AudioManager.MODE_NORMAL, manager.mode)
+    }
+
+    @Test
+    fun aWindowThatGoesLeavesTheModeToANewerOne() {
+        has(SPEAKER, SCO)
+        ask("chooseCommunicationDevice", listOf(SCO))
+        VoiceRouteBridge(context)
+        // The newer one's call sets its mode before it chooses a device.
+        manager.mode = AudioManager.MODE_IN_COMMUNICATION
+        bridge.giveBackWhatIsLeft()
+        assertEquals(null, manager.communicationDevice)
+        assertEquals(AudioManager.MODE_IN_COMMUNICATION, manager.mode)
     }
 
     @Test
