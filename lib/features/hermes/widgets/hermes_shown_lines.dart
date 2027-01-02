@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io' show Platform;
+import 'dart:math' show max;
 
 import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
@@ -70,7 +71,7 @@ class _HermesShownLinesState extends ConsumerState<HermesShownLines> {
         children: [
           Text(
             AppLocalizations.of(context)!.hermesWantedToShow,
-            style: AppTypography.labelStyle.copyWith(
+            style: AppTypography.bodySmallStyle.copyWith(
               color: context.conduitTheme.textSecondary,
             ),
           ),
@@ -104,10 +105,21 @@ class _Line extends StatelessWidget {
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     final opens = place == HermesShownPlace.web;
-    final words = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: TouchTarget.minimum),
+    final address = AppTypography.bodyMediumStyle.copyWith(
+      color: opens ? theme.accentText : theme.textPrimary,
+      // As a link in the answer's text: some palettes have no colour for one.
+      decoration: opens ? TextDecoration.underline : null,
+      decorationColor: opens ? theme.accentText : null,
+    );
+    // Copy stands beside the address's first line, in a full touch target, and
+    // the room that takes parts the entries from each other.
+    final firstLine =
+        MediaQuery.textScalerOf(context).scale(address.fontSize!) *
+        (address.height ?? 1.3);
+    final room = (TouchTarget.minimum - firstLine) / 2;
+    final words = Padding(
+      padding: EdgeInsets.symmetric(vertical: max(room, Spacing.sm)),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -115,21 +127,24 @@ class _Line extends StatelessWidget {
           Text(
             shown.target,
             textDirection: TextDirection.ltr,
-            style: AppTypography.labelStyle.copyWith(
-              color: opens ? theme.accentText : theme.textPrimary,
-            ),
+            // On the side its label is on, also where the app reads from the
+            // right.
+            textAlign: Directionality.of(context) == TextDirection.rtl
+                ? TextAlign.right
+                : TextAlign.left,
+            style: address,
           ),
           if (shown.label.isNotEmpty)
             Text(
               shown.label,
-              style: AppTypography.labelStyle.copyWith(
+              style: AppTypography.bodyMediumStyle.copyWith(
                 color: theme.textSecondary,
               ),
             ),
           if (place == HermesShownPlace.hermesComputer)
             Text(
               l10n.hermesShownOnItsComputer,
-              style: AppTypography.labelStyle.copyWith(
+              style: AppTypography.bodySmallStyle.copyWith(
                 color: theme.textSecondary,
               ),
             ),
@@ -137,35 +152,44 @@ class _Line extends StatelessWidget {
       ),
     );
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Flexible(
-          child: !opens
-              ? words
-              : MergeSemantics(
-                  child: Semantics(
-                    link: true,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onOpen,
-                      child: words,
+        Expanded(
+          // No wider than its words, so that a tap beside them opens nothing.
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            heightFactor: 1,
+            child: !opens
+                ? words
+                : MergeSemantics(
+                    child: Semantics(
+                      link: true,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onOpen,
+                        child: words,
+                      ),
                     ),
                   ),
-                ),
+          ),
         ),
-        Semantics(
-          container: true,
-          button: true,
-          // The address, too: there can be several Copy under each other.
-          label: '${l10n.copy}, ${shown.target}',
-          excludeSemantics: true,
-          onTap: () => unawaited(_copy(context)),
-          child: ConduitIconButton(
-            tooltip: l10n.copy,
-            isCompact: true,
-            icon: Platform.isIOS
-                ? CupertinoIcons.doc_on_doc
-                : Icons.content_copy_outlined,
-            onPressed: () => unawaited(_copy(context)),
+        Padding(
+          padding: EdgeInsets.only(top: max(0, Spacing.sm - room)),
+          child: Semantics(
+            container: true,
+            button: true,
+            // The address, too: there can be several Copy under each other.
+            label: '${l10n.copy}, ${shown.target}',
+            excludeSemantics: true,
+            onTap: () => unawaited(_copy(context)),
+            child: ConduitIconButton(
+              tooltip: l10n.copy,
+              isCompact: true,
+              icon: Platform.isIOS
+                  ? CupertinoIcons.doc_on_doc
+                  : Icons.content_copy_outlined,
+              onPressed: () => unawaited(_copy(context)),
+            ),
           ),
         ),
       ],
