@@ -219,14 +219,19 @@ Future<ModelForSend> takeModelForSend(
 }) async {
   if (!chatSendOwnerIsCurrent(container, owner)) return ModelForSend.overtaken;
   if (chatOwnsSelection(container.read)) return ModelForSend.taken;
-  if (folderModelToCome(container.read) case final coming?) {
+  final coming = folderModelToCome(container.read);
+  if (coming != null) {
     await coming();
     if (!chatSendOwnerIsCurrent(container, owner) || !stillSends()) {
       return ModelForSend.overtaken;
     }
   }
   if (container.read(selectedModelProvider) != null) return ModelForSend.taken;
-  final fallback = await modelForUnpickedSend(container.read);
+  // Still none where the folder didn't say in time: the usual one that is known is
+  // not waited for as well, with the list that the folder's would be on.
+  final fallback =
+      (coming != null ? knownDefaultModel(container.read) : null) ??
+      await modelForUnpickedSend(container.read);
   if (!chatSendOwnerIsCurrent(container, owner) || !stillSends()) {
     return ModelForSend.overtaken;
   }
