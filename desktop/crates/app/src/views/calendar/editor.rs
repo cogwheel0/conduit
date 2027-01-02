@@ -151,14 +151,13 @@ impl EventEditor {
         self.editor.is_some() && self.key.as_deref() == Some(key)
     }
 
-    /// Its event was not made, which `said` tells: Save makes it with what is here.
-    pub(super) fn was_not_made(&mut self, said: String, cx: &mut Context<Self>) {
+    /// Its event was not made, which its failure tells: Save makes it with what is here.
+    pub(super) fn was_not_made(&mut self, cx: &mut Context<Self>) {
         if let Some(editor) = &mut self.editor {
             editor.is_new = true;
             editor.series = false;
         }
         self.not_made = true;
-        self.failure = Some(said);
         cx.notify();
     }
 
@@ -612,6 +611,7 @@ impl EventEditor {
                 s.saving = false;
                 match result {
                     Ok(state) if state.saved => {
+                        s.not_made = false;
                         if (s.fields.as_ref(), &s.pending_start) == (Some(&sent.0), &sent.1) {
                             sheet::dismiss(cx);
                         } else {
@@ -619,8 +619,7 @@ impl EventEditor {
                             // next to the event just saved (the daemon's
                             // editor now edits that event).
                             if let Some(e) = s.editor.as_mut() {
-                                e.is_new = false;
-                                e.fields = sent.0;
+                                (e.is_new, e.fields) = (false, sent.0);
                             }
                             s.check_now(None, cx);
                         }
@@ -634,6 +633,9 @@ impl EventEditor {
                         log::warn!("calendar.save: {e}");
                         let l = cx.l10n().clone();
                         s.failure = Some(format::failure_text(&e, l.calendar_save_failed(), &l));
+                        if e.args.contains_key("notMade") {
+                            s.was_not_made(cx);
+                        }
                     }
                 }
                 cx.notify();
