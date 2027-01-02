@@ -18,10 +18,32 @@ impl ChatComposer {
         self.has_popup() || self.picker_drawn.get()
     }
 
-    /// Whether the keyboard is in the prompt's form or the panel that is open.
+    /// Whether the keyboard is in the prompt's form or the panel that is open. Both can
+    /// be: each has its own handle.
     pub fn form_has_keyboard(&self, window: &Window, cx: &App) -> bool {
-        (self.form.is_some() || self.panel.is_some())
-            && self.form_focus.contains_focused(window, cx)
+        (self.form.is_some() && self.form_focus.contains_focused(window, cx))
+            || (self.panel.is_some() && self.panel_focus.contains_focused(window, cx))
+    }
+
+    /// A prompt with one field was picked: its form opens, with the keyboard.
+    #[cfg(test)]
+    pub fn open_prompt_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = serde_json::json!({"command": "/tides", "title": "Tides"});
+        let rendered = serde_json::json!({"content": "", "inputs": [
+            {"name": "harbour", "label": "Harbour", "type": "text"},
+        ]});
+        let prompt = serde_json::from_value(prompt).unwrap();
+        let rendered = serde_json::from_value(rendered).unwrap();
+        self.rendered(prompt, 0, rendered, window, cx);
+    }
+
+    /// What the first field of the prompt's form says, while that is open.
+    #[cfg(test)]
+    pub fn prompt_field(&self, cx: &App) -> Option<String> {
+        match &self.form.as_ref()?.fields.first()?.value {
+            FieldInput::Text(field) => Some(field.read(cx).value().to_string()),
+            _ => None,
+        }
     }
 
     /// What the Web Page panel's field says, while that is open.

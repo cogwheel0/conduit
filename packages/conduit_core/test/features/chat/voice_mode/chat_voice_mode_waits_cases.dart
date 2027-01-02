@@ -180,6 +180,21 @@ void _waitsTests() {
           check(call.sent).deepEquals(['moor the boat']);
         }));
 
+    test('is not the person\'s after a pause in its middle, however long', () =>
+        at(() async {
+          final call = await said();
+          await call.controller.pause();
+          now = now.add(const Duration(minutes: 2));
+          await call.controller.resume();
+          call.tts.emitResumed();
+          await pumpEventQueue();
+          await call.say(line(call));
+          check(call.sent).deepEquals(['moor the boat']);
+          now = now.add(const Duration(seconds: 20));
+          await call.say('wait');
+          check(call.sent).deepEquals(['moor the boat', 'wait']);
+        }));
+
     for (final (moment, later) in [
       ('two sentences after it', false),
       ('long after it, with nothing said since', true),
@@ -220,10 +235,20 @@ void _waitsTests() {
         ..emitStarted();
       await pumpEventQueue();
       check(call.state.spokenResponse).isEmpty();
-      // The first words come meanwhile.
-      if (begun) return;
-      await call.answer(words: 'I will ask first.', more: true);
+      // The answer goes on meanwhile.
+      await call.answer(
+        words: 'I will ask first.${begun ? ' The boat is moored.' : ''}',
+        more: true,
+      );
+      call.tts.emitWordProgress(0, 6);
+      await pumpEventQueue();
       check(call.state.spokenResponse).isEmpty();
+      check(call.state.spokenWordStart).isNull();
+
+      call.tts.emitChunkStarted(begun ? 1 : 0);
+      await pumpEventQueue();
+      check(call.state.spokenResponse)
+          .equals(begun ? 'The boat is moored.' : 'I will ask first.');
     });
   }
 
@@ -242,7 +267,8 @@ void _waitsTests() {
       },
     ),
   ]) {
-    test('an answer of $where stopped in the chat as it waited is over', () async {
+    test('an answer of $where waits until it is stopped in the chat, also where '
+        'nobody here writes it any more', () async {
       final call = await asked();
       Future<void> shows({required bool streaming}) async {
         final messages = call.container.read(chatMessagesProvider.notifier);
@@ -255,6 +281,13 @@ void _waitsTests() {
 
       await shows(streaming: true);
       check(call.state.waitsInChat).isTrue();
+      for (final streaming in [false, false, true]) {
+        await shows(streaming: streaming);
+        check(call.state.waitsInChat).isTrue();
+      }
+      call.container.read(stoppedAnswersProvider.notifier).add({'reply'});
+      await pumpEventQueue();
+      check(call.state.waitsInChat).isFalse();
       await shows(streaming: false);
       check(call.state.waitsInChat).isFalse();
       await call.endSpeech();

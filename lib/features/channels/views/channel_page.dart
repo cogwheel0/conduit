@@ -198,14 +198,15 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   final _composerKey = GlobalKey();
 
-  void _setReplyTo(ChannelMessage message) {
-    _chooseReply(message);
+  void _writeReplyTo(ChannelMessage message) {
+    if (!mounted || _replyToMessage?.id != message.id) return;
     ref.read(composerAutofocusEnabledProvider.notifier).set(true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_composerKey.currentContext case final composer?) {
-        writeInMessageBox(composer);
-      }
-    });
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final composer = _composerKey.currentContext;
+        if (composer != null) writeInMessageBox(composer);
+      })
+      ..ensureVisualUpdate();
   }
 
   void _clearReplyTo() => _chooseReply(null);
@@ -829,7 +830,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       channelDraftContext(ref.read, channelId: widget.channelId);
 
   void _startEditingMessage(ChannelMessage message) {
-    if (_edits.containsKey(message.id)) return;
+    if (!mounted || _edits.containsKey(message.id)) return;
     setState(() {
       // One that nothing was typed in makes way.
       final typed = ref.read(openEditsProvider.notifier).of(_box);
@@ -838,21 +839,27 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         if (untouched) edit.closeSoon();
         return untouched;
       });
-      _openEditor(message.id, message.content, focused: true);
+      _openEditor(message.id, message.content);
     });
   }
 
   void _openEditor(String id, String words, {bool focused = false}) {
     final box = _box;
     final typed = ref.read(openEditsProvider.notifier);
-    final edit = _edits[id] = _OpenEditor(
+    _edits[id] = _OpenEditor(
       words,
       onTyped: (words) => typed.type(box, id, words),
     );
-    if (!focused) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(_edits[id], edit)) edit.focus.requestFocus();
-    });
+    if (focused) _focusEditor(id);
+  }
+
+  void _focusEditor(String id) {
+    final edit = _edits[id];
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (identical(_edits[id], edit)) edit?.focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   void _closeEditors() {
@@ -960,9 +967,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           sfSymbol: 'arrowshape.turn.up.left',
           materialIcon: Icons.reply_outlined,
           label: l10n.channelMessageReply,
-          opensField: true,
+          takeKeyboard: () => _writeReplyTo(message),
           onSelected: () async {
-            if (mounted) _setReplyTo(message);
+            if (mounted) _chooseReply(message);
           },
         ),
       if (message.parentId == null)
@@ -990,10 +997,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
           sfSymbol: 'pencil',
           materialIcon: Icons.edit_outlined,
           label: l10n.channelMessageEdit,
-          opensField: true,
-          onSelected: () async {
-            if (mounted) _startEditingMessage(message);
-          },
+          takeKeyboard: () => _focusEditor(message.id),
+          inPlace: true,
+          onSelected: () async => _startEditingMessage(message),
         ),
       ConduitContextMenuAction(
         cupertinoIcon: CupertinoIcons.delete,

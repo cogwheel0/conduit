@@ -51,10 +51,13 @@ class ConduitContextMenuAction {
   /// Chosen: a check mark, which on iOS its icons draw.
   final bool checked;
 
-  /// Opens a field that takes the keyboard: it waits until the menu is gone. A closing
-  /// menu of the iPhone's shows what it is for a second time, with the same field in
-  /// it, and may take the keyboard away.
-  final bool opensField;
+  /// Puts the cursor in the field that [onSelected] shows, once the menu is gone.
+  /// Flutter's menu on the iPhone shows what it is for a second time as it closes, with
+  /// the same field in it: [onSelected] waits there, too.
+  final VoidCallback? takeKeyboard;
+
+  /// What it shows stands where the menu's child was.
+  final bool inPlace;
 
   /// Which of a chat's menu items this is, where it is one.
   final ChatPageMoreItem? item;
@@ -68,7 +71,8 @@ class ConduitContextMenuAction {
     this.onBeforeClose,
     this.destructive = false,
     this.checked = false,
-    this.opensField = false,
+    this.takeKeyboard,
+    this.inPlace = false,
     this.item,
   });
 }
@@ -122,7 +126,8 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
           iosSymbol: action.sfSymbol,
           isDestructive: action.destructive,
           checked: action.checked,
-          opensField: action.opensField,
+          takeKeyboard: action.takeKeyboard,
+          inPlace: action.inPlace,
           onPressed: () {
             ConduitHaptics.selectionClick();
             action.onBeforeClose?.call();
@@ -178,8 +183,9 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
                 Future.microtask(() async {
                   ConduitHaptics.selectionClick();
                   action.onBeforeClose?.call();
-                  if (action.opensField) await route?.completed;
+                  if (action.takeKeyboard != null) await route?.completed;
                   await action.onSelected();
+                  action.takeKeyboard?.call();
                 });
               },
               child: Text(action.label),

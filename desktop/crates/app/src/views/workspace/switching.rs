@@ -4,7 +4,7 @@
 use conduit_protocol::{NoticeLevel, WorkspaceDetail, WorkspaceItem, WorkspaceToggle, methods};
 use gpui_kit::{App, AsyncApp, Context, WeakEntity};
 
-use super::{EditorView, WorkspacePane, active_account, editor, kind_of};
+use super::{EditorView, WorkspacePane, active_account, display_name, editor, kind_of};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::navigation::WorkspaceSection;
 
@@ -165,7 +165,11 @@ impl WorkspacePane {
                     Err(e) => {
                         log::warn!("workspace.toggle: {e}");
                         s.show_switch(section, &id, Some(said), cx);
-                        let text = editor::failure_text(&e, cx.l10n());
+                        let l = cx.l10n().clone();
+                        let row = s.list(section).items.iter().find(|i| i.id == id);
+                        let name = row.map_or_else(|| id.clone(), display_name);
+                        let what = l.desktop_hermes_setting_save_failed(&name);
+                        let text = editor::refused_text(&e, what, &l);
                         s.toast(NoticeLevel::Error, text, cx);
                         s.load(section, false, cx);
                     }

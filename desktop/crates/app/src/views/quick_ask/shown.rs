@@ -4,9 +4,10 @@ use super::*;
 
 impl QuickAskView {
     /// The keyboard as the panel comes on screen: in the message box, unless a form that
-    /// was left open over it has it.
+    /// was left open over it has it, or a card that waits there.
     pub fn focus_shown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.composer.read(cx).form_has_keyboard(window, cx) {
+        let in_a_form = self.composer.read(cx).form_has_keyboard(window, cx);
+        if !in_a_form && !self.card_has_keyboard(window, cx) {
             self.focus_composer(window, cx);
         }
     }

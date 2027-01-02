@@ -119,7 +119,7 @@ fn cases(l10n: &crate::l10n::L10n) -> Vec<(conduit_daemon::RpcError, String)> {
                 "invalidParams",
                 &[("reason", "fileRefused"), ("refusal", "aLaterReason")],
             ),
-            l10n.desktop_action_failed(),
+            l10n.named_action_failed(&l10n.send()),
         ),
     ]
 }
@@ -274,7 +274,7 @@ fn a_regenerate_a_file_stopped_says_why(cx: &mut TestAppContext) {
         (
             ChatAction::Regenerate,
             file(&[("refusal", "aLaterReason")]),
-            l10n.desktop_action_failed(),
+            l10n.named_action_failed(&l10n.regenerate()),
         ),
         // A model that is there, but not for this chat, is not gone.
         (

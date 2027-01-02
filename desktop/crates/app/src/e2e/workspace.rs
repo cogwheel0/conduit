@@ -665,7 +665,7 @@ async fn models(dir: &Path, cx: &mut AsyncApp) -> bool {
     })
     .await;
     pass &= ok("the switch turns the model off", off);
-    command(s, "trail-guide", ItemCommand::Hide, cx);
+    command(s, "trail-guide", ItemCommand::Hide { hidden: false }, cx);
     let hidden = wait_until(cx, Duration::from_secs(15), |cx| {
         listed(s, "Trail Guide", cx).is_some_and(|i| i.hidden)
     })

@@ -847,7 +847,7 @@ mod mac {
                     // SAFETY: the buffer the voice hands over, alive for
                     // this call.
                     let (samples, rate) =
-                        unsafe { call_audio_mac::buffer_samples(buffer) }.unwrap_or_default();
+                        unsafe { crate::voice::mac::buffer_samples(buffer) }.unwrap_or_default();
                     writer.buffer(&samples, rate);
                 })
             };

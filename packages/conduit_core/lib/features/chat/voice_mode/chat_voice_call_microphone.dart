@@ -208,7 +208,7 @@ extension _Echo on ChatVoiceModeController {
     return _isEchoOf(_asPlayed(played), heard, playing: true);
   }
 
-  /// The line beside the reply begins to play.
+  /// The line beside the reply begins to play, or goes on after a pause.
   void _noteAside() => _asidePlayed = (
     words: _speech?.aside ?? '',
     after: _activeAssistantSpeechChunkIndex,

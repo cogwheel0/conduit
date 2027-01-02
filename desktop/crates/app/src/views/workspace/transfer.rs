@@ -347,7 +347,7 @@ mod tests {
                 vcx.update(|window, cx| {
                     pane.update(cx, |p, cx| match asked {
                         "export" | "save" => export_all(p, WorkspaceSection::Models, window, cx),
-                        _ => model::toggle_hidden(p, "trail".into(), cx),
+                        _ => model::toggle_hidden(p, "trail".into(), false, cx),
                     })
                 });
                 vcx.run_until_parked();

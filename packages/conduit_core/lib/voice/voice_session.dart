@@ -160,6 +160,9 @@ enum ChatVoiceModeNotice {
   /// Part of what was said could not be saved into the chat.
   transcriptNotSaved,
 
+  /// What was said last did not go out: it waits, unsent, in its chat.
+  wordsWait,
+
   /// The microphone button was held and let go of, and no words were heard.
   nothingHeard,
 

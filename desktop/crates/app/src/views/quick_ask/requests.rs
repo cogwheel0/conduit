@@ -7,7 +7,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::prelude::*;
-use gpui_kit::{App, Context, Div, Entity, Stateful, Subscription, Window, canvas, div, px};
+use gpui_kit::{
+    App, Context, Div, Entity, FocusHandle, Stateful, Subscription, Window, canvas, div, px,
+};
 
 use super::QuickAskView;
 use crate::actions::{AllowRequest, DenyRequest, FocusComposer};
@@ -26,6 +28,8 @@ const LEAST_ROOM: f32 = 96.;
 pub struct Requests {
     pub approvals: Entity<ApprovalsView>,
     pub prompt: Entity<PromptCard>,
+    /// Holds the cards: whether the keyboard is in one.
+    pub focus: FocusHandle,
     /// The message box's height as last drawn.
     composer_height: Rc<Cell<f32>>,
 }
@@ -41,6 +45,7 @@ impl Requests {
         Self {
             approvals,
             prompt,
+            focus: cx.focus_handle(),
             composer_height: Rc::default(),
         }
     }
@@ -92,6 +97,11 @@ impl QuickAskView {
         } else {
             None
         }
+    }
+
+    /// Whether the keyboard is in the card on screen.
+    pub(super) fn card_has_keyboard(&self, window: &Window, cx: &App) -> bool {
+        self.shown_card(cx).is_some() && self.requests.focus.contains_focused(window, cx)
     }
 
     /// ⌥⌘↩ / ⌥⌘⌫, as in the main window: the card on screen. One it can't
@@ -150,11 +160,13 @@ impl QuickAskView {
             },
             |_, _, _, _| {},
         );
+        let prompt = self.chat.is_some() && shown != Some(ShownCard::Approval);
         div()
-            .child(self.requests.approvals.clone())
-            .when(
-                self.chat.is_some() && shown != Some(ShownCard::Approval),
-                |d| d.child(self.requests.prompt.clone()),
+            .child(
+                div()
+                    .track_focus(&self.requests.focus)
+                    .child(self.requests.approvals.clone())
+                    .when(prompt, |d| d.child(self.requests.prompt.clone())),
             )
             .child(
                 div()

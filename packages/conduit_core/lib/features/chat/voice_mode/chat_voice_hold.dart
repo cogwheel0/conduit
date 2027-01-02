@@ -27,7 +27,7 @@ extension _HoldToTalk on ChatVoiceModeController {
         holdToTalkTap,
         () => _inBackground(
           _enqueueThenMicrophone(() async {
-            if (!identical(talk, _talk)) return;
+            if (!identical(talk, _talk) || _callState.waitsInChat) return;
             await _interruptAssistantForBargeIn(_token);
             if (identical(talk, _talk)) _openFor(talk);
           }),

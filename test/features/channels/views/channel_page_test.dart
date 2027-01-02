@@ -581,7 +581,7 @@ void main() {
 
   // A long parent was held above the replies, which it pushed off the
   // screen with nothing to scroll (#860).
-  testWidgets('a thread under a long parent scrolls to its replies', (
+  testWidgets('a thread under a long parent opens at its reply', (
     tester,
   ) async {
     final api = _ChannelApi(
@@ -641,19 +641,17 @@ void main() {
           matching: find.byType(Scrollable),
         )
         .first;
-    await tester.scrollUntilVisible(
-      reaction,
-      400,
-      scrollable: threadScrollable,
-    );
-    // Reaching the reply can leave it under the floating composer, wherever
-    // the last step landed; the end of the thread clears it.
+    await tester.pump();
+    expect(reaction.hitTestable(), findsOneWidget);
+    // And up to where the parent begins.
+    final begins = find.textContaining('Line 0 of', findRichText: true);
+    expect(begins.hitTestable(), findsNothing);
     final position = tester.state<ScrollableState>(threadScrollable).position;
     position.jumpTo(position.maxScrollExtent);
     await tester.pump();
 
     check(tester.takeException()).isNull();
-    expect(reaction.hitTestable(), findsOneWidget);
+    expect(begins.hitTestable(), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));

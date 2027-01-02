@@ -1,21 +1,48 @@
 {
   "notes": [
     {
-      "version": "0.9.0",
+      "version": "0.3.11",
       "title": "What's new",
-      "intro": "Conduit runs as a Mac app now, with the phone's settings in their own window.",
+      "intro": "New chats go by your settings, and Hermes finishes its answer when you change connections.",
       "bullets": [
         {
-          "text": "Settings has the phone's pages: Profile, Personalization, Connection, Chat, Audio and Data Controls.",
+          "text": "If you have set a Default Model, New Chat starts on it. Once you have begun to write, the chat keeps its model.",
           "icon": "polish"
         },
         {
-          "text": "Your system prompt, memories and quick actions are the ones your Open WebUI account keeps, so they match on every device.",
-          "icon": "local"
+          "text": "An answer from Hermes goes on when you choose another Hermes connection. With a Desktop Gateway, Group by Project puts each Hermes chat under its project.",
+          "icon": "hermes"
         },
         {
-          "text": "Notes like these appear after each update, and About › What's New shows them again.",
+          "text": "What you delete, rename or remove in a list shows at once. If your server refuses, it is back, and Conduit says so.",
+          "icon": "polish"
+        }
+      ]
+    },
+    {
+      "version": "0.3.12",
+      "title": "What's new",
+      "intro": "Settings keep you waiting less, and your words stay when your server refuses a change.",
+      "bullets": [
+        {
+          "text": "Your system prompt and your profile show a change as you save it. If your Open WebUI server refuses it, what you typed is in its field again.",
+          "icon": "polish"
+        },
+        {
+          "text": "On the Mac, Quick Ask comes back with the keyboard in the form you had open.",
+          "icon": "polish"
+        },
+        {
+          "text": "When Hermes asks a question that takes several answers, you can tick them and send them together.",
+          "icon": "hermes"
+        },
+        {
+          "text": "With LibreChat, Stop ends an answer at once, also while Conduit is waiting to send your message again.",
           "icon": "direct"
+        },
+        {
+          "text": "What's New tells what an update brings: right after the update, and later in Settings › About.",
+          "icon": "polish"
         }
       ]
     }

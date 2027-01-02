@@ -849,7 +849,12 @@ impl Render for RelationSheet {
 
 /// Hide from Selector / Show in Selector, from a context menu: the model
 /// saved with `hidden` flipped.
-pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<WorkspacePane>) {
+pub fn toggle_hidden(
+    pane: &mut WorkspacePane,
+    id: String,
+    hidden: bool,
+    cx: &mut Context<WorkspacePane>,
+) {
     let rpc = pane.rpc().clone();
     let toasts = pane.stores().toasts.clone();
     let account = super::active_account(pane.stores(), cx);
@@ -868,10 +873,13 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
             if !same {
                 return;
             }
+            // As the menu said it, should the model not be read.
+            let mut hides = !hidden;
             let result = match detail {
                 Ok(mut detail) => {
                     if let Some(m) = detail.model.as_mut() {
                         m.hidden = !m.hidden;
+                        hides = m.hidden;
                     }
                     rpc.call::<methods::WorkspaceSave>(&WorkspaceSave {
                         detail,
@@ -890,9 +898,12 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
                     Ok(_) => p.load(WorkspaceSection::Models, false, cx),
                     Err(e) => {
                         log::warn!("hide model: {e}");
-                        toasts.update(cx, |t, cx| {
-                            t.show(NoticeLevel::Error, editor::failure_text(&e, &l), cx)
+                        let what = l.named_action_failed(&match hides {
+                            true => l.workspace_model_hide(),
+                            false => l.workspace_model_unhide(),
                         });
+                        let text = editor::refused_text(&e, what, &l);
+                        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 }
             });
@@ -1791,6 +1802,46 @@ mod tests {
             assert!(e.is_dirty(cx), "the later words count as saved");
         });
         assert_eq!(daemon.calls::<methods::WorkspaceSave>().len(), 1);
+    }
+
+    /// A model that couldn't be read is told of by what its menu offered.
+    #[gpui_kit::test]
+    fn a_model_not_hidden_or_shown_says_which(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.on::<methods::WorkspaceGet>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "no"))
+        });
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+        });
+        vcx.run_until_parked();
+        for hidden in [false, true] {
+            pane.update_in(vcx, |p, window, cx| {
+                let item = serde_json::json!({
+                    "kind": "models", "id": "m", "name": "Trail Guide",
+                    "writeAccess": true, "hidden": hidden,
+                });
+                // In no list, as where a search leaves it out of the one shown.
+                let item = serde_json::from_value(item).unwrap();
+                let l10n = cx.l10n().clone();
+                let commands = p.item_commands(WorkspaceSection::Models, &item, &l10n);
+                let hide = (commands.into_iter().flatten())
+                    .map(|(_, command)| command)
+                    .find(|command| matches!(command, super::super::ItemCommand::Hide { .. }));
+                let hide = hide.expect("the menu offers it");
+                p.run(WorkspaceSection::Models, "m".into(), hide, window, cx);
+            });
+            vcx.run_until_parked();
+            let told = stores
+                .toasts
+                .read_with(vcx, |t, _| t.toasts.last().unwrap().message.clone());
+            let named = vcx.update(|_, cx| match hidden {
+                true => cx.l10n().workspace_model_unhide(),
+                false => cx.l10n().workspace_model_hide(),
+            });
+            assert!(told.contains(&named), "{told}");
+        }
     }
 
     #[test]

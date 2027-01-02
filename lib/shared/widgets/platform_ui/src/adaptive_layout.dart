@@ -851,7 +851,8 @@ class AdaptiveContextMenuAction {
     this.isDestructive = false,
     this.isDisabled = false,
     this.checked = false,
-    this.opensField = false,
+    this.takeKeyboard,
+    this.inPlace = false,
   });
 
   final String title;
@@ -865,9 +866,19 @@ class AdaptiveContextMenuAction {
   /// iOS menus say it with theirs.
   final bool checked;
 
-  /// Opens a field that takes the keyboard. UIKit gives the keyboard back to who had
-  /// it before once its menu is gone, so [NativeContextMenu] waits for that.
-  final bool opensField;
+  /// Puts the cursor in the field that [onPressed] shows. Apart from it, as UIKit gives
+  /// the keyboard back to who had it before once its menu is gone: [NativeContextMenu]
+  /// waits for that.
+  final VoidCallback? takeKeyboard;
+
+  /// What it shows stands where the menu's child was: the picture of that, which
+  /// [NativeContextMenu] has over the page, goes at once.
+  final bool inPlace;
+
+  void press() {
+    onPressed();
+    takeKeyboard?.call();
+  }
 }
 
 Future<void> showAdaptiveContextMenu({
@@ -907,7 +918,7 @@ Future<void> showAdaptiveContextMenu({
         ),
     ],
   );
-  if (selected != null) actions[selected].onPressed();
+  if (selected != null) actions[selected].press();
 }
 
 /// [title], with the check mark the Material menus of the seam have.
@@ -947,7 +958,7 @@ class AdaptiveContextMenu extends StatelessWidget {
                   ? null
                   : () {
                       Navigator.of(context, rootNavigator: true).pop();
-                      Future.microtask(action.onPressed);
+                      Future.microtask(action.press);
                     },
               isDestructiveAction: action.isDestructive,
               trailingIcon: action.icon is IconData

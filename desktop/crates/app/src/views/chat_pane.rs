@@ -2269,6 +2269,7 @@ impl ChatPane {
                                 reason.as_deref(),
                                 &l10n,
                             );
+                            let text = send_refusal::or_by_action(text, *action, &l10n);
                             this.tell_failure(text, refused_for_https(args), cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -2716,6 +2717,7 @@ impl ChatPane {
                                 e.args.get("reason").map(String::as_str),
                                 cx.l10n(),
                             );
+                            let msg = send_refusal::or_by_action(msg, ChatAction::Send, cx.l10n());
                             this.tell_refusal(msg, refused_for_https(&e.args), cx);
                         }
                     }
@@ -2905,7 +2907,7 @@ impl ChatPane {
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
                             if this.refused_come_home(words, &e, window, cx) {
-                                let message = cx.l10n().desktop_action_failed();
+                                let message = cx.l10n().named_action_failed(&cx.l10n().send());
                                 this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                             }
                         }
@@ -3095,6 +3097,11 @@ impl ChatPane {
             .text_only()
             .with_mentions(mentions.clone())
             .with_along(held);
+        let pressed = match mode {
+            BusyMode::Steer => cx.l10n().hermes_turn_steer(),
+            BusyMode::Redirect => cx.l10n().hermes_turn_redirect(),
+            _ => cx.l10n().hermes_turn_send_next(),
+        };
         let task = chat
             .store
             .update(cx, |s, cx| s.steer(text.clone(), mentions, mode, cx));
@@ -3111,11 +3118,11 @@ impl ChatPane {
                 let failure = match result {
                     Ok(r) if r.accepted => None,
                     Ok(r) if r.uncertain => Some(l10n.hermes_steer_uncertain()),
-                    Ok(_) => Some(l10n.desktop_action_failed()),
+                    Ok(_) => Some(l10n.named_action_failed(&pressed)),
                     Err(e) => {
                         log::warn!("turns.steer: {e}");
                         words.used = words.used.refused_by(&e);
-                        Some(l10n.desktop_action_failed())
+                        Some(l10n.named_action_failed(&pressed))
                     }
                 };
                 if let Some(message) = failure {
@@ -3246,7 +3253,7 @@ impl ChatPane {
                     Ok(_) => (NoticeLevel::Info, l10n.desktop_saved_as_note()),
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        (NoticeLevel::Warning, l10n.error_message())
+                        (NoticeLevel::Warning, l10n.desktop_note_create_failed())
                     }
                 };
                 this.toast_of(&asked, level, text, cx);
@@ -3291,7 +3298,7 @@ impl ChatPane {
                     Err(e) => {
                         log::warn!("notes.save: {e}");
                         if this.come_home(words, window, cx) {
-                            let text = l10n.error_message();
+                            let text = l10n.desktop_note_create_failed();
                             this.toast_of(&asked, NoticeLevel::Warning, text, cx);
                         }
                     }
@@ -9898,28 +9905,50 @@ mod tests {
             }
         }
 
-        /// Hermes didn't answer: the editor stays, and the next save goes
-        /// under the id the first answered with, so the gateway makes the
-        /// edit once.
+        /// Hermes didn't answer, or the daemon didn't: the editor stays, and the
+        /// next save goes under the id of the first, so the gateway makes the edit
+        /// once. Refused, it is a new edit.
         #[gpui_kit::test]
         fn an_unknown_hermes_queue_edit_is_saved_again_under_its_id(cx: &mut TestAppContext) {
-            let (daemon, stores, pane, vcx) = bench(cx);
-            open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
-            daemon.once::<methods::HermesWorkEditQueued>(Ok(queue_result("unknown", Some("e1"))));
-            edit_hermes_turn(&pane, "Evening ferry times", vcx);
-            assert_eq!(
-                hermes_editing(&pane, vcx).as_deref(),
-                Some("Evening ferry times")
-            );
+            use crate::l10n::ActiveL10n as _;
 
-            daemon.returns::<methods::HermesWorkEditQueued>(queue_result("done", Some("e1")));
-            pane.update_in(vcx, |p, window, cx| p.save_hermes_queue_edit(window, cx));
-            vcx.run_until_parked();
-            assert_eq!(hermes_editing(&pane, vcx), None);
-            let sent = daemon.calls::<methods::HermesWorkEditQueued>();
-            assert_eq!(sent.len(), 2);
-            assert!(sent[0]["editId"].is_null());
-            assert_eq!(sent[1]["editId"], "e1");
+            for (code, unknown) in [
+                (None, true),
+                (Some("rpc.timeout"), true),
+                (Some("server.error"), false),
+            ] {
+                let (daemon, stores, pane, vcx) = bench(cx);
+                open_hermes_queue(&stores, &pane, serde_json::from_str(ONE_TURN).unwrap(), vcx);
+                daemon.once::<methods::HermesWorkEditQueued>(match code {
+                    Some(code) => Err(conduit_daemon::protocol::error(code, "no")),
+                    None => Ok(queue_result("unknown", Some("e1"))),
+                });
+                edit_hermes_turn(&pane, "Evening ferry times", vcx);
+                assert_eq!(
+                    hermes_editing(&pane, vcx).as_deref(),
+                    Some("Evening ferry times")
+                );
+                let told = stores
+                    .toasts
+                    .read_with(vcx, |t, _| t.toasts.last().unwrap().message.clone());
+                let says = vcx.update(|_, cx| match unknown {
+                    true => cx.l10n().hermes_queue_edit_unknown(),
+                    false => cx.l10n().desktop_channel_edit_failed(),
+                });
+                assert_eq!(told, says, "{code:?}");
+
+                daemon.returns::<methods::HermesWorkEditQueued>(queue_result("done", Some("e1")));
+                pane.update_in(vcx, |p, window, cx| p.save_hermes_queue_edit(window, cx));
+                vcx.run_until_parked();
+                assert_eq!(hermes_editing(&pane, vcx), None);
+                let sent = daemon.calls::<methods::HermesWorkEditQueued>();
+                assert_eq!(sent.len(), 2);
+                assert!(sent[0]["editId"].is_string());
+                match code {
+                    None => assert_eq!(sent[1]["editId"], "e1"),
+                    Some(_) => assert_eq!(sent[1]["editId"] == sent[0]["editId"], unknown),
+                }
+            }
         }
 
         /// The edit is the user's until they set it aside: another chat
@@ -10045,7 +10074,7 @@ mod tests {
             vcx.run_until_parked();
             let sent = daemon.calls::<methods::HermesWorkEditQueued>();
             assert_eq!(sent[1]["text"], "Late ferry times");
-            assert!(sent[1]["editId"].is_null(), "{:?}", sent[1]);
+            assert_ne!(sent[1]["editId"], "e1");
         }
 
         /// A save answered while another chat is shown leaves focus where the

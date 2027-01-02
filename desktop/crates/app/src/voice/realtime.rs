@@ -805,6 +805,21 @@ mod tests {
         );
     }
 
+    /// A microphone that changes: what was said at either rate goes on.
+    #[test]
+    fn frames_go_on_over_a_change_of_rate() {
+        let mut framer = Framer::new();
+        let mut frames = 0;
+        // Half a second of each, in pieces as they come.
+        for rate in [48_000, 24_000, 44_100] {
+            for piece in vec![0.1; rate / 2].chunks(1_024) {
+                frames += framer.push(piece, rate as u32).len();
+            }
+        }
+        let whole = RATE as usize * 3 / 2 / FRAME;
+        assert!((whole - 1..=whole).contains(&frames), "{frames} of {whole}");
+    }
+
     #[test]
     fn the_microphone_becomes_40_ms_frames_at_24_khz() {
         let mut framer = Framer::new();

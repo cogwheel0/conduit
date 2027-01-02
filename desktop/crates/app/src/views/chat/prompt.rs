@@ -273,6 +273,12 @@ impl PromptCard {
         })
     }
 
+    /// The text field `name` of the form on screen.
+    #[cfg(test)]
+    pub(crate) fn form_field(&self, name: &str) -> Option<Entity<InputState>> {
+        self.elicit.as_ref()?.inputs.get(name).cloned()
+    }
+
     /// Starts over for a new prompt, or goes on with one put aside.
     fn sync(&mut self, prompt: &ChatPromptDto, window: &mut Window, cx: &mut Context<Self>) {
         if self.for_prompt.as_deref() == Some(prompt.id.as_str()) {
