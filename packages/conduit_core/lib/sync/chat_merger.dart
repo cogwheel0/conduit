@@ -418,6 +418,28 @@ ChatRows withAnswersFinishedHere(
   return kept ? server.withMessages(messages) : server;
 }
 
+/// Whether an answer still being written in [local] has ended in [server], a copy
+/// that can be dated as the one [local] is from: Open WebUI counts whole seconds.
+bool endsAnswerOf(
+  Iterable<MessageRowData> local,
+  Iterable<MessageRowData> server,
+) {
+  final written = {
+    for (final message in local)
+      if (message.role == 'assistant' &&
+          // The second is how this device stores an answer it asked for.
+          (message.payload['done'] == false ||
+              message.payload['done'] == null &&
+                  message.payload['isStreaming'] == true))
+        message.id,
+  };
+  return written.isNotEmpty &&
+      server.any(
+        (message) =>
+            written.contains(message.id) && savedAnswerFinished(message.payload),
+      );
+}
+
 /// [local], an answer finished here, as it goes over [server], the server's copy
 /// of it, or null when that replaces it: [local] itself where it is kept
 /// ([_keepsAnswerFinishedHere]). Of one that may still be written
