@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:conduit_core/features/chat/providers/chat_model_choice.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
@@ -25,7 +24,6 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/testing.dart' show FakeLibreChatResponse;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:drift/drift.dart' hide Column;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -53,60 +51,16 @@ final class WalkChat {
 
   /// As it was when it was made.
   Conversation? last;
-  final tools = <String>{};
 
   @override
   String toString() => '${backend.name}-$number';
-}
-
-/// Delays drawn from a seed; none without one.
-final class Delays {
-  Delays(this._random, {this.most = 60});
-  final Random? _random;
-  var on = false;
-  final int most;
-  Future<void> call() async {
-    final random = _random;
-    if (!on || random == null || random.nextInt(3) == 0) return;
-    await Future<void>.delayed(Duration(milliseconds: random.nextInt(most)));
-  }
-}
-
-final class _LateRequests extends HttpOverrides {
-  _LateRequests(this.delays);
-  final Delays delays;
-  @override
-  HttpClient createHttpClient(SecurityContext? context) {
-    final client = super.createHttpClient(context);
-    client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      await delays();
-      return Socket.startConnect(uri.host, uri.port);
-    };
-    // A connection of its own each, so that each waits by itself.
-    client.idleTimeout = Duration.zero;
-    return client;
-  }
-}
-
-final class _LateQueries extends QueryInterceptor {
-  _LateQueries(this.delays);
-  final Delays delays;
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    await delays();
-    return executor.runSelect(statement, args);
-  }
 }
 
 /// The phone's core with an account of Open WebUI and one of LibreChat, two
 /// Direct connections, Apple's on-device model and Hermes, each a stand-in
 /// that keeps what it is sent.
 final class EveryBackend {
-  EveryBackend._(this.folder, this.delays, this.directHere, this.mac);
+  EveryBackend._(this.folder, this.directHere, this.mac);
 
   /// Whether it is the Mac's daemon, with no chat of its own open.
   final bool mac;
@@ -116,7 +70,6 @@ final class EveryBackend {
   final bool directHere;
 
   final Directory folder;
-  final Delays delays;
   final preferences = InMemoryKeyValueStore();
   final secrets = InMemorySecureKeyValueStore();
   late final Map<Backend, FakeOwuiAuthServer> owuis;
@@ -156,15 +109,11 @@ final class EveryBackend {
   };
 
   static Future<EveryBackend> start({
-    Delays? delays,
     bool directHere = true,
     bool mac = false,
   }) async {
     final folder = Directory.systemTemp.createTempSync('every-backend');
-    final it = EveryBackend._(folder, delays ?? Delays(null), directHere, mac);
-    final before = HttpOverrides.current;
-    HttpOverrides.global = _LateRequests(it.delays);
-    addTearDown(() => HttpOverrides.global = before);
+    final it = EveryBackend._(folder, directHere, mac);
     await it._servers();
     await it.startApp();
     await it._signIn();
@@ -299,7 +248,6 @@ final class EveryBackend {
       folder,
       preferences: preferences,
       secureStore: secrets,
-      interceptDatabase: (_) => _LateQueries(delays),
     );
     events = EventBus();
     holdAppChat(runtime);
@@ -370,7 +318,6 @@ final class EveryBackend {
       if (envelope.event != ConduitEvents.appleCommand) return;
       final command = AppleCommand.fromJson(envelope.payload);
       scheduleMicrotask(() async {
-        await delays();
         switch (command.kind) {
           case AppleCommandKind.status:
             report(

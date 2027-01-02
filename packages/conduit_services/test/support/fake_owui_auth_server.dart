@@ -148,6 +148,9 @@ final class FakeOwuiAuthServer {
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
+  /// Those of them the admin set as the default.
+  List<String> defaultModels = const <String>[];
+
   /// The name a model of [models] goes by, by id; its id when none.
   Map<String, String> modelNames = const <String, String>{};
 
@@ -435,6 +438,7 @@ final class FakeOwuiAuthServer {
         'name': 'Open WebUI',
         'version': version,
         'default_locale': '',
+        if (defaultModels.isNotEmpty) 'default_models': defaultModels.join(','),
         'oauth': <String, dynamic>{'providers': <String, dynamic>{}},
         'features': <String, dynamic>{
           'auth': true,

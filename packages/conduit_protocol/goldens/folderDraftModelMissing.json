@@ -1,6 +1,7 @@
 {
   "folderId": "folder-1",
   "modelIds": [],
+  "fromAccount": false,
   "missing": true,
   "compare": false,
   "comparisonFallback": false

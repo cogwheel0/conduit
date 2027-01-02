@@ -67,32 +67,69 @@ Future<core.Model?> fallbackModel(
 }
 
 /// The model a new chat in one of the account's folders starts on, where the folder
-/// has none of its own: the Default Model, else the one picked last, else the account's
-/// default. The one picked last may have been in another chat, with another service:
-/// that one is no choice for a chat of the account's. Null while no model is listed.
+/// has none of its own: the Default Model, else the one picked last, else the default
+/// that the server names. The one picked last may have been in another chat, with
+/// another service: that one is no choice for a chat of the account's. Null while no
+/// model of the account's is known.
 Future<core.Model?> folderChatsModel(ProviderContainer container) async {
-  final List<core.Model> listed;
+  final read = container.read;
+  List<core.Model> listed;
   try {
     listed = await readSettled(
       container,
       modelsProvider.future,
     ).timeout(_defaultModelWait);
   } on Object {
-    return null;
+    // The list kept from before, as the windows show it.
+    listed = read(modelsProvider).value ?? const [];
   }
   bool isAccounts(core.Model? model) =>
       model != null &&
       ModelService.of(model).isOpenWebUi &&
       !isTerminalAgentModel(model) &&
       listed.any((one) => one.id == model.id);
-  if (newChatsDefault(container.read, listed) case final set?) return set;
-  final last = container.read(selectedModelProvider);
-  if (isAccounts(last)) return last;
-  // It is the one picked last, too, while there is one.
-  final asked = await _accountDefault(container);
-  return newChatsDefault(container.read, listed) ??
-      (isAccounts(asked) ? asked : null) ??
-      automaticModel(container.read, listed.where(isAccounts));
+  final accounts = [
+    for (final model in listed)
+      if (!model.isHidden && isAccounts(model)) model,
+  ];
+  final last = read(selectedModelProvider);
+  return newChatsDefault(read, listed) ??
+      (isAccounts(last) ? last : null) ??
+      await _serversDefault(container, listed, of: accounts) ??
+      accounts.firstOrNull;
+}
+
+/// The default that the account's server names, or named last. The server is asked with
+/// [of], the account's own: where it names none, the first of them is the answer. Not
+/// [defaultModelProvider]'s, which is the model picked by hand while there is one.
+Future<core.Model?> _serversDefault(
+  ProviderContainer container,
+  List<core.Model> listed, {
+  required List<core.Model> of,
+}) async {
+  if (knownDefaultModel(container.read) case final known?) return known;
+  final api = container.read(apiServiceProvider);
+  if (api == null || of.isEmpty) return null;
+  try {
+    final id = await api
+        .getDefaultModel(listed: of)
+        .timeout(_defaultModelWait);
+    return id == null
+        ? null
+        : container
+                  .read(directModelRegistryProvider)
+                  .resolveOpenWebUiWireModel(listed, id) ??
+              listed
+                  .where((model) => model.id == id && !model.isHidden)
+                  .firstOrNull;
+  } on Object catch (error) {
+    DebugLogger.warning(
+      'folder-default-unread',
+      scope: 'daemon/models',
+      data: <String, Object?>{'error': error.runtimeType.toString()},
+    );
+    return null;
+  }
 }
 
 bool _sameInputs(_ModelInputs a, _ModelInputs b) =>

@@ -10270,9 +10270,14 @@ pub struct FolderChangeRefused {
 #[serde(rename_all = "camelCase")]
 pub struct FolderDraftModel {
     pub folder_id: String,
-    /// Available slots in order. Use the first or the account default if empty.
+    /// Available slots in order; the first is the chat's. Empty while no model of the
+    /// account is known: the chat then has none, whatever is selected elsewhere.
     #[serde(default)]
     pub model_ids: Vec<String>,
+    /// The folder has no model of its own: `modelIds` is the account's, which changes
+    /// with the Default Model and the selection. Ask again on `models.changed`.
+    #[serde(default)]
+    pub from_account: bool,
     /// The folder saved models, but the server offers none of them.
     #[serde(default)]
     pub missing: bool,
@@ -36032,7 +36037,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3d6ec48380ff, // dto FolderChangeRefused
     0x4e5b21ccc10c, // dto FolderContents
     0xf8f1a2799393, // dto FolderCreated
-    0x7236f9272cc0, // dto FolderDraftModel
+    0x4ae08ec01084, // dto FolderDraftModel
     0xdd1748e26130, // dto FolderIconChoice
     0xd4e5eb26aa3d, // dto FolderKnowledgeItem
     0x2897f52167ce, // dto FolderModelChoice

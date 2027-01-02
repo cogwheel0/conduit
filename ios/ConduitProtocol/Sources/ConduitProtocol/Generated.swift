@@ -23585,8 +23585,12 @@ public struct FolderChangeRefused: Codable, Equatable, Sendable {
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 public struct FolderDraftModel: Codable, Equatable, Sendable {
   public var folderId: String
-  /// Available slots in order. Use the first or the account default if empty.
+  /// Available slots in order; the first is the chat's. Empty while no model of the
+  /// account is known: the chat then has none, whatever is selected elsewhere.
   public var modelIds: [String]
+  /// The folder has no model of its own: [modelIds] is the account's, which changes
+  /// with the Default Model and the selection. Ask again on `models.changed`.
+  public var fromAccount: Bool
   /// The folder saved models, but the server offers none of them.
   public var missing: Bool
   /// Start a stored draft with both slots, even with Advanced off.
@@ -23597,12 +23601,14 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
   public init(
     folderId: String,
     modelIds: [String] = [],
+    fromAccount: Bool = false,
     missing: Bool = false,
     compare: Bool = false,
     comparisonFallback: Bool = false
   ) {
     self.folderId = folderId
     self.modelIds = modelIds
+    self.fromAccount = fromAccount
     self.missing = missing
     self.compare = compare
     self.comparisonFallback = comparisonFallback
@@ -23611,6 +23617,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case folderId
     case modelIds
+    case fromAccount
     case missing
     case compare
     case comparisonFallback
@@ -23620,6 +23627,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.folderId = try container.decode(String.self, forKey: .folderId)
     self.modelIds = try container.decodeIfPresent([String].self, forKey: .modelIds) ?? []
+    self.fromAccount = try container.decodeIfPresent(Bool.self, forKey: .fromAccount) ?? false
     self.missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
     self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
     self.comparisonFallback = try container.decodeIfPresent(Bool.self, forKey: .comparisonFallback) ?? false
@@ -23629,6 +23637,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.folderId, forKey: .folderId)
     try container.encode(self.modelIds, forKey: .modelIds)
+    try container.encode(self.fromAccount, forKey: .fromAccount)
     try container.encode(self.missing, forKey: .missing)
     try container.encode(self.compare, forKey: .compare)
     try container.encode(self.comparisonFallback, forKey: .comparisonFallback)
@@ -62837,7 +62846,7 @@ let wireEntries: [UInt64] = [
   0x3d6ec48380ff, // dto FolderChangeRefused
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
-  0x7236f9272cc0, // dto FolderDraftModel
+  0x4ae08ec01084, // dto FolderDraftModel
   0xdd1748e26130, // dto FolderIconChoice
   0xd4e5eb26aa3d, // dto FolderKnowledgeItem
   0x2897f52167ce, // dto FolderModelChoice

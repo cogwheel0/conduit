@@ -8,12 +8,15 @@ import 'package:conduit_core/database/database_provider.dart'
     show appDatabaseProvider;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/storage_providers.dart'
+    show optimizedStorageServiceProvider;
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/every_backend.dart';
+import 'support/fake_owui_auth_server.dart';
 
 /// Where the first message of a new chat in an account's folder goes, as each server
 /// sees it: never to another service for that one was picked last in some other chat.
@@ -25,7 +28,12 @@ void main() {
       Backend.apple,
       Backend.libreChat,
     ]) {
-      for (final says in ['none', 'one', 'one a second too late']) {
+      for (final says in [
+        'none',
+        'one',
+        'one a second too late',
+        'one after a while',
+      ]) {
         for (final isDefault in [false, true]) {
           if (isDefault && (last == Backend.libreChat || says != 'none')) {
             continue;
@@ -37,12 +45,25 @@ void main() {
             final owui = all.owuis[Backend.openWebUi]!;
             final app = all.app;
             const own = {
-              'model_ids': ['model-openWebUi'],
+              'model_ids': ['shared-model'],
             };
-            owui.folders = [
-              {'id': 'boats', 'name': 'Boats', 'data': const {}},
-            ];
-            if (says == 'one') owui.folderNow = (it) => {...it, 'data': own};
+            // As the server lists them: only the folder itself says its model.
+            owui
+              ..folders = [
+                {'id': 'boats', 'name': 'Boats'},
+              ]
+              ..folderNow = (it) => {...it, 'data': const {}};
+            final late = says == 'one after a while' ? Completer<void>() : null;
+            owui.holdFolder = late;
+            if (says == 'one' || late != null) {
+              owui.folderNow = (it) => {...it, 'data': own};
+            } else if (says != 'none') {
+              // It gets its model right after it was asked.
+              owui.folderNow = (it) {
+                owui.folderNow = (it) => {...it, 'data': own};
+                return {...it, 'data': const {}};
+              };
+            }
             await app
                 .read(appDatabaseProvider)!
                 .foldersDao
@@ -70,12 +91,10 @@ void main() {
             const text = 'mark-folder-1 first';
             if (mac) {
               // As the window does it (`ComposerStore::new_chats_model`).
-              final folder = await all.services.folderSettings.draftModel(
-                'boats',
-              );
-              if (says == 'one a second too late') {
-                owui.folderNow = (it) => {...it, 'data': own};
-              }
+              final asked = all.services.folderSettings.draftModel('boats');
+              await pumpEventQueue();
+              late?.complete();
+              final folder = await asked;
               final model =
                   folder.modelIds.firstOrNull ??
                   (await all.services.models.list()).selectedId;
@@ -86,7 +105,10 @@ void main() {
               startNewChat(app);
               app.read(pendingFolderIdProvider.notifier).set('boats');
               unawaited(restoreFolderDraftModel(app, 'boats'));
-              await all.press(text);
+              final sending = all.press(text);
+              await pumpEventQueue();
+              late?.complete();
+              await sending;
             }
             // A send can return while another drain of the outbox has its request.
             await syncAtRest(all.runtime);
@@ -96,27 +118,84 @@ void main() {
             };
             check(reached)
                 .deepEquals({isDefault ? last : Backend.openWebUi});
+            if (isDefault) return;
+            // The folder's own where it said so in time, else the account's first.
+            check(owui.chats.completions.last['model']).equals(
+              says == 'one' || late != null ? 'shared-model' : 'model-openWebUi',
+            );
           });
         }
       }
     }
   }
 
-  test('Mac: a model of the account picked last is the one a folder without a model '
-      'starts on', () async {
-    final all = await EveryBackend.start(mac: true);
-    all.owuis[Backend.openWebUi]!.folders = [
-      {'id': 'boats', 'name': 'Boats', 'data': const {}},
-    ];
-    await all.app
-        .read(appDatabaseProvider)!
-        .foldersDao
-        .replaceServerFolders(all.owuis[Backend.openWebUi]!.folders);
-    all.app.listen(foldersProvider, (_, _) {});
-    await all.app.read(foldersProvider.future);
-    await all.services.models.select('shared-model');
-    check(
-      (await all.services.folderSettings.draftModel('boats')).modelIds,
-    ).deepEquals(['shared-model']);
+  group('Mac: where the folder has no model, it starts on', () {
+    late EveryBackend all;
+    late FakeOwuiAuthServer owui;
+
+    Future<void> start() async {
+      all = await EveryBackend.start(mac: true);
+      owui = all.owuis[Backend.openWebUi]!;
+      owui.folders = [
+        {'id': 'boats', 'name': 'Boats', 'data': const {}},
+      ];
+      await all.app
+          .read(appDatabaseProvider)!
+          .foldersDao
+          .replaceServerFolders(owui.folders);
+      all.app.listen(foldersProvider, (_, _) {});
+      await all.app.read(foldersProvider.future);
+    }
+
+    Future<FolderDraftModel> says() =>
+        all.services.folderSettings.draftModel('boats');
+
+    test('the model of the account picked last, and says that it is no folder\'s '
+        'own', () async {
+      await start();
+      await all.services.models.select('shared-model');
+      final it = await says();
+      check(it.modelIds).deepEquals(['shared-model']);
+      check(it.fromAccount).isTrue();
+      owui.folderNow = (it) => {
+        ...it,
+        'data': {
+          'model_ids': ['model-openWebUi'],
+        },
+      };
+      final own = await says();
+      check(own.modelIds).deepEquals(['model-openWebUi']);
+      check(own.fromAccount).isFalse();
+    });
+
+    test('the default that the server names, not the first model listed, where '
+        'another service\'s was picked last', () async {
+      await start();
+      owui.defaultModels = ['shared-model'];
+      await all.services.models.select(all.models[Backend.hermes]!);
+      check((await says()).modelIds).deepEquals(['shared-model']);
+    });
+
+    for (final kept in [true, false]) {
+      test('${kept ? 'a model of the list kept on this device' : 'none'}, where the '
+          'account\'s can\'t be read and another service\'s was picked '
+          'last', () async {
+        await start();
+        await all.services.models.select(all.models[Backend.hermes]!);
+        owui.modelsBroken = true;
+        final app = all.app;
+        if (!kept) {
+          await app
+              .read(optimizedStorageServiceProvider)
+              .saveLocalModels(const []);
+        }
+        app.invalidate(modelsProvider);
+        final it = await says();
+        check(it.modelIds).length.equals(kept ? 1 : 0);
+        for (final id in it.modelIds) {
+          check(id).startsWith('model-');
+        }
+      });
+    }
   });
 }

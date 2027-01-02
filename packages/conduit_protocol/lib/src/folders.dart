@@ -218,8 +218,13 @@ abstract class FolderDraftModel with _$FolderDraftModel {
   const factory FolderDraftModel({
     required String folderId,
 
-    /// Available slots in order. Use the first or the account default if empty.
+    /// Available slots in order; the first is the chat's. Empty while no model of the
+    /// account is known: the chat then has none, whatever is selected elsewhere.
     @Default(<String>[]) List<String> modelIds,
+
+    /// The folder has no model of its own: [modelIds] is the account's, which changes
+    /// with the Default Model and the selection. Ask again on `models.changed`.
+    @Default(false) bool fromAccount,
 
     /// The folder saved models, but the server offers none of them.
     @Default(false) bool missing,
