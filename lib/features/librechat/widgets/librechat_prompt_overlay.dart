@@ -1,12 +1,16 @@
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show HermesDecisionAnswerOutcome, kLibreChatPendingActionKey;
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart'
     show HermesDecisionKind;
+import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart'
+    show HermesClarifyDraft;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_pauses_aside.dart';
 import 'package:conduit_core/features/librechat/services/librechat_pause_controller.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show refusingAlways;
@@ -47,7 +51,7 @@ typedef LibreChatPendingActionResolver =
 ///
 /// The chat shows it only while the run is live in this app, including one
 /// followed again after a restart, which restores the pause.
-final class LibreChatComposerPromptOverlay extends StatefulWidget {
+final class LibreChatComposerPromptOverlay extends ConsumerStatefulWidget {
   const LibreChatComposerPromptOverlay({
     super.key,
     required this.action,
@@ -58,14 +62,20 @@ final class LibreChatComposerPromptOverlay extends StatefulWidget {
   final LibreChatPendingActionResolver onResolve;
 
   @override
-  State<LibreChatComposerPromptOverlay> createState() =>
+  ConsumerState<LibreChatComposerPromptOverlay> createState() =>
       _LibreChatComposerPromptOverlayState();
 }
 
 final class _LibreChatComposerPromptOverlayState
-    extends State<LibreChatComposerPromptOverlay> {
+    extends ConsumerState<LibreChatComposerPromptOverlay> {
+  late final LibreChatPausesAside _pauses = ref.read(
+    libreChatPausesAsideProvider,
+  );
+  late final LibreChatPauseAside _aside = _pauses.of(widget.action.actionId);
+
   late final LibreChatPauseController _pause = LibreChatPauseController(
     widget.action,
+    answered: _aside.answers,
     resolve: ({decisions, answers}) async {
       final l10n = AppLocalizations.of(context)!;
       _held = null;
@@ -129,6 +139,13 @@ final class _LibreChatComposerPromptOverlayState
   }) async {
     setState(() {});
     final result = await step;
+    switch (result) {
+      case LibreChatPauseStep.next:
+        _aside.answers = _pause.answered;
+      case LibreChatPauseStep.sent || LibreChatPauseStep.settled:
+        _pauses.forget(widget.action.actionId);
+      default:
+    }
     if (!mounted) return result;
     setState(() {});
     if (result == LibreChatPauseStep.settled && !again) {
@@ -157,6 +174,7 @@ final class _LibreChatComposerPromptOverlayState
           : description,
       sending: _pause.sending,
       unsure: _pause.unsure,
+      aside: _aside,
       onSendAgain: _sendAgain,
       onDecision: (decision) {
         if (_pause.sending) return;
@@ -179,6 +197,8 @@ final class _LibreChatComposerPromptOverlayState
       ].join('\n\n'),
       choices: [for (final choice in card.choices) choice.label],
       multiSelect: card.multiSelect,
+      answer: _aside.drafts[card.id] ?? const HermesClarifyDraft(),
+      onAnswer: (answer) => _aside.drafts[card.id] = answer,
       onSubmit: (value) async {
         if (_pause.sending) return HermesDecisionAnswerOutcome.failed;
         return _outcome(
@@ -210,6 +230,7 @@ final class _LibreChatApprovalCard extends StatefulWidget {
     required this.description,
     required this.sending,
     required this.unsure,
+    required this.aside,
     required this.onSendAgain,
     required this.onDecision,
   });
@@ -219,6 +240,9 @@ final class _LibreChatApprovalCard extends StatefulWidget {
   final String? description;
   final bool sending;
   final bool unsure;
+
+  /// What was typed here before, and takes what is now.
+  final LibreChatPauseAside aside;
   final VoidCallback onSendAgain;
   final void Function(LibreChatToolDecisionInput decision) onDecision;
 
@@ -228,15 +252,24 @@ final class _LibreChatApprovalCard extends StatefulWidget {
 
 final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
   /// Edit or respond while its field is open, else null.
-  LibreChatToolDecision? _composing;
+  late LibreChatToolDecision? _composing =
+      widget.aside.composing[widget.card.id];
 
   /// The decision last pressed.
   LibreChatToolDecision? _given;
   late final TextEditingController _edited = TextEditingController(
-    text: widget.card.editableArguments,
+    text: _before(LibreChatToolDecision.edit) ?? widget.card.editableArguments,
   );
-  final TextEditingController _response = TextEditingController();
+  late final TextEditingController _response = TextEditingController(
+    text: _before(LibreChatToolDecision.respond),
+  );
   bool _editInvalid = false;
+
+  String? _before(LibreChatToolDecision kind) =>
+      widget.aside.replies[(widget.card.id, kind)];
+
+  void _typed(LibreChatToolDecision kind, String words) =>
+      widget.aside.replies[(widget.card.id, kind)] = words;
 
   @override
   void dispose() {
@@ -254,7 +287,7 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
       case LibreChatToolDecision.edit:
       case LibreChatToolDecision.respond:
         setState(() {
-          _composing = decision;
+          _composing = widget.aside.composing[widget.card.id] = decision;
           _editInvalid = false;
         });
     }
@@ -345,7 +378,8 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
               keyboardType: TextInputType.multiline,
               style: AppTypography.codeStyle,
               errorText: _editInvalid ? l10n.workspaceModelInvalidJson : null,
-              onChanged: (_) {
+              onChanged: (words) {
+                _typed(LibreChatToolDecision.edit, words);
                 if (_editInvalid) setState(() => _editInvalid = false);
               },
             ),
@@ -359,7 +393,9 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
               minLines: 2,
               maxLines: 8,
               keyboardType: TextInputType.multiline,
-              onChanged: (_) => setState(() {}),
+              onChanged: (words) => setState(
+                () => _typed(LibreChatToolDecision.respond, words),
+              ),
             ),
             const SizedBox(height: Spacing.sm),
             _composeActions(
@@ -409,6 +445,7 @@ final class _LibreChatApprovalCardState extends State<_LibreChatApprovalCard> {
             ? null
             : () => setState(() {
                 _composing = null;
+                widget.aside.composing.remove(widget.card.id);
                 _editInvalid = false;
               }),
       ),

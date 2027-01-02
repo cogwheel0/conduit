@@ -182,14 +182,22 @@ final class LibreChatQuestionCard extends LibreChatPauseCard {
 /// dismisses, and a reply stops only by the user stopping it. A failed send
 /// puts the last card back, its answer cleared, to be answered again.
 final class LibreChatPauseController {
-  LibreChatPauseController(this.action, {required LibreChatPauseResolver resolve})
-    : _resolve = resolve;
+  /// [answered]: the questions that were before, by id, while others waited.
+  LibreChatPauseController(
+    this.action, {
+    required LibreChatPauseResolver resolve,
+    Map<String, String> answered = const {},
+  }) : _resolve = resolve,
+       _answers = {...answered};
 
   final LibreChatPendingAction action;
   final LibreChatPauseResolver _resolve;
 
   final Map<String, LibreChatToolDecisionInput> _decisions = {};
-  final Map<String, String> _answers = {};
+  final Map<String, String> _answers;
+
+  /// The questions answered by now.
+  Map<String, String> get answered => Map.unmodifiable(_answers);
   bool _sending = false;
   bool _failed = false;
   bool _sent = false;

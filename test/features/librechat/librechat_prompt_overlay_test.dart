@@ -10,6 +10,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,23 +60,28 @@ Future<List<_Resolved>> _pump(
   LibreChatPendingAction action, {
   Object? failWith,
   Object? thenFailWith,
+  ProviderContainer? app,
 }) async {
   final resolved = <_Resolved>[];
+  final container = app ?? _app();
   await tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: conduitLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: LibreChatComposerPromptOverlay(
-            action: action,
-            onResolve: ({decisions, answers}) async {
-              resolved.add((decisions: decisions, answers: answers));
-              final failure = resolved.length > 1
-                  ? thenFailWith ?? failWith
-                  : failWith;
-              if (failure != null) throw failure;
-            },
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LibreChatComposerPromptOverlay(
+              action: action,
+              onResolve: ({decisions, answers}) async {
+                resolved.add((decisions: decisions, answers: answers));
+                final failure = resolved.length > 1
+                    ? thenFailWith ?? failWith
+                    : failWith;
+                if (failure != null) throw failure;
+              },
+            ),
           ),
         ),
       ),
@@ -82,6 +89,14 @@ Future<List<_Resolved>> _pump(
   );
   await tester.pumpAndSettle();
   return resolved;
+}
+
+ProviderContainer _app() {
+  final app = ProviderContainer(
+    overrides: [libreChatSessionHandleProvider.overrideWithValue(null)],
+  );
+  addTearDown(app.dispose);
+  return app;
 }
 
 void main() {
@@ -105,6 +120,49 @@ void main() {
     );
     expect(findPendingLibreChatComposerPrompt([paused, other]), paused);
     expect(findPendingLibreChatComposerPrompt([other]), isNull);
+  });
+
+  testWidgets('what is filled in for a pause is there again once its chat was '
+      'left, and gone once it was sent', (tester) async {
+    final app = _app();
+    String typed() => tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller
+        .text;
+    Future<List<_Resolved>> back(LibreChatPendingAction action) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      return _pump(tester, action, app: app);
+    }
+
+    await back(_questions);
+    await tester.enterText(find.byType(EditableText), 'Lis');
+    await back(_questions);
+    expect(typed(), 'Lis');
+    await tester.enterText(find.byType(EditableText), 'Lisbon');
+    await tester.pump();
+    await tester.tap(find.text('Send Response'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Which days?'), findsOneWidget);
+    await tester.tap(find.text('Mon'));
+    await tester.pump();
+
+    // The one answered, and the choice made since.
+    final resolved = await back(_questions);
+    expect(find.textContaining('Which days?'), findsOneWidget);
+    await tester.tap(find.text('Send Response'));
+    await tester.pumpAndSettle();
+    expect(resolved.single.answers?['q1'], 'Lisbon');
+    expect(resolved.single.answers?['q2'], contains('monday'));
+    await back(_questions);
+    expect(find.textContaining('Which city?'), findsOneWidget);
+    expect(typed(), isEmpty);
+
+    await back(_approval);
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '{"text": "h');
+    await back(_approval);
+    expect(typed(), '{"text": "h');
   });
 
   testWidgets('each tool call is decided, a second tap deciding nothing, '

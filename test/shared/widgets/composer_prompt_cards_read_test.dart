@@ -20,6 +20,7 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 import 'package:conduit_core/models/openwebui_elicitation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -231,21 +232,24 @@ void main() {
     ),
     (
       'a tool of a LibreChat agent',
-      () => LibreChatComposerPromptOverlay(
-        action: const LibreChatPendingAction({
-          'actionId': 'act-1',
-          'payload': {
-            'type': 'tool_approval',
-            'action_requests': [
-              {
-                'tool_call_id': 'call-a',
-                'name': 'lookup',
-                'arguments': {'query': 'tides'},
-              },
-            ],
-          },
-        }),
-        onResolve: ({decisions, answers}) async {},
+      () => ProviderScope(
+        overrides: [libreChatSessionHandleProvider.overrideWithValue(null)],
+        child: LibreChatComposerPromptOverlay(
+          action: const LibreChatPendingAction({
+            'actionId': 'act-1',
+            'payload': {
+              'type': 'tool_approval',
+              'action_requests': [
+                {
+                  'tool_call_id': 'call-a',
+                  'name': 'lookup',
+                  'arguments': {'query': 'tides'},
+                },
+              ],
+            },
+          }),
+          onResolve: ({decisions, answers}) async {},
+        ),
       ),
       [
         'heading ! Approval Required',
