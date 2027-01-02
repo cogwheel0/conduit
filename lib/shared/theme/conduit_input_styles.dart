@@ -10,10 +10,16 @@ import '../widgets/platform_ui/src/placeholder_caret_gap.dart';
 /// with a [ConduitThemeExtension].
 class ConduitInputStyles {
   /// Creates input styles backed by the given theme tokens.
-  const ConduitInputStyles(this.theme);
+  const ConduitInputStyles(
+    this.theme, {
+    this.textScaler = TextScaler.noScaling,
+  });
 
   /// The theme extension supplying color and spacing tokens.
   final ConduitThemeExtension theme;
+
+  /// How large the text is that the hints are for.
+  final TextScaler textScaler;
 
   // -- shared helpers ------------------------------------------------
 
@@ -38,7 +44,7 @@ class ConduitInputStyles {
 
   /// Filled input with outline border. Default for forms.
   InputDecoration standard({String? hint, String? error}) => InputDecoration(
-    hintText: maybePlaceholderClearOfCaret(hint),
+    hintText: maybePlaceholderClearOfCaret(hint, textScaler: textScaler),
     hintStyle: _hintStyle,
     filled: true,
     fillColor: theme.inputBackground,
@@ -81,7 +87,7 @@ class ConduitInputStyles {
   /// No borders or fill. For chat input, note editor, inline
   /// edit.
   InputDecoration borderless({String? hint}) => InputDecoration(
-    hintText: maybePlaceholderClearOfCaret(hint),
+    hintText: maybePlaceholderClearOfCaret(hint, textScaler: textScaler),
     hintStyle: _hintStyle,
     filled: false,
     border: InputBorder.none,
@@ -97,7 +103,7 @@ class ConduitInputStyles {
 
   /// Underline border, no fill. For dialog text inputs.
   InputDecoration underline({String? hint}) => InputDecoration(
-    hintText: maybePlaceholderClearOfCaret(hint),
+    hintText: maybePlaceholderClearOfCaret(hint, textScaler: textScaler),
     hintStyle: _hintStyle.copyWith(
       color: theme.textSecondary.withValues(alpha: 0.6),
     ),
@@ -137,5 +143,8 @@ class ConduitInputStyles {
 extension ConduitInputStylesContext on BuildContext {
   /// Returns [ConduitInputStyles] using the nearest
   /// [ConduitThemeExtension].
-  ConduitInputStyles get conduitInputStyles => ConduitInputStyles(conduitTheme);
+  ConduitInputStyles get conduitInputStyles => ConduitInputStyles(
+    conduitTheme,
+    textScaler: MediaQuery.textScalerOf(this),
+  );
 }

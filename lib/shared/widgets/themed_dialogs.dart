@@ -11,6 +11,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import '../theme/conduit_input_styles.dart';
 import '../theme/theme_extensions.dart';
 import 'conduit_components.dart';
+import 'platform_ui/src/hint_lines.dart';
 
 /// Centralized helper for building themed dialogs consistently.
 ///
@@ -441,13 +442,22 @@ class _TextInputDialogContentState extends State<_TextInputDialogContent> {
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    final lines = HintLines(
+      context,
+      hint: widget.hintText,
+      maxLines: 1,
+      keyboardType: widget.keyboardType,
+    );
     return ThemedDialogs.buildBase(
       context: context,
       title: widget.title,
       content: TextField(
         controller: _controller,
         autofocus: true,
-        keyboardType: widget.keyboardType,
+        maxLines: lines.maxLines,
+        minLines: lines.minLines,
+        keyboardType: lines.keyboardType,
+        inputFormatters: lines.inputFormatters,
         textCapitalization: widget.textCapitalization,
         maxLength: widget.maxLength,
         magnifierConfiguration: nativeIosTextMagnifierConfiguration,
@@ -455,6 +465,7 @@ class _TextInputDialogContentState extends State<_TextInputDialogContent> {
         decoration: context.conduitInputStyles
             .underline(hint: widget.hintText)
             .copyWith(
+              maintainHintSize: lines.maintainHintSize,
               counterStyle: AppTypography.labelSmallStyle.copyWith(
                 color: theme.textSecondary,
               ),
