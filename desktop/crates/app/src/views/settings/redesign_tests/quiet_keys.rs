@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// On a page with nothing behind it Esc and ⌘[ do nothing, and are taken all the same: for
+/// On a page with nothing behind it Esc and the key for Back do nothing, and are taken all the same: for
 /// a key that is left the Mac beeps. One that means nothing here is left.
 #[gpui_kit::test]
 fn keys_with_nothing_to_do_are_taken(cx: &mut TestAppContext) {
@@ -11,7 +11,12 @@ fn keys_with_nothing_to_do_are_taken(cx: &mut TestAppContext) {
         crate::register_actions(cx);
         crate::menus::bind_keys(&crate::keymap::Keymap::default(), cx);
     });
-    for (key, taken) in [("escape", true), ("cmd-[", true), ("cmd-'", false)] {
+    let back = if cfg!(target_os = "macos") {
+        "cmd-["
+    } else {
+        "alt-left"
+    };
+    for (key, taken) in [("escape", true), (back, true), ("cmd-'", false)] {
         let event = gpui_kit::KeyDownEvent {
             keystroke: gpui_kit::Keystroke::parse(key).unwrap(),
             is_held: false,
