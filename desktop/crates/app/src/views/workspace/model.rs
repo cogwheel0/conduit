@@ -853,6 +853,9 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
     let rpc = pane.rpc().clone();
     let toasts = pane.stores().toasts.clone();
     let account = super::active_account(pane.stores(), cx);
+    // As the menu said it, should the model not be read.
+    let list = pane.lists.get(&WorkspaceSection::Models);
+    let hidden = (list.and_then(|list| list.item(&id))).is_some_and(|item| item.hidden);
     cx.spawn(
         async move |this: WeakEntity<WorkspacePane>, cx: &mut AsyncApp| {
             let detail = rpc
@@ -868,7 +871,7 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
             if !same {
                 return;
             }
-            let mut hides = true;
+            let mut hides = !hidden;
             let result = match detail {
                 Ok(mut detail) => {
                     if let Some(m) = detail.model.as_mut() {
@@ -1796,6 +1799,45 @@ mod tests {
             assert!(e.is_dirty(cx), "the later words count as saved");
         });
         assert_eq!(daemon.calls::<methods::WorkspaceSave>().len(), 1);
+    }
+
+    /// A model that couldn't be read is told of by what its menu offered.
+    #[gpui_kit::test]
+    fn a_model_not_hidden_or_shown_says_which(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.on::<methods::WorkspaceGet>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "no"))
+        });
+        let pane = vcx.update(|window, cx| {
+            let stores = stores.clone();
+            cx.new(|cx| WorkspacePane::new(stores, WorkspaceSection::Models, window, cx))
+        });
+        vcx.run_until_parked();
+        for hidden in [false, true] {
+            pane.update_in(vcx, |p, window, cx| {
+                let item = serde_json::json!({
+                    "kind": "models", "id": "m", "name": "Trail Guide",
+                    "writeAccess": true, "hidden": hidden,
+                });
+                let items = vec![serde_json::from_value(item).unwrap()];
+                let list = super::super::SectionList {
+                    items,
+                    ..Default::default()
+                };
+                p.lists.insert(WorkspaceSection::Models, list);
+                let hide = super::super::ItemCommand::Hide;
+                p.run(WorkspaceSection::Models, "m".into(), hide, window, cx);
+            });
+            vcx.run_until_parked();
+            let told = stores
+                .toasts
+                .read_with(vcx, |t, _| t.toasts.last().unwrap().message.clone());
+            let named = vcx.update(|_, cx| match hidden {
+                true => cx.l10n().workspace_model_unhide(),
+                false => cx.l10n().workspace_model_hide(),
+            });
+            assert!(told.contains(&named), "{told}");
+        }
     }
 
     #[test]

@@ -52,21 +52,26 @@ type Press = fn(&mut MemoriesStore, &mut Context<MemoriesStore>);
 /// before it; refused, the list is as it was, and the words are kept.
 #[gpui_kit::test]
 fn a_change_shows_at_once_and_goes_back_when_refused(cx: &mut TestAppContext) {
-    let table: [(&str, Press, &[&str], Option<MemoryEdit>); 4] = [
+    let table: [(Tried, Press, &[&str], Option<MemoryEdit>); 4] = [
         (
-            "add",
+            Tried::Add,
             |s, cx| s.save(words(None, "New"), cx),
             &["New", "Tea", "Sea"],
             Some(words(None, "New")),
         ),
         (
-            "edit",
+            Tried::Edit,
             |s, cx| s.save(words(Some("m2"), "Hills"), cx),
             &["Hills", "Tea"],
             Some(words(Some("m2"), "Hills")),
         ),
-        ("delete", |s, cx| s.delete("m1".into(), cx), &["Sea"], None),
-        ("clear", |s, cx| s.clear(cx), &[], None),
+        (
+            Tried::Delete,
+            |s, cx| s.delete("m1".into(), cx),
+            &["Sea"],
+            None,
+        ),
+        (Tried::Clear, |s, cx| s.clear(cx), &[], None),
     ];
     for (what, press, at_once, kept) in table {
         for taken in [true, false] {
@@ -94,18 +99,23 @@ fn a_change_shows_at_once_and_goes_back_when_refused(cx: &mut TestAppContext) {
                 s.refresh(cx);
                 press(s, cx);
             });
-            assert_eq!(shown(&store, cx), at_once, "{what}");
+            assert_eq!(shown(&store, cx), at_once, "{what:?}");
             cx.run_until_parked();
-            assert_eq!(shown(&store, cx), at_once, "{what}, read meanwhile");
+            assert_eq!(shown(&store, cx), at_once, "{what:?}, read meanwhile");
             for held in held {
                 held.release();
             }
             cx.run_until_parked();
             let end = if taken { at_once } else { &["Tea", "Sea"][..] };
-            assert_eq!(shown(&store, cx), end, "{what}, taken: {taken}");
+            assert_eq!(shown(&store, cx), end, "{what:?}, taken: {taken}");
             store.update(cx, |s, _| {
-                assert_eq!(matches!(s.failed, Some(Refused::List(_))), !taken, "{what}");
-                assert_eq!(s.take_refused(), kept.clone().filter(|_| !taken), "{what}");
+                let failed = (!taken).then_some(Refused::List(what));
+                assert_eq!(s.failed, failed, "{what:?}");
+                assert_eq!(
+                    s.take_refused(),
+                    kept.clone().filter(|_| !taken),
+                    "{what:?}"
+                );
             });
         }
     }

@@ -142,7 +142,7 @@ impl DataControlsPane {
 
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let call = self.rpc(cx).call::<methods::DataSummary>(&NoParams);
-        self.load(call, window, cx);
+        self.load(call, false, window, cx);
         self.load_shared(cx);
     }
 
@@ -302,11 +302,13 @@ impl DataControlsPane {
         )
     }
 
+    /// Reads the page's numbers, for Sync Now where that was `pressed`.
     fn load(
         &mut self,
         call: impl std::future::Future<Output = Result<ChatDataSummary, conduit_daemon::RpcError>>
         + Send
         + 'static,
+        pressed: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -324,8 +326,8 @@ impl DataControlsPane {
                         Err(e) => {
                             log::warn!("data.summary: {e}");
                             s.load_failed = true;
-                            // Sync Now (or a refresh) failed with the page up.
-                            if s.summary.is_some() {
+                            // Read by itself, as after Export, it leaves what that said.
+                            if pressed && s.summary.is_some() {
                                 s.outcome = Some(Outcome {
                                     ok: false,
                                     text: cx.l10n().named_action_failed(
@@ -346,7 +348,7 @@ impl DataControlsPane {
         self.busy = true;
         cx.notify();
         let call = self.rpc(cx).call::<methods::DataSync>(&NoParams);
-        self.load(call, window, cx);
+        self.load(call, true, window, cx);
     }
 
     /// A failure's sentence, in the phone's words; `otherwise` for one it has none for.
@@ -1280,6 +1282,43 @@ mod tests {
         answer.release();
         vcx.run_until_parked();
         assert_eq!(*gone.borrow(), ["c1"]);
+    }
+
+    /// Only Sync Now that was pressed says that it failed: the read after another action
+    /// leaves what became of that.
+    #[gpui_kit::test]
+    fn a_read_after_an_action_leaves_what_it_said(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.once::<methods::DataSummary>(Ok(summary()));
+        daemon.on::<methods::DataSummary>(|_| {
+            Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+        });
+        daemon.on::<methods::DataSync>(|_| {
+            Err(conduit_daemon::protocol::error("server.error", "no"))
+        });
+        let scratch = crate::temp_dir_kept_for_test();
+        let stores = cx.update(|cx| {
+            crate::views::test_globals(cx);
+            Stores::for_test(daemon.rpc(), &scratch, cx)
+        });
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| DataControlsPane::new(stores, window, cx));
+        vcx.run_until_parked();
+        let said = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.run_until_parked();
+            view.read_with(vcx, |p, _| p.outcome.as_ref().map(|o| o.text.clone()))
+        };
+        let outcome = Outcome {
+            ok: true,
+            text: "Exported.".into(),
+        };
+        view.update_in(vcx, |p, window, cx| p.finish(outcome, window, cx));
+        assert_eq!(said(vcx).as_deref(), Some("Exported."));
+        view.update_in(vcx, |p, window, cx| p.sync(window, cx));
+        assert_eq!(
+            said(vcx).as_deref(),
+            Some("“Sync Now” didn't work. Try again.")
+        );
     }
 
     #[gpui_kit::test]
