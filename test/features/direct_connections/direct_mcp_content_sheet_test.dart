@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/providers/storage_providers.dart';
+import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_content.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_mcp_server.dart';
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
@@ -325,6 +326,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DirectMcpContentSheet), findsNothing);
   });
+
+  for (final (how, refreshes) in [('Refresh', true), ('the refusal', false)]) {
+    testWidgets('a prompt that changed on its server is taken as it is now by '
+        '$how, with what was typed', (tester) async {
+      var version = 1;
+      DirectMcpPromptSummary? prompt(DirectMcpServer server) => switch (version) {
+        1 => _inventory(server).prompts.single,
+        2 => DirectMcpPromptSummary(
+          name: 'explain',
+          displayName: 'Explain',
+          description: '',
+          arguments: const [
+            DirectMcpPromptArgument(
+              name: 'topic',
+              label: 'Topic',
+              description: '',
+              required: true,
+            ),
+            DirectMcpPromptArgument(
+              name: 'tone',
+              label: 'Tone',
+              description: '',
+              required: false,
+            ),
+          ],
+          inventoryIdentity: 'explain-2',
+        ),
+        _ => null,
+      };
+      final sent = <Map<String, String>>[];
+      final container = await _container(
+        inventoryLoader: (server) async => DirectMcpContentInventory(
+          serverId: server.id,
+          serverName: server.name,
+          prompts: [?prompt(server)],
+          resources: const [],
+        ),
+        promptLoader: (server, selected, arguments, signal) async {
+          if (selected.inventoryIdentity != prompt(server)?.inventoryIdentity) {
+            throw const DirectProviderException(
+              'This MCP prompt changed.',
+              reason: DirectProviderFailureReason.changed,
+            );
+          }
+          sent.add(arguments);
+          return DirectMcpPromptPreview(
+            messages: [
+              DirectMcpPromptMessage(
+                role: 'user',
+                text: 'Explain ${arguments['topic']}',
+              ),
+            ],
+          );
+        },
+        resourceLoader: (server, resource, signal) async =>
+            const DirectMcpResourcePreview(text: ''),
+      );
+      addTearDown(container.dispose);
+      await _pumpHost(tester, container);
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+      await tester.pumpAndSettle();
+      final topic = find.byKey(const Key('direct-mcp-argument-topic'));
+      final tone = find.byKey(const Key('direct-mcp-argument-tone'));
+      await tester.enterText(topic, 'tides');
+      Future<void> readAgain() async {
+        await tester.tap(
+          refreshes
+              ? find.byKey(const Key('direct-mcp-content-refresh'))
+              : find.text('Continue'),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      version = 2;
+      await readAgain();
+      expect(
+        find.descendant(of: topic, matching: find.text('tides')),
+        findsOneWidget,
+      );
+      await tester.enterText(tone, 'dry');
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Explain tides'), findsOneWidget);
+      expect(sent, [
+        {'topic': 'tides', 'tone': 'dry'},
+      ]);
+      await tester.tap(find.text('Back'));
+      await tester.pumpAndSettle();
+
+      version = 3;
+      await readAgain();
+      expect(topic, findsNothing);
+      expect(
+        find.byKey(const Key('direct-mcp-content-search')),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          'This item changed on the server. Refresh and choose it again.',
+        ),
+        findsOneWidget,
+      );
+      // Nothing typed is left to ask about.
+      expect(NavigationService.closeOverChat(), isTrue);
+      await tester.pumpAndSettle();
+    });
+  }
 
   testWidgets('cancels a pending preview without inserting', (tester) async {
     final aborted = Completer<void>();
