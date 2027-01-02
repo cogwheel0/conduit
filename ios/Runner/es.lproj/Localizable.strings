@@ -68,6 +68,7 @@
 "native.send" = "Enviar";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "Sin resultados";
+"native.sheet.pinned" = "Anclado";
 "native.sheet.searches" = "Búsquedas";
 "native.sheet.sources" = "Fuentes";
 "native.unablePresentDropdown" = "No se puede mostrar el menú nativo";

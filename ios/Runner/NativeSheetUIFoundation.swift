@@ -445,6 +445,75 @@ extension UITableView {
 
 private final class NativeSheetNoResultsLabel: UILabel {}
 
+// MARK: - VoiceOver
+
+extension UITableViewCell {
+    /// The row is one stop for VoiceOver, with a label and traits of its own.
+    func readsAsOne() {
+        accessibilityElements = nil
+        isAccessibilityElement = true
+    }
+
+    /// VoiceOver stops at [parts] of the row, in their order, and not at the row.
+    func readsAs(_ parts: [UIView]) {
+        isAccessibilityElement = false
+        accessibilityElements = parts
+    }
+}
+
+extension UIView {
+    /// The row around it takes no taps: it is unavailable, or its page is at work.
+    var isInRestingRow: Bool {
+        sequence(first: self, next: \.superview)
+            .first { $0 is UITableViewCell }
+            .map { !$0.isUserInteractionEnabled } ?? false
+    }
+}
+
+/// A row's button that opens a menu. In a row that takes no taps it says so, which UIKit
+/// does for the row alone.
+final class NativeSheetMenuButton: UIButton {
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { super.accessibilityTraits.union(isInRestingRow ? .notEnabled : .none) }
+        set { super.accessibilityTraits = newValue }
+    }
+}
+
+/// A slider whose steps by VoiceOver are its row's to take: UIKit's own move it as a
+/// finger does that is never lifted.
+final class NativeSheetSlider: UISlider {
+    var onStep: ((_ up: Bool) -> Void)?
+
+    override func accessibilityIncrement() { onStep?(true) }
+    override func accessibilityDecrement() { onStep?(false) }
+
+    override var accessibilityTraits: UIAccessibilityTraits {
+        get { super.accessibilityTraits.union(isInRestingRow ? .notEnabled : .none) }
+        set { super.accessibilityTraits = newValue }
+    }
+}
+
+/// A row's switch, which stands for all of the row: a finger finds it on its words, too.
+final class NativeSheetSwitch: UISwitch {
+    override var accessibilityFrame: CGRect {
+        get {
+            let row = sequence(first: self as UIView, next: \.superview)
+                .first { $0 is UITableViewCell }
+            return row.map { UIAccessibility.convertToScreenCoordinates($0.bounds, in: $0) }
+                ?? super.accessibilityFrame
+        }
+        set { super.accessibilityFrame = newValue }
+    }
+
+    override var accessibilityActivationPoint: CGPoint {
+        get {
+            let own = UIAccessibility.convertToScreenCoordinates(bounds, in: self)
+            return CGPoint(x: own.midX, y: own.midY)
+        }
+        set { super.accessibilityActivationPoint = newValue }
+    }
+}
+
 enum NativeSheetSettingsStyle {
     static let defaultCellHeight: CGFloat = 48
     static let iconSize: CGFloat = 24
