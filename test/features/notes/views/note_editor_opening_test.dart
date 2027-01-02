@@ -142,6 +142,12 @@ class _Notes extends ApiService {
 class _Voice extends VoiceInputService {
   StreamController<String>? run;
 
+  /// None where nothing was heard.
+  String? lastWords = 'and the last words';
+
+  /// While set, it is not listening yet.
+  Completer<void>? beginning;
+
   /// While set, its last words are on the way.
   Completer<void>? ending;
 
@@ -160,15 +166,20 @@ class _Voice extends VoiceInputService {
     bool nativeAccumulateResults = true,
     bool holdServerRecorderForResponseWait = false,
     VoiceInputRecording? recording,
-  }) async => (run = StreamController<String>.broadcast()).stream;
+  }) async {
+    await beginning?.future;
+    return (run = StreamController<String>.broadcast()).stream;
+  }
 
   @override
   Future<void> stopListening() async {
     final current = run;
     run = null;
     await ending?.future;
-    current?.add('and the last words');
-    await current?.close();
+    if (lastWords case final words?) {
+      current?.add(words);
+      await current?.close();
+    }
   }
 
   @override
@@ -879,51 +890,140 @@ void main() {
         await end(tester);
       });
 
-      testWidgets('another text shows with Stop, also where it was due while a '
-          'file was still being taken out', (tester) async {
+      Future<void> changesElsewhere(WidgetTester tester) async {
+        api.updatedAt += 60000000000;
+        await db.notesDao.mergeServerNote(
+          serverRaw: await api.getNoteById(_tides),
+          readerId: 'ada',
+        );
+        await settle(tester);
+      }
+
+      /// The note's next change waits until what this gives is completed.
+      Completer<void> holdsChanges() {
+        final held = Completer<void>();
+        unawaited(
+          container
+              .read(noteLocksProvider)
+              .runExclusive(_tides, () => held.future),
+        );
+        return held;
+      }
+
+      for (final (ended, ends) in <(String, void Function(WidgetTester))>[
+        (
+          'is stopped',
+          (tester) => item<CNToolbarButton>(tester, 'voice').onPressed!(),
+        ),
+        ('has ended by itself', (_) => unawaited(voice.run!.close())),
+        ('has failed', (_) => voice.run!.addError(StateError('no sound'))),
+        (
+          'could not begin',
+          (_) => voice.beginning!.completeError(StateError('no microphone')),
+        ),
+      ]) {
+        testWidgets('another text shows once dictation that heard nothing '
+            '$ended', (tester) async {
+          showsNativeBar();
+          await open(tester);
+          voice.lastWords = null;
+          if (ended == 'could not begin') voice.beginning = Completer<void>();
+          item<CNToolbarMenu>(tester, 'voice').onSelected!([0]);
+          await settle(tester);
+          api.text = 'High at seven';
+          await changesElsewhere(tester);
+          expect(shown(tester), 'High at six');
+          ends(tester);
+          await settle(tester);
+          expect(shown(tester), 'High at seven');
+          await end(tester);
+        }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }
+
+      testWidgets('a text shown with a file\'s removal is no longer told of as '
+          'in the copy', (tester) async {
         api.files = [
           {'type': 'file', 'id': 'f1', 'name': 'tide.pdf', 'url': 'f1'},
         ];
         final l10n = await open(tester);
-        final removal = Completer<void>();
-        unawaited(
-          container
-              .read(noteLocksProvider)
-              .runExclusive(_tides, () => removal.future),
-        );
+        Future<void> writesAndRests(int at) async {
+          type(tester, at, ' sharp');
+          await tester.pump(const Duration(seconds: 1));
+          await settle(tester);
+        }
+
+        await writesAndRests(11);
+        api.text = 'High at seven';
+        await changesElsewhere(tester);
+        await tester.pump(kNoteRest);
+        await settle(tester);
+        await writesAndRests(13);
+        await tester.pump(kNoteRest);
+        final copy = (await db.notesDao.conflictCopyOf(_tides)).id;
+        final removal = holdsChanges();
         tester
             .widget<NoteFileAttachment>(find.byType(NoteFileAttachment))
             .onDelete!();
         await settle(tester);
         await tester.tap(find.text(l10n.delete));
         await settle(tester);
-        await enhance(tester);
-        api
-          ..text = 'High at seven'
-          ..updatedAt += 60000000000;
-        await db.notesDao.mergeServerNote(
-          serverRaw: await api.getNoteById(_tides),
-          readerId: 'ada',
-        );
-        await settle(tester);
-        await tester.pump(kNoteRest);
-        await settle(tester);
-
-        // The device can't store that the file goes.
-        await db.customStatement(
-          'CREATE TRIGGER full BEFORE UPDATE ON notes '
-          "BEGIN SELECT RAISE(ABORT, 'full'); END",
-        );
+        // It has the copy's words, so the same copy is filled again.
+        api.text = 'High at six sharp, or at eight';
+        await changesElsewhere(tester);
+        expect((await db.notesDao.conflictCopyOf(_tides)).id, copy);
+        expect(find.text(l10n.noteShownInCopy), findsOneWidget);
         removal.complete();
         await settle(tester);
-        await db.customStatement('DROP TRIGGER full');
-        expect(shown(tester), 'High at six');
-        // What says so lies over Stop.
-        actions(tester).onStopEnhancing();
-        await settle(tester);
-        expect(shown(tester), 'High at seven');
+        expect(shown(tester), 'High at six sharp, or at eight');
+        expect(find.text(l10n.noteShownInCopy), findsNothing);
         await end(tester);
       });
+
+      for (final stopsFirst in [false, true]) {
+        testWidgets('another text shows once the model\'s work and a file\'s '
+            'removal have ended, ${stopsFirst ? 'the work' : 'the removal'} first', (
+          tester,
+        ) async {
+          api.files = [
+            {'type': 'file', 'id': 'f1', 'name': 'tide.pdf', 'url': 'f1'},
+          ];
+          final l10n = await open(tester);
+          final removal = holdsChanges();
+          tester
+              .widget<NoteFileAttachment>(find.byType(NoteFileAttachment))
+              .onDelete!();
+          await settle(tester);
+          await tester.tap(find.text(l10n.delete));
+          await settle(tester);
+          await enhance(tester);
+          api.text = 'High at seven';
+          await changesElsewhere(tester);
+          await tester.pump(kNoteRest);
+          await settle(tester);
+
+          void stop() => actions(tester).onStopEnhancing();
+          if (stopsFirst) {
+            stop();
+            await settle(tester);
+          }
+          // The device can't store that the file goes.
+          await db.customStatement(
+            'CREATE TRIGGER full BEFORE UPDATE ON notes '
+            "BEGIN SELECT RAISE(ABORT, 'full'); END",
+          );
+          removal.complete();
+          await settle(tester);
+          await db.customStatement('DROP TRIGGER full');
+          if (!stopsFirst) {
+            expect(shown(tester), 'High at six');
+            // What says so lies over Stop.
+            stop();
+            await settle(tester);
+          }
+          expect(shown(tester), 'High at seven');
+          await end(tester);
+        });
+      }
 
       for (final title in [false, true]) {
         testWidgets('closing it drops the ${title ? 'title' : 'text'}', (
