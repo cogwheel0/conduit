@@ -308,6 +308,19 @@ final class FakeOwuiChats {
   Completer<void>? _outgoingReady;
   var _closed = false;
 
+  /// Whether the app has joined on the socket, and so hears what is said there.
+  var _joined = false;
+
+  /// What a test has the server say, it says once, and as a server it keeps
+  /// nothing for an app that connects later: said too early, a test would wait
+  /// for it for ever.
+  void _isHeard() {
+    if (_joined) return;
+    throw StateError(
+      'No app is connected to hear this: wait for connected() first.',
+    );
+  }
+
   void _push(String packet) {
     if (_webSocket case final socket?) {
       try {
@@ -324,8 +337,10 @@ final class FakeOwuiChats {
   }
 
   /// Tells the answer [messageId] of [chatId] [event], beside its words.
-  void tell(String chatId, String messageId, Map<String, dynamic> event) =>
-      _event(chatId, messageId, event);
+  void tell(String chatId, String messageId, Map<String, dynamic> event) {
+    _isHeard();
+    _event(chatId, messageId, event);
+  }
 
   void _event(
     String chatId,
@@ -355,6 +370,7 @@ final class FakeOwuiChats {
   /// what its `chat:completion` carries, and is stored as Open WebUI does;
   /// `done`, it ends the answer's task.
   void say(String chatId, String messageId, Map<String, dynamic> data) {
+    _isHeard();
     final history =
         (stored[chatId]!['chat'] as Map)['history'] as Map<String, dynamic>;
     final message =
@@ -374,15 +390,19 @@ final class FakeOwuiChats {
     String chatId,
     String messageId,
     List<Map<String, Object?>> output,
-  ) => _event(chatId, messageId, <String, dynamic>{
-    'type': 'chat:runs:cancel',
-    'data': <String, dynamic>{'output': output},
-  });
+  ) {
+    _isHeard();
+    _event(chatId, messageId, <String, dynamic>{
+      'type': 'chat:runs:cancel',
+      'data': <String, dynamic>{'output': output},
+    });
+  }
 
   /// An MCP server's form for the answer [messageId], asked on the socket with
   /// an acknowledgement, as Open WebUI asks (`request:elicitation`). Completes
   /// with the first answer to it, as sent (`431[...]`).
   Future<String> askForm(String chatId, String messageId) {
+    _isHeard();
     _push(
     '421${jsonEncode(<Object>[
       'events',
@@ -409,11 +429,13 @@ final class FakeOwuiChats {
   /// Says on the socket whether [chatId] has a task running, as Open WebUI's
   /// `chat:active` does when the chat's first task starts and its last ends.
   /// With [by], as the readers of a shared chat hear it of that person.
-  void chatActive(String chatId, {required bool active, String? by}) =>
-      _event(chatId, '', <String, dynamic>{
-        'type': 'chat:active',
-        'data': <String, dynamic>{'active': active},
-      }, by: by);
+  void chatActive(String chatId, {required bool active, String? by}) {
+    _isHeard();
+    _event(chatId, '', <String, dynamic>{
+      'type': 'chat:active',
+      'data': <String, dynamic>{'active': active},
+    }, by: by);
+  }
 
   var _refusing = false;
 
@@ -424,6 +446,7 @@ final class FakeOwuiChats {
     _refusing = true;
     final socket = _webSocket;
     _webSocket = null;
+    _joined = false;
     unawaited(socket?.close());
     _push('1');
   }
@@ -451,6 +474,7 @@ final class FakeOwuiChats {
     }
     final socket = _webSocket;
     _webSocket = null;
+    _joined = false;
     unawaited(socket?.close());
     _push('1');
   }
@@ -544,6 +568,7 @@ final class FakeOwuiChats {
       final session = ++_sessions;
       _sid = 'eio-$session';
       _outgoing.clear();
+      _joined = false;
       _webSocket = socket;
       socket.add(
         '0${jsonEncode(<String, dynamic>{'sid': _sid, 'upgrades': <String>[], 'pingInterval': 25000, 'pingTimeout': 20000, 'maxPayload': 1000000})}',
@@ -561,6 +586,7 @@ final class FakeOwuiChats {
               socket.add(
                 '40${jsonEncode(<String, dynamic>{'sid': 'socket-$session'})}',
               );
+              if (identical(_webSocket, socket)) _joined = true;
             } on StateError {
               // The server closed this socket while the connect was on its
               // way: it gets no answer.
@@ -568,7 +594,10 @@ final class FakeOwuiChats {
           }
         },
         onDone: () {
-          if (identical(_webSocket, socket)) _webSocket = null;
+          if (identical(_webSocket, socket)) {
+            _webSocket = null;
+            _joined = false;
+          }
         },
         onError: (Object _) {},
       );
@@ -585,6 +614,7 @@ final class FakeOwuiChats {
       }
       _sid = 'eio-${++_sessions}';
       _outgoing.clear();
+      _joined = false;
       return reply(
         HttpStatus.ok,
         '0${jsonEncode(<String, dynamic>{'sid': _sid, 'upgrades': <String>[], 'pingInterval': 25000, 'pingTimeout': 20000, 'maxPayload': 1000000})}',
@@ -601,6 +631,7 @@ final class FakeOwuiChats {
           _push(
             '40${jsonEncode(<String, dynamic>{'sid': 'socket-$_sessions'})}',
           );
+          _joined = true;
         }
       }
       return reply(HttpStatus.ok, 'ok');

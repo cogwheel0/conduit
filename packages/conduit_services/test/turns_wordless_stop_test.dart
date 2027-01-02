@@ -13,6 +13,7 @@ import 'package:conduit_services/conduit_services.dart';
 import 'package:conduit_services/src/queued_completions_service.dart';
 import 'package:test/test.dart';
 
+import 'support/connected.dart';
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/step_clock.dart';
@@ -103,6 +104,7 @@ void main() {
     );
     addTearDown(watch.close);
     await bound.future;
+    await runtime.container.connected();
     clock = StepClock();
     queued = QueuedCompletionsService(runtime.container, events);
     addTearDown(queued.dispose);
