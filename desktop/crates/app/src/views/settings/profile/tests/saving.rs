@@ -330,6 +330,28 @@ fn refused_variables(closed: bool, error: RpcError, cx: &mut TestAppContext) {
     assert_eq!(typed(&again, vcx)[NAME], "Avery Q");
     again.read_with(vcx, |p, cx| {
         assert_eq!(p.typed_variables(cx), [("team".to_string(), String::new())]);
+        assert!(p.variables.save_failed, "the page says so");
+        assert_eq!(p.details_note, Some(ProfileNote::Failed));
+    });
+
+    // The next one is opened before it is known that the same person is back.
+    drop(again);
+    let signed_in = stores
+        .accounts
+        .read_with(vcx, |a, _| a.list.clone().unwrap());
+    stores.accounts.update(vcx, |a, cx| {
+        a.on_daemon(None);
+        a.reset(cx);
+    });
+    let again = page(&stores, vcx);
+    assert_eq!(typed(&again, vcx)[NAME], "Avery");
+    again.read_with(vcx, |p, cx| assert!(p.typed_variables(cx).is_empty()));
+    (stores.accounts).update(vcx, |a, cx| a.adopt(signed_in, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&again, vcx)[NAME], "Avery Q");
+    again.read_with(vcx, |p, cx| {
+        assert_eq!(p.typed_variables(cx), [("team".to_string(), String::new())]);
+        assert!(p.variables.save_failed);
     });
 
     // Taken out again and saved so, they are wanted no more.
@@ -340,7 +362,50 @@ fn refused_variables(closed: bool, error: RpcError, cx: &mut TestAppContext) {
     drop(again);
     vcx.run_until_parked();
     let again = page(&stores, vcx);
-    again.read_with(vcx, |p, cx| assert!(p.typed_variables(cx).is_empty()));
+    again.read_with(vcx, |p, cx| {
+        assert!(p.typed_variables(cx).is_empty() && !p.variables.save_failed);
+    });
+}
+
+/// Variables refused with another page in view leave the details as they are typed: a name
+/// typed back after its save was refused, or after that got no answer, which Save sends.
+#[gpui_kit::test]
+fn refused_variables_leave_the_details(cx: &mut TestAppContext) {
+    for lost in [false, true] {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::ProfileGet>(|_| Ok(serde_json::json!({"id": "a", "name": "Avery"})));
+        daemon.returns::<methods::ProfileVariables>(UserVariablesDto::default());
+        daemon.once::<methods::ProfileUpdate>(Err(match lost {
+            true => RpcError::new(ErrorCode::Other("transport.closed".into())),
+            false => refusal(),
+        }));
+        daemon.once::<methods::ProfileVariablesUpdate>(Err(refusal()));
+        let name = daemon.hold::<methods::ProfileUpdate>();
+        let rows = daemon.hold::<methods::ProfileVariablesUpdate>();
+        let view = page(&stores, vcx);
+        save(&view, |p| &p.name, "Avery Q", vcx);
+        view.update_in(vcx, |p, window, cx| {
+            p.add_variable(window, cx);
+            let row = p.variables.rows[0].name.clone();
+            row.update(cx, |i, cx| i.set_value("team", window, cx));
+            p.save(window, cx);
+            let name = p.name.clone();
+            name.update(cx, |i, cx| i.set_value("Avery", window, cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(names(&daemon).len(), 1);
+        name.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(&view, vcx)[NAME], "Avery", "lost {lost}");
+        stores.profile.update(vcx, |p, _| p.away = true);
+        rows.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| assert!(p.variables.save_failed));
+        assert_eq!(typed(&view, vcx)[NAME], "Avery", "lost {lost}");
+        view.update_in(vcx, |p, window, cx| p.save(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(names(&daemon).len(), 1 + usize::from(lost), "lost {lost}");
+    }
 }
 
 /// The answer to a closed page's save says nothing of user variables saved since.
