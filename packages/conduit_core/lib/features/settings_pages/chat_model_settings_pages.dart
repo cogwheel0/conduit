@@ -694,6 +694,9 @@ Future<void> _saveModelPrompt(
       }
       rethrow;
     }
+    // Written: whoever has the account now, these words are not refused.
+    if (!ref.mounted) return;
+    ref.read(unsavedModelPromptsProvider.notifier).answered(asked, kept: true);
     if (!sameAccount()) return;
     // The page holds what the server answered, not a read after it, which
     // could fail. The answer does not say what the account may do, which
@@ -703,7 +706,6 @@ Future<void> _saveModelPrompt(
       writable: true,
       prompt: kept == null ? prompt.trim() : modelSystemPromptOf(kept) ?? '',
     ));
-    ref.read(unsavedModelPromptsProvider.notifier).answered(asked, kept: true);
   } finally {
     holding.close();
   }

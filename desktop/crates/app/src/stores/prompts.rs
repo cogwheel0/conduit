@@ -7,11 +7,13 @@ use std::collections::{HashMap, HashSet};
 
 use conduit_protocol::{AccountSettingsPatch, ModelPromptEdit, NoticeLevel, methods};
 use futures::FutureExt as _;
-use gpui_kit::{App, AsyncApp, Context, EventEmitter, WeakEntity};
+use gpui_kit::{App, AsyncApp, Context, Entity, EventEmitter, WeakEntity};
 
 use super::Stores;
-use super::accounts::InSession;
+use super::accounts::AccountsStore;
+use super::composer::DraftsRead;
 use super::rpc::{Rpc, was_written};
+use super::whose::{Sitting, Turn, Whose};
 use crate::l10n::ActiveL10n as _;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -20,12 +22,13 @@ pub enum PromptOf {
     Model(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct Unsaved {
     pub text: String,
     /// The server didn't take it; else it is on its way.
     pub refused: bool,
     number: u64,
+    typed_in: Sitting,
 }
 
 /// The newest save of a prompt was answered.
@@ -33,6 +36,8 @@ pub struct Unsaved {
 pub struct PromptAnswered {
     pub of: PromptOf,
     pub kept: bool,
+    /// It is known that the person who asked is still there.
+    pub theirs: bool,
 }
 
 pub struct PromptsStore {
@@ -41,33 +46,37 @@ pub struct PromptsStore {
     /// Those a page would say the refusal of itself.
     pub on_page: HashSet<PromptOf>,
     last: u64,
-    account_round: u64,
-    session: Option<InSession>,
+    whose: Whose,
 }
 
 impl EventEmitter<PromptAnswered> for PromptsStore {}
 
 impl PromptsStore {
-    pub fn new(rpc: Rpc) -> Self {
+    pub fn new(rpc: Rpc, accounts: Entity<AccountsStore>, cx: &mut Context<Self>) -> Self {
+        cx.observe(&accounts, |s: &mut Self, _, cx| s.follow(cx))
+            .detach();
+        cx.observe_global::<DraftsRead>(|s: &mut Self, cx| s.follow(cx))
+            .detach();
+        let mut whose = Whose::new(accounts);
+        whose.look(cx);
         Self {
             rpc,
             unsaved: HashMap::new(),
             on_page: HashSet::new(),
             last: 0,
-            account_round: 0,
-            session: None,
+            whose,
         }
     }
 
     /// The words asked for last, until the server has them.
-    pub fn unsaved(&self, of: &PromptOf) -> Option<&Unsaved> {
-        self.unsaved.get(of)
+    pub fn unsaved(&self, of: &PromptOf, cx: &App) -> Option<&Unsaved> {
+        self.unsaved.get(of).filter(|u| u.typed_in.lasts(cx))
     }
 
     /// A model whose words were refused, for its page to show again.
-    pub fn refused_on_page(&self) -> Option<String> {
+    pub fn refused_on_page(&self, cx: &App) -> Option<String> {
         self.on_page.iter().find_map(|of| match of {
-            PromptOf::Model(id) => self.unsaved.get(of)?.refused.then(|| id.clone()),
+            PromptOf::Model(id) => self.unsaved(of, cx)?.refused.then(|| id.clone()),
             PromptOf::Own => None,
         })
     }
@@ -75,7 +84,7 @@ impl PromptsStore {
     /// Saves `text`. The daemon sends one save of a prompt after the other.
     pub fn save(&mut self, of: PromptOf, text: String, cx: &mut Context<Self>) {
         self.last += 1;
-        let (number, account) = (self.last, self.account_round);
+        let number = self.last;
         let call = match &of {
             PromptOf::Own => self
                 .rpc
@@ -97,6 +106,7 @@ impl PromptsStore {
             text,
             refused: false,
             number,
+            typed_in: self.whose.sitting(cx),
         };
         self.unsaved.insert(of.clone(), unsaved);
         cx.notify();
@@ -113,14 +123,12 @@ impl PromptsStore {
                 let Some(unsaved) = s.unsaved.get_mut(&of).filter(|u| u.number == number) else {
                     return;
                 };
-                if s.account_round != account {
-                    return;
-                }
                 unsaved.refused = !kept;
                 if kept {
                     s.unsaved.remove(&of);
                 }
-                cx.emit(PromptAnswered { of, kept });
+                let theirs = s.unsaved.get(&of).is_none_or(|u| u.typed_in.lasts(cx));
+                cx.emit(PromptAnswered { of, kept, theirs });
                 cx.notify();
             });
         })
@@ -135,29 +143,29 @@ impl PromptsStore {
         }
     }
 
-    /// Another account's from now on, or another session of it.
-    fn follow(&mut self, session: InSession, cx: &mut Context<Self>) {
-        let same = (self.session.as_ref()).is_none_or(|before| before.lasts(cx));
-        self.session = Some(session);
-        if !same {
-            self.unsaved.clear();
-            self.account_round += 1;
+    /// The words go with another person, and stay with the same one ([`Whose`]).
+    fn follow(&mut self, cx: &mut Context<Self>) {
+        match self.whose.look(cx) {
+            Turn::Unsure => {}
+            Turn::Same => {
+                let now = self.whose.sitting(cx);
+                for unsaved in self.unsaved.values_mut() {
+                    unsaved.typed_in = now.clone();
+                }
+            }
+            Turn::Another => self.unsaved.retain(|_, u| u.typed_in.lasts(cx)),
+        }
+        if !self.unsaved.is_empty() || !self.on_page.is_empty() {
             cx.notify();
         }
     }
 }
 
-/// Follows the account for `stores.prompts`, and says a refusal that no page does.
+/// Says a refusal that no page does.
 pub fn wire(stores: &Stores, cx: &mut App) {
-    let s = stores.prompts.clone();
-    cx.observe(&stores.accounts, move |accounts, cx| {
-        let session = InSession::now(&accounts, cx);
-        s.update(cx, |s, cx| s.follow(session, cx));
-    })
-    .detach();
     let toasts = stores.toasts.clone();
     cx.subscribe(&stores.prompts, move |s, answered: &PromptAnswered, cx| {
-        if answered.kept || s.read(cx).on_page.contains(&answered.of) {
+        if answered.kept || !answered.theirs || s.read(cx).on_page.contains(&answered.of) {
             return;
         }
         let text = cx.l10n().desktop_action_failed();
@@ -182,11 +190,12 @@ mod tests {
     #[gpui_kit::test]
     fn the_last_words_are_kept_until_the_server_has_them(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        let store = cx.new(|_| PromptsStore::new(daemon.rpc()));
+        let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+        let store = cx.new(|cx| PromptsStore::new(daemon.rpc(), accounts, cx));
         let of = PromptOf::Model("m".into());
         let now = |cx: &mut TestAppContext| {
-            store.read_with(cx, |s, _| {
-                let unsaved = s.unsaved(&PromptOf::Model("m".into()));
+            store.read_with(cx, |s, cx| {
+                let unsaved = s.unsaved(&PromptOf::Model("m".into()), cx);
                 unsaved.map(|u| (u.text.clone(), u.refused))
             })
         };
@@ -214,5 +223,44 @@ mod tests {
         daemon.once::<methods::SettingsSetModelPrompt>(Err(lost));
         save("Be kind.", cx);
         assert_eq!(now(cx), None);
+    }
+
+    /// Refused words are there again after a new conduitd and for a sign-in that ran out,
+    /// and go with the account.
+    #[gpui_kit::test]
+    fn refused_words_last_as_long_as_their_person(cx: &mut TestAppContext) {
+        use crate::stores::accounts::tests::{account, list};
+
+        let daemon = FakeDaemon::new();
+        let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+        let adopt = |id: &str, name: &str, signed_in: bool, cx: &mut TestAppContext| {
+            let now = list(vec![account(id, name, true, signed_in)]);
+            accounts.update(cx, |a, cx| a.adopt(now, cx));
+            cx.run_until_parked();
+        };
+        adopt("a", "Avery", true, cx);
+        let store = cx.new(|cx| PromptsStore::new(daemon.rpc(), accounts.clone(), cx));
+        let words = |cx: &mut TestAppContext| {
+            let unsaved = store.read_with(cx, |s, cx| s.unsaved(&PromptOf::Own, cx).cloned());
+            unsaved.map(|u| (u.text, u.refused))
+        };
+        let refused = Some(("Be curt.".to_string(), true));
+        let held = daemon.hold::<methods::SettingsSetAccount>();
+        daemon.once::<methods::SettingsSetAccount>(Err(refusal()));
+        store.update(cx, |s, cx| s.save(PromptOf::Own, "Be curt.".into(), cx));
+        cx.run_until_parked();
+        accounts.update(cx, |a, cx| {
+            a.on_daemon(None);
+            a.reset(cx);
+        });
+        held.release();
+        adopt("a", "Avery", true, cx);
+        assert_eq!(words(cx), refused, "a new conduitd");
+        adopt("a", "Avery", false, cx);
+        adopt("a", "Avery", true, cx);
+        assert_eq!(words(cx), refused, "signed in again");
+        adopt("b", "Blake", true, cx);
+        adopt("a", "Avery", true, cx);
+        assert_eq!(words(cx), None, "another account since");
     }
 }

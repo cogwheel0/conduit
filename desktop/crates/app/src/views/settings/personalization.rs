@@ -237,7 +237,7 @@ impl PersonalizationPane {
                 let _ = this.update_in(cx, |s, window, cx| {
                     match account {
                         Ok(a) => {
-                            let unsaved = s.stores.prompts.read(cx).unsaved(&PromptOf::Own);
+                            let unsaved = s.stores.prompts.read(cx).unsaved(&PromptOf::Own, cx);
                             s.prompt_note = unsaved.is_some_and(|u| u.refused).then_some(false);
                             let prompt = match unsaved {
                                 Some(unsaved) => unsaved.text.clone(),

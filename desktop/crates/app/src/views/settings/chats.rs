@@ -347,7 +347,7 @@ impl ChatsPane {
         });
         // The words asked for last stand for what the server will have, or didn't take.
         let of = PromptOf::Model(model_id.clone());
-        let unsaved = self.stores.prompts.read(cx).unsaved(&of).cloned();
+        let unsaved = self.stores.prompts.read(cx).unsaved(&of, cx).cloned();
         self.leaves_prompts(cx);
         let text = unsaved.as_ref().map(|u| u.text.clone());
         self.prompt_input.update(cx, |s, cx| {
@@ -420,7 +420,7 @@ impl ChatsPane {
         if self.editor.is_some() {
             return;
         }
-        if let Some(id) = self.stores.prompts.read(cx).refused_on_page() {
+        if let Some(id) = self.stores.prompts.read(cx).refused_on_page(cx) {
             let named = self.models.as_ref().and_then(|list| {
                 let model = list.models.iter().find(|m| m.id == id)?;
                 Some(model.name.clone())

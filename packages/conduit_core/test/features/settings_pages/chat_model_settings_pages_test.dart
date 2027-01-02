@@ -1245,6 +1245,42 @@ void main() {
       check(theirs.saved).isEmpty();
     });
 
+    test('a prompt that was written is not refused, though another account took '
+        'over before the answer', () async {
+      Map<String, Map<String, dynamic>> records(String prompt) => {
+        'reader': {
+          'id': 'reader',
+          'write_access': true,
+          'params': {'system': prompt},
+        },
+      };
+      final mine = server(records('Before.'));
+      final container = containerWith(api: mine);
+      final pageId = settingsModelPromptPageId('reader');
+      final seen = follow(container, pageId);
+      await container.read(modelOwnPromptProvider('reader').future);
+
+      mine.updating = Completer<void>();
+      final save = act(
+        container,
+        pageId,
+        'model-system-prompt:reader',
+        const SettingsValue.text('Be curt.'),
+      );
+      await pumpEventQueue();
+      container.read(_account.notifier).becomes('user-2');
+      container.read(_api.notifier).becomes(server(records('Theirs.')));
+      mine.updating!.complete();
+      await save;
+      check(mine.saved).deepEquals([('reader', 'Be curt.')]);
+
+      container.read(_account.notifier).becomes('user-1');
+      container.read(_api.notifier).becomes(mine);
+      await pumpEventQueue();
+      check([for (final row in seen.last!.sections.single.rows) row.title])
+          .deepEquals([_s.enterSystemPrompt]);
+    });
+
     test('a model\'s page is not titled from the last account\'s list while '
         'the next one\'s loads', () async {
       final next = Completer<List<Model>>();

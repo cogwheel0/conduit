@@ -80,6 +80,7 @@ pub mod tailscale;
 pub mod tasks;
 pub mod toasts;
 pub mod ui_requests;
+pub mod whose;
 
 use conduit_protocol::{Event, NoParams, NoticeLevel, RefreshModels, events, methods};
 use gpui_kit::{App, AppContext as _, Entity};
@@ -202,6 +203,7 @@ impl Stores {
         };
         let stores = Self {
             connection: connection.clone(),
+            prompts: cx.new(|cx| prompts::PromptsStore::new(rpc.clone(), accounts.clone(), cx)),
             accounts,
             session,
             ui_requests: cx.new(|_| UiRequestsStore::new(rpc.clone())),
@@ -215,7 +217,6 @@ impl Stores {
             app_settings: cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone())),
             interface: cx.new(|_| interface::InterfaceStore::new(rpc.clone())),
             memories: cx.new(|_| memories::MemoriesStore::new(rpc.clone())),
-            prompts: cx.new(|_| prompts::PromptsStore::new(rpc.clone())),
             speech: cx.new(|cx| speech::SpeechStore::new(rpc.clone(), connection.clone(), cx)),
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
@@ -258,7 +259,7 @@ impl Stores {
         let app_settings = cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone()));
         let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
         let memories = cx.new(|_| memories::MemoriesStore::new(rpc.clone()));
-        let prompts = cx.new(|_| prompts::PromptsStore::new(rpc.clone()));
+        let prompts = cx.new(|cx| prompts::PromptsStore::new(rpc.clone(), accounts.clone(), cx));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
