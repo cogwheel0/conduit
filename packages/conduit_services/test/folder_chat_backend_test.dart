@@ -131,8 +131,12 @@ void main() {
     late EveryBackend all;
     late FakeOwuiAuthServer owui;
 
-    Future<void> start() async {
-      all = await EveryBackend.start(mac: true);
+    Future<void> start({List<String> serversDefault = const []}) async {
+      all = await EveryBackend.start(
+        mac: true,
+        before: (owuis) =>
+            owuis[Backend.openWebUi]!.defaultModels = serversDefault,
+      );
       owui = all.owuis[Backend.openWebUi]!;
       owui.folders = [
         {'id': 'boats', 'name': 'Boats', 'data': const {}},
@@ -166,13 +170,32 @@ void main() {
       check(own.fromAccount).isFalse();
     });
 
-    test('the default that the server names, not the first model listed, where '
-        'another service\'s was picked last', () async {
-      await start();
-      owui.defaultModels = ['shared-model'];
-      await all.services.models.select(all.models[Backend.hermes]!);
-      check((await says()).modelIds).deepEquals(['shared-model']);
-    });
+    for (final known in [true, false]) {
+      test('the default that the server names, not the first model listed, where '
+          'another service\'s was picked last: ${known ? 'known already' : 'asked for it'}', () async {
+        await start(serversDefault: ['shared-model']);
+        final app = all.app;
+        final heard = Completer<void>();
+        final watch = app.listen(defaultModelProvider, (_, _) {
+          if (knownDefaultModel(app.read) != null && !heard.isCompleted) {
+            heard.complete();
+          }
+        }, fireImmediately: true);
+        await heard.future;
+        watch.close();
+        // What the server said without a Default Model says nothing under one, here
+        // one that is gone.
+        if (!known) {
+          await app
+              .read(appSettingsProvider.notifier)
+              .setDefaultModel('model-gone');
+        }
+        await all.services.models.select(all.models[Backend.hermes]!);
+        check(knownDefaultModel(app.read)?.id)
+            .equals(known ? 'shared-model' : null);
+        check((await says()).modelIds).deepEquals(['shared-model']);
+      });
+    }
 
     for (final kept in [true, false]) {
       test('${kept ? 'a model of the list kept on this device' : 'none'}, where the '

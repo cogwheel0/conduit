@@ -121,13 +121,16 @@ final class EveryBackend {
     ],
   };
 
+  /// [before] the app has read anything of the servers.
   static Future<EveryBackend> start({
     bool directHere = true,
     bool mac = false,
+    void Function(Map<Backend, FakeOwuiAuthServer> owuis)? before,
   }) async {
     final folder = Directory.systemTemp.createTempSync('every-backend');
     final it = EveryBackend._(folder, directHere, mac);
     await it._servers();
+    before?.call(it.owuis);
     await it.startApp();
     await it._signIn();
     addTearDown(() async {
