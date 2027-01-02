@@ -489,9 +489,15 @@ final class ServersService {
     } on Object {
       return false;
     }
-    return _isSavedOrigin(saved, url) ||
-        !core.hasExplicitHttpScheme(typed) &&
-            _isSavedOrigin(saved, url.replaceFirst('http://', 'https://'));
+    if (_isSavedOrigin(saved, url)) return true;
+    if (core.hasExplicitHttpScheme(typed)) return false;
+    final uri = Uri.parse(url);
+    // A server at http's own port is at https's own one.
+    final secure = uri.replace(
+      scheme: 'https',
+      port: uri.port == 80 ? 443 : uri.port,
+    );
+    return _isSavedOrigin(saved, '$secure');
   }
 
   /// What an edit of [saved] (none for a new address) starts from: the
