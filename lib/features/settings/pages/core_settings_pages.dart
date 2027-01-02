@@ -446,7 +446,8 @@ class CoreSettingsPages extends SettingsPageModule {
     // taking over while the page is sent back gets nothing of this.
     final acting = _ref
         .read(core.settingsPagesProvider)
-        .act(act.pageId, id, sent, sentOn);
+        .act(act.pageId, id, sent, sentOn)
+        .then((_) => _sayRefused(act.pageId, l10n));
     // Made on an earlier visit: not drawn on this one. Where the core does
     // not keep it either, nothing would take it off the page again.
     if (sentOn != null) {
@@ -473,8 +474,23 @@ class CoreSettingsPages extends SettingsPageModule {
     return true;
   }
 
+  /// Says that the prompt of model page [pageId] was refused, where that page isn't
+  /// there to say so.
+  Future<void> _sayRefused(String pageId, AppLocalizations l10n) async {
+    if (_watched.containsKey(pageId) ||
+        !core.modelPromptRefused(_ref, pageId)) {
+      return;
+    }
+    await _ref
+        .read(settingsSurfaceProvider)
+        .say(l10n, l10n.artifactSaveFailed, isError: true);
+  }
+
   @override
   void pageLeft(String detailId) {
+    if (_watched.containsKey(detailId)) {
+      core.leftModelPromptPage(_ref, detailId);
+    }
     _watched.remove(detailId)?.close();
     _drawn.remove(detailId);
     if (_watched.isEmpty) _unfollow();
@@ -482,7 +498,8 @@ class CoreSettingsPages extends SettingsPageModule {
 
   @override
   void settingsClosed() {
-    for (final watch in _watched.values) {
+    for (final MapEntry(key: id, value: watch) in _watched.entries) {
+      core.leftModelPromptPage(_ref, id);
       watch.close();
     }
     _watched.clear();

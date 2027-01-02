@@ -1,6 +1,9 @@
 @TestOn('vm')
 library;
 
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart'
     show currentUserProvider2;
@@ -186,6 +189,57 @@ void main() {
       );
     },
   );
+
+  test("of two prompts saved for a model the last one goes out last, and one that "
+      "is written isn't told as failed", () async {
+    final settings = CoreSettingsService(container);
+    final saved = <String>[];
+    var reads = 0;
+    final first = Completer<void>();
+    api.dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) async {
+          if (request.method == 'GET' && request.path.contains('/model')) {
+            // Nothing can be read once the last one is saved.
+            if (++reads == 1) await first.future;
+            if (saved.length == 2) {
+              return handler.reject(
+                DioException.connectionError(requestOptions: request, reason: ''),
+              );
+            }
+          } else if (request.method == 'POST') {
+            saved.add(jsonEncode(request.data));
+          }
+          handler.resolve(
+            Response<Map<String, dynamic>>(
+              requestOptions: request,
+              statusCode: 200,
+              data: {
+                'id': 'elm',
+                'write_access': true,
+                'params': <String, dynamic>{},
+              },
+            ),
+          );
+        },
+      ),
+    );
+    Future<ModelPrompt> save(String prompt) => settings.setModelPrompt(
+      ModelPromptEdit(modelId: 'elm', prompt: prompt),
+    );
+    final one = save('Be curt.');
+    final two = save('Be kind.');
+    first.complete();
+    await one;
+    await expectLater(
+      two,
+      throwsA(
+        isA<RpcError>().having((e) => e.args['written'], 'written', 'true'),
+      ),
+    );
+    check(saved).length.equals(2);
+    check(saved.last).contains('Be kind.');
+  });
 
   test('the form shows the defaults saved in ui.params, without a system '
       'prompt', () async {

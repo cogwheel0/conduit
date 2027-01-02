@@ -83,6 +83,7 @@ User _user(String id) =>
   CoreSettingsPages pages,
   _Api api,
   List<PlatformNativeSheetApplyDetailPatchRequest> patches,
+  List<String> said,
 })
 _rig({
   Completer<void>? hold,
@@ -90,6 +91,7 @@ _rig({
   SettingsController? controller,
 }) {
   final patches = <PlatformNativeSheetApplyDetailPatchRequest>[];
+  final said = <String>[];
   NativeSheetBridge.instance.debugIsIOSOverride = true;
   TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
       .setMockDecodedMessageHandler<Object?>(_applyDetailPatchChannel, (
@@ -120,6 +122,9 @@ _rig({
       appLanguageTagProvider.overrideWith((ref) => ref.watch(_language)),
       tailscaleRuntimePortProvider.overrideWithValue(_runtime),
       secureStorageProvider.overrideWithValue(InMemorySecureKeyValueStore()),
+      flutter.settingsSurfaceProvider.overrideWith(
+        (ref) => _Surface(ref, said),
+      ),
       if (controller != null)
         settingsControllerProvider.overrideWithValue(controller),
     ],
@@ -129,7 +134,29 @@ _rig({
       .read(settingsPageModulesProvider)
       .whereType<CoreSettingsPages>()
       .single;
-  return (container: container, pages: pages, api: api, patches: patches);
+  return (
+    container: container,
+    pages: pages,
+    api: api,
+    patches: patches,
+    said: said,
+  );
+}
+
+/// Notes what is said.
+final class _Surface extends flutter.SettingsSurface {
+  _Surface(super.ref, this.said);
+
+  final List<String> said;
+
+  @override
+  Future<void> say(
+    AppLocalizations l10n,
+    String message, {
+    bool isError = false,
+    bool foreignWords = false,
+    bool Function()? whileMeant,
+  }) async => said.add(message);
 }
 
 /// The Settings controller's queue as a test sets it: how many changes have
@@ -617,6 +644,50 @@ void main() {
     await pumpEventQueue();
     check(reads).equals(3);
     check(shown()).equals('Answer in rhyme 3');
+  });
+
+  test("a model's prompt refused once its page is left is told once, and is "
+      'there again on the next visit', () async {
+    final rig = _rig();
+    when(() => rig.api.getModelRecord('m1')).thenAnswer(
+      (_) async => {
+        'write_access': true,
+        'params': {'system': 'Be brief.'},
+      },
+    );
+    final answer = Completer<Map<String, dynamic>?>();
+    when(() => rig.api.updateModelSystemPrompt('m1', any()))
+        .thenAnswer((_) => answer.future);
+    final page = settingsModelPromptPageId('m1');
+    List<Object?> shown() => [
+      for (final row in _rows(
+        rig.patches.lastWhere((patch) => patch.detailId == page),
+      ))
+        row.value,
+    ];
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    final saving = rig.pages.handleChange(
+      'model-system-prompt:m1',
+      'Be curt.',
+      _l10n,
+    );
+    await pumpEventQueue();
+    rig.pages.pageLeft(page);
+    check(rig.said).isEmpty();
+    answer.completeError(StateError('refused'));
+    await saving;
+    check(rig.said).deepEquals([_l10n.artifactSaveFailed]);
+
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(shown()).deepEquals([null, null, 'Be curt.']);
+    // Left again, which asks first: the words are let go of.
+    rig.pages.pageLeft(page);
+    await rig.pages.hydrate(page, _l10n);
+    await pumpEventQueue();
+    check(shown()).deepEquals(['Be brief.']);
+    check(rig.said).length.equals(1);
   });
 
   test(

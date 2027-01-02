@@ -68,6 +68,7 @@ pub mod navigation;
 pub mod notifications;
 pub mod palette;
 pub mod pressed;
+pub mod prompts;
 pub mod router;
 pub mod rpc;
 pub mod sections;
@@ -132,6 +133,7 @@ pub struct Stores {
     /// speech, Settings).
     pub interface: Entity<interface::InterfaceStore>,
     pub memories: Entity<memories::MemoriesStore>,
+    pub prompts: Entity<prompts::PromptsStore>,
     /// Settings › Notifications.
     pub notifications: Entity<notifications::NotificationsStore>,
     /// Read aloud: the reading, and this window's voice and player.
@@ -213,6 +215,7 @@ impl Stores {
             app_settings: cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone())),
             interface: cx.new(|_| interface::InterfaceStore::new(rpc.clone())),
             memories: cx.new(|_| memories::MemoriesStore::new(rpc.clone())),
+            prompts: cx.new(|_| prompts::PromptsStore::new(rpc.clone())),
             speech: cx.new(|cx| speech::SpeechStore::new(rpc.clone(), connection.clone(), cx)),
             call: cx.new(|cx| call::CallStore::new(rpc.clone(), connection, cx)),
             calendar: cx.new(|_| calendar::CalendarStore::new(rpc.clone())),
@@ -255,6 +258,7 @@ impl Stores {
         let app_settings = cx.new(|_| app_settings::AppSettingsStore::new(rpc.clone()));
         let interface = cx.new(|_| interface::InterfaceStore::new(rpc.clone()));
         let memories = cx.new(|_| memories::MemoriesStore::new(rpc.clone()));
+        let prompts = cx.new(|_| prompts::PromptsStore::new(rpc.clone()));
         let notifications = cx.new(|_| notifications::NotificationsStore::new(rpc.clone()));
         let speech = {
             let connection = connection.clone();
@@ -297,6 +301,7 @@ impl Stores {
             app_settings,
             interface,
             memories,
+            prompts,
             notifications,
             speech,
             call,
@@ -317,6 +322,7 @@ impl Stores {
         app_settings::wire(&stores, cx);
         interface::wire(&stores, cx);
         memories::wire(&stores, cx);
+        prompts::wire(&stores, cx);
         notifications::wire(&stores, cx);
         speech::wire(&stores, cx);
         call::wire(&stores, cx);

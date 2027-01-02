@@ -774,7 +774,7 @@ void main() {
           'value',
         ).equals(const SettingsValue.text('Be brief.'));
 
-      // A save that fails puts back the prompt the server still has.
+      // One that fails keeps what was typed in the field, and says so. Retry saves it.
       api.updateFails = true;
       await act(
         container,
@@ -783,11 +783,29 @@ void main() {
         const SettingsValue.text('Be curt.'),
       );
       await pumpEventQueue();
-      check(_only(seen.last!).value)
-          .equals(const SettingsValue.text('Be brief.'));
+      List<(String, SettingsValue?)> rows() => [
+        for (final row in seen.last!.sections.single.rows)
+          (row.title, row.value),
+      ];
+      check(rows()).deepEquals([
+        (_s.errorMessage, null),
+        (_s.retry, null),
+        (_s.enterSystemPrompt, const SettingsValue.text('Be curt.')),
+      ]);
+      check(seen.last!.edited).isTrue();
+      check(
+        container.read(modelOwnPromptProvider('sample/writer')).value?.prompt,
+      ).equals('Be brief.');
       api
         ..updateFails = false
         ..saved.clear();
+      await act(container, pageId, 'model-prompt-retry:sample%2Fwriter', null);
+      await pumpEventQueue();
+      check(api.saved).deepEquals([('sample/writer', 'Be curt.')]);
+      check(_only(seen.last!).value)
+          .equals(const SettingsValue.text('Be curt.'));
+      api.saved.clear();
+      modelsRefreshed = 0;
 
       // From the moment the save starts, the page holds the text as it will
       // be kept, so what is typed after it is not taken for a change.
@@ -955,7 +973,7 @@ void main() {
       });
       final container = containerWith(api: api);
       final pageId = settingsModelPromptPageId('sample/writer');
-      final seen = follow(container, pageId);
+      follow(container, pageId);
       await pumpEventQueue();
 
       api
@@ -973,14 +991,16 @@ void main() {
       api.records['sample/writer']!['params'] = {'system': 'Changed.'};
       container.read(settingsPagesProvider).opened(pageId);
       await pumpEventQueue();
-      check(_only(seen.last!).value)
-          .equals(const SettingsValue.text('Changed.'));
+      check(
+        container.read(modelOwnPromptProvider('sample/writer')).value?.prompt,
+      ).equals('Changed.');
 
       api.updating!.complete();
       await saving;
       await pumpEventQueue();
-      check(_only(seen.last!).value)
-          .equals(const SettingsValue.text('Changed.'));
+      check(
+        container.read(modelOwnPromptProvider('sample/writer')).value?.prompt,
+      ).equals('Changed.');
     });
 
     test('a save that fails puts back the prompt when a read meanwhile '
@@ -994,7 +1014,7 @@ void main() {
       });
       final container = containerWith(api: api);
       final pageId = settingsModelPromptPageId('sample/writer');
-      final seen = follow(container, pageId);
+      follow(container, pageId);
       await pumpEventQueue();
 
       api
@@ -1017,8 +1037,9 @@ void main() {
       api.updating!.complete();
       await saving;
       await pumpEventQueue();
-      check(_only(seen.last!).value)
-          .equals(const SettingsValue.text('Be brief.'));
+      check(
+        container.read(modelOwnPromptProvider('sample/writer')).value?.prompt,
+      ).equals('Be brief.');
     });
 
     test('a read still on its way when a save fails is shown when it '
@@ -1032,7 +1053,7 @@ void main() {
       });
       final container = containerWith(api: api);
       final pageId = settingsModelPromptPageId('sample/writer');
-      final seen = follow(container, pageId);
+      follow(container, pageId);
       await pumpEventQueue();
 
       api
@@ -1061,8 +1082,51 @@ void main() {
         read.complete();
       }
       await pumpEventQueue();
+      check(
+        container.read(modelOwnPromptProvider('sample/writer')).value?.prompt,
+      ).equals('Changed.');
+    });
+
+    test('of two prompts asked for one after the other, the page has the '
+        'last, whatever becomes of the first', () async {
+      final api = server({
+        'sample/writer': {
+          'id': 'sample/writer',
+          'write_access': true,
+          'params': {'system': 'Be brief.'},
+        },
+      });
+      final container = containerWith(api: api);
+      final pageId = settingsModelPromptPageId('sample/writer');
+      final seen = follow(container, pageId);
+      await pumpEventQueue();
+      api
+        ..updating = Completer<void>()
+        ..updateFails = true;
+      Future<void> ask(String text) => act(
+        container,
+        pageId,
+        'model-system-prompt:sample%2Fwriter',
+        SettingsValue.text(text),
+      );
+      final first = ask('Be curt.');
+      await pumpEventQueue();
+      final second = ask('Be kind.');
+      await pumpEventQueue();
       check(_only(seen.last!).value)
-          .equals(const SettingsValue.text('Changed.'));
+          .equals(const SettingsValue.text('Be kind.'));
+      seen.clear();
+      api.updating!.complete();
+      await first;
+      api
+        ..updating = null
+        ..updateFails = false;
+      await second;
+      await pumpEventQueue();
+      for (final page in seen) {
+        check(_only(page!).value).equals(const SettingsValue.text('Be kind.'));
+      }
+      check(api.saved.last).equals(('sample/writer', 'Be kind.'));
     });
 
     test('a renewed sign-in keeps the field on the page, and the save '

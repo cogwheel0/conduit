@@ -30,6 +30,8 @@ export 'chat_data_settings_page.dart' show settingsChatDataPageId;
 export 'chat_model_settings_pages.dart'
     show
         isSettingsModelPromptPageId,
+        leftModelPromptPage,
+        modelPromptRefused,
         settingsDefaultModelPageId,
         settingsImageGenerationModelPageId,
         settingsModelPromptPageId,
@@ -153,6 +155,7 @@ final class SettingsPages {
   ]) {
     final owner = _owner();
     final int sentOn = visit ?? _ref.read(settingsPageOpensProvider(pageId));
+    final asked = askedModelPrompt(_ref, pageId, rowId, value);
     Future<void> apply() async {
       if (!_ref.mounted ||
           owner != _owner() ||
@@ -185,7 +188,7 @@ final class SettingsPages {
             window: window,
           );
         } else {
-          await actOnChatModelSettingsPage(_ref, pageId, rowId, value);
+          await actOnChatModelSettingsPage(_ref, pageId, rowId, value, asked);
         }
       } catch (error, stackTrace) {
         DebugLogger.error(
@@ -202,6 +205,13 @@ final class SettingsPages {
     // picker can stay open indefinitely, even after the window has gone.
     // Other visits and preference changes must still be able to proceed.
     if (pageId == settingsChatDataPageId && window != null) return apply();
-    return _queue = _queue.then((_) => apply());
+    return _queue = _queue.then((_) => apply()).whenComplete(() {
+      // Whatever kept it from being saved, its words are there again.
+      if (asked != null && _ref.mounted) {
+        _ref
+            .read(unsavedModelPromptsProvider.notifier)
+            .answered(asked, kept: false);
+      }
+    });
   }
 }

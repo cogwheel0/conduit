@@ -23,6 +23,7 @@ import 'package:conduit_core/services/connectivity_service.dart'
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_core/utils/model_system_prompt.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
+import 'after_write.dart';
 import 'package:dio/dio.dart' show DioException;
 import 'package:riverpod/riverpod.dart';
 
@@ -738,11 +739,25 @@ final class CoreSettingsService {
     );
   }
 
-  Future<ModelPrompt> setModelPrompt(ModelPromptEdit edit) async {
+  /// The last save of a model's prompt: each waits for the one before, so the one
+  /// asked for last is the one that stays.
+  Future<void> _promptSaves = Future<void>.value();
+
+  Future<ModelPrompt> setModelPrompt(ModelPromptEdit edit) {
     // Checked and written under one account: a switch while the record is
     // read writes nothing, to either account.
     final session = _container.read(openWebUiAuthSessionEpochProvider);
     final api = _requireApi();
+    final saved = _promptSaves.then((_) => _setModelPrompt(edit, session, api));
+    _promptSaves = saved.then<void>((_) {}, onError: (Object _) {});
+    return saved;
+  }
+
+  Future<ModelPrompt> _setModelPrompt(
+    ModelPromptEdit edit,
+    Object session,
+    ApiService api,
+  ) async {
     final current = await _modelPrompt(
       api,
       ModelPromptRef(modelId: edit.modelId),
@@ -771,7 +786,9 @@ final class CoreSettingsService {
     unawaited(
       _container.read(modelsProvider.notifier).refresh().catchError((_) {}),
     );
-    return _modelPrompt(api, ModelPromptRef(modelId: edit.modelId));
+    return afterWrite(
+      () => _modelPrompt(api, ModelPromptRef(modelId: edit.modelId)),
+    );
   }
 
   // ---- What the pages offer ----
