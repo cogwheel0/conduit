@@ -70,3 +70,38 @@ fn a_page_opens_at_its_top_and_back_finds_the_one_behind_where_it_was(cx: &mut T
     show(Tab::Direct, vcx);
     assert_eq!(show(Tab::Connections, vcx), connections);
 }
+
+/// Why a status was refused stands below a low window's edge: it comes into view. Opened
+/// again, the page begins at its top, though that still stands there.
+#[gpui_kit::test]
+fn an_answer_on_a_page_comes_into_view(cx: &mut TestAppContext) {
+    use crate::views::sheet::bench::drawn;
+    let low = px(300.);
+    let (view, vcx) = open_seeded(cx);
+    vcx.simulate_resize(gpui_kit::size(px(800.), low));
+    let shows = |tab: Tab, vcx: &mut gpui_kit::VisualTestContext| {
+        view.update(vcx, |v, cx| v.show_tab(tab, cx));
+        drawn(vcx);
+    };
+    shows(Tab::Profile, vcx);
+    let profile = view.update_in(vcx, |v, window, cx| v.profile_pane(window, cx));
+    let editable = serde_json::json!({"id": "u1", "name": "Avery", "statusEditable": true});
+    profile.update(vcx, |p, cx| {
+        p.profile = Some(serde_json::from_value(editable).unwrap());
+        cx.notify();
+    });
+    drawn(vcx);
+    profile.update(vcx, |p, cx| {
+        p.status_note = Some(false);
+        cx.notify();
+    });
+    drawn(vcx);
+    let why = |vcx: &mut gpui_kit::VisualTestContext| {
+        (vcx.debug_bounds("profile-status-error")).expect("why it was refused")
+    };
+    let said = why(vcx);
+    assert!(said.top() >= px(0.) && said.bottom() <= low, "{said:?}");
+    shows(Tab::Keyboard, vcx);
+    shows(Tab::Profile, vcx);
+    assert!(why(vcx).top() > low, "the page opened scrolled");
+}

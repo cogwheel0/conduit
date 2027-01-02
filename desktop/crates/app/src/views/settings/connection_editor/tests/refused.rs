@@ -2,7 +2,7 @@
 
 use gpui_kit::{TestAppContext, VisualTestContext, px, size};
 
-use super::{bench, draw_sheet, entry, methods, open, sheet};
+use super::{bench, draw_sheet, entry, methods, open, open_with, sheet};
 use crate::views::sheet::bench::{drawn, in_view, scrolled};
 
 /// What Save was refused for is in view in a window too low for the form, on every
@@ -83,19 +83,32 @@ fn each_refusal_is_heard(cx: &mut TestAppContext) {
     }
 }
 
-/// The question before a connection is deleted is one account's.
+/// The question before a connection is deleted is one account's: the list is told to
+/// delete it only for that one.
 #[gpui_kit::test]
 fn a_connection_is_deleted_for_the_account_that_was_asked(cx: &mut gpui_kit::TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use super::super::Change;
     use crate::stores::accounts::tests::other;
     use crate::views::sheet::bench::wrongly_asked;
     let mut wrong = vec![];
     for next in [None, Some(other())] {
-        let (daemon, stores, vcx) = bench(cx);
-        let sheet = open(&stores, Some(entry(true, true)), vcx);
-        let sent = || daemon.calls::<methods::IntegrationsSave>().len();
-        wrong.extend(wrongly_asked(&stores, next, sent, vcx, |vcx| {
-            sheet.update_in(vcx, |s, window, cx| s.delete(window, cx))
-        }));
+        let (_daemon, stores, vcx) = bench(cx);
+        let told = Rc::new(Cell::new(0));
+        let tells = told.clone();
+        let tell = Rc::new(move |change, _: &mut gpui_kit::App| {
+            tells.set(tells.get() + usize::from(matches!(change, Change::Delete(_))))
+        });
+        let sheet = open_with(&stores, Some(entry(true, true)), tell, vcx);
+        wrong.extend(wrongly_asked(
+            &stores,
+            next,
+            || told.get(),
+            vcx,
+            |vcx| sheet.update_in(vcx, |s, window, cx| s.delete(window, cx)),
+        ));
         vcx.update(|_, cx| sheet::dismiss(cx));
         vcx.run_until_parked();
     }

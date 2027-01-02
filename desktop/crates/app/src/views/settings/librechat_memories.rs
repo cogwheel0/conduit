@@ -44,13 +44,10 @@ const OWN: &str = "memories";
 /// A memory being written: a new one (`original` None) or an edit of the
 /// memory `original` names.
 pub struct LibreChatMemoryEditor {
-    /// Which editor this is: a Save's answer goes only to the editor that
-    /// sent it, never to one opened since.
-    id: u64,
     pub original: Option<String>,
-    pub saving: bool,
-    /// What the server said when it refused, or a plain failure.
-    pub error: Option<String>,
+    /// What the server said when it refused, or a plain failure, and which of these
+    /// it is: the same words can come again.
+    pub error: Option<(String, u64)>,
 }
 
 /// The LibreChat half of the Personalization pane.
@@ -61,8 +58,16 @@ pub struct LibreChatMemoriesView {
     pub key: Entity<InputState>,
     pub value: Entity<TextareaState>,
     pub editor: Option<LibreChatMemoryEditor>,
-    /// Editors opened so far (each takes the next id).
-    editors: u64,
+    /// The memories as last read.
+    said: Option<LibreChatMemories>,
+    /// Those being saved, by the number of their Save: shown over every list that
+    /// comes meanwhile.
+    saving: Vec<(u64, LibreChatMemoryEdit)>,
+    saves: u64,
+    /// How often an editor has been told why it wasn't saved.
+    errors: u64,
+    /// Refused while another editor was open: each is opened after it, with why.
+    unsaved: Vec<(LibreChatMemoryEdit, String)>,
     pub busy: bool,
     pub failed: bool,
     unread: Option<Unread>,
@@ -92,7 +97,11 @@ impl LibreChatMemoriesView {
             key,
             value,
             editor: None,
-            editors: 0,
+            said: None,
+            saving: vec![],
+            saves: 0,
+            errors: 0,
+            unsaved: vec![],
             busy: false,
             failed: false,
             unread: None,
@@ -108,27 +117,18 @@ impl LibreChatMemoriesView {
     pub fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.unread = self.unread.map(|_| Unread::AskedAgain);
         let call = self.rpc.call::<methods::LibrechatMemoriesList>(&NoParams);
-        self.run(call, None, window, cx);
+        self.run(call, window, cx);
     }
 
     /// Runs a `librechat.memories.*` call and shows the list it answers.
-    /// `saved` is an editor's Save: that editor's id, with what it sent.
-    /// The editor closes only while it still holds that, so words typed
-    /// meanwhile stay; another editor is never touched.
     fn run(
         &mut self,
         call: impl std::future::Future<Output = Result<LibreChatMemories, RpcError>> + 'static,
-        saved: Option<(u64, LibreChatMemoryEdit)>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let closes_editor = saved.is_some();
         self.busy = true;
         self.failed = false;
-        if closes_editor && let Some(e) = self.editor.as_mut() {
-            e.saving = true;
-            e.error = None;
-        }
         cx.notify();
         cx.spawn_in(
             window,
@@ -136,37 +136,12 @@ impl LibreChatMemoriesView {
                 let result = call.await;
                 let _ = this.update(cx, |s, cx| {
                     s.busy = false;
-                    let result = match result {
-                        Err(e) if was_written(&e) => Ok(None),
-                        result => result.map(Some),
-                    };
                     match result {
-                        Ok(list) => {
-                            s.take(list);
-                            if let Some((id, sent)) = &saved {
-                                if s.holds(*id, sent, cx) {
-                                    s.editor = None;
-                                } else if let Some(e) = s.editor.as_mut().filter(|e| e.id == *id) {
-                                    // The memory is saved under the key sent
-                                    // (made, or renamed): this editor's next
-                                    // Save updates it there.
-                                    e.original = Some(sent.key.clone());
-                                    e.saving = false;
-                                }
-                            }
-                        }
+                        Ok(list) => s.take(Some(list)),
+                        Err(e) if was_written(&e) => s.take(None),
                         Err(e) => {
                             log::warn!("librechat.memories: {e}");
-                            let sender = saved.as_ref().map(|(id, _)| *id);
-                            match s.editor.as_mut() {
-                                Some(editor) if Some(editor.id) == sender => {
-                                    editor.saving = false;
-                                    let l10n = cx.l10n().clone();
-                                    editor.error =
-                                        Some(refusal_text(l10n.artifact_save_failed(), &e, &l10n));
-                                }
-                                _ => s.failed = true,
-                            }
+                            s.failed = true;
                             if s.memories.is_none() {
                                 s.unread = Some(Unread::Failed);
                             }
@@ -182,7 +157,11 @@ impl LibreChatMemoriesView {
     /// The list a call answered, or none where a change was made and it could not be
     /// read after it.
     fn take(&mut self, mut list: Option<LibreChatMemories>) {
+        self.said = list.clone();
         if let Some(list) = &mut list {
+            for (_, edit) in &self.saving {
+                lay_over(&mut list.memories, edit);
+            }
             list.enabled = self.pressed.shown(OWN, list.enabled);
             self.leaving.hide(&mut list.memories, |m| &m.key);
         }
@@ -232,13 +211,6 @@ impl LibreChatMemoriesView {
         cx.notify();
     }
 
-    /// Editor `id` is open and still holds `sent`: the key and value sent.
-    fn holds(&self, id: u64, sent: &LibreChatMemoryEdit, cx: &App) -> bool {
-        self.editor.as_ref().is_some_and(|e| e.id == id)
-            && forms::text(&self.key, cx) == sent.key
-            && self.value.read(cx).value().trim() == sent.value
-    }
-
     /// Add Memory… (none) or Edit… on one.
     pub fn open_editor(
         &mut self,
@@ -246,11 +218,8 @@ impl LibreChatMemoriesView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.editors += 1;
         self.editor = Some(LibreChatMemoryEditor {
-            id: self.editors,
             original: memory.map(|m| m.key.clone()),
-            saving: false,
             error: None,
         });
         let key = memory.map(|m| m.key.clone()).unwrap_or_default();
@@ -267,11 +236,11 @@ impl LibreChatMemoriesView {
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
-        let id = editor.id;
         let key = forms::text(&self.key, cx);
         let value = self.value.read(cx).value().trim().to_string();
         if key.is_empty() {
-            editor.error = Some(cx.l10n().libre_chat_memory_key_required());
+            self.errors += 1;
+            editor.error = Some((cx.l10n().libre_chat_memory_key_required(), self.errors));
             cx.notify();
             return;
         }
@@ -283,8 +252,77 @@ impl LibreChatMemoriesView {
             key,
             value,
         };
+        self.send_save(edit, window, cx);
+    }
+
+    /// Shown in the list at once, the editor gone. Refused, the list is as it was, and
+    /// the editor is there again with what was typed and the reason.
+    fn send_save(
+        &mut self,
+        edit: LibreChatMemoryEdit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let call = self.rpc.call::<methods::LibrechatMemoriesSave>(&edit);
-        self.run(call, Some((id, edit)), window, cx);
+        self.saves += 1;
+        let number = self.saves;
+        if let Some(list) = &mut self.memories {
+            lay_over(&mut list.memories, &edit);
+        }
+        self.saving.push((number, edit.clone()));
+        self.editor = None;
+        self.open_unsaved(window, cx);
+        cx.notify();
+        cx.spawn_in(
+            window,
+            async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
+                let result = call.await;
+                let _ = this.update_in(cx, |s, window, cx| {
+                    s.saving.retain(|(n, _)| *n != number);
+                    match result {
+                        Ok(list) => s.take(Some(list)),
+                        Err(e) if was_written(&e) => s.take(None),
+                        Err(e) => {
+                            log::warn!("librechat.memories.save: {e}");
+                            if s.said.is_some() {
+                                let said = s.said.clone();
+                                s.take(said);
+                            }
+                            let l10n = cx.l10n().clone();
+                            let why = refusal_text(l10n.artifact_save_failed(), &e, &l10n);
+                            s.unsaved.push((edit, why));
+                            s.open_unsaved(window, cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            },
+        )
+        .detach();
+    }
+
+    /// Opens the editor with what was refused, unless one is open.
+    fn open_unsaved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor.is_some() || self.unsaved.is_empty() {
+            return;
+        }
+        let (edit, why) = self.unsaved.remove(0);
+        let memory = LibreChatMemoryDto {
+            key: edit.key,
+            value: edit.value,
+            token_count: 0,
+            updated_ms: None,
+        };
+        self.open_editor(Some(&memory), window, cx);
+        // A memory that is gone by now can still be one of its own.
+        let original = edit.original_key.filter(|key| {
+            (self.memories.iter().flat_map(|list| &list.memories)).any(|memory| memory.key == *key)
+        });
+        self.errors += 1;
+        self.editor = Some(LibreChatMemoryEditor {
+            original,
+            error: Some((why, self.errors)),
+        });
     }
 
     /// Delete…: asks with a sheet, as the phone does.
@@ -400,11 +438,10 @@ impl LibreChatMemoriesView {
                 .child(Textarea::new(&self.value))
                 .into_any_element(),
         ];
-        let footer = editor
-            .error
-            .clone()
-            .unwrap_or_else(|| l10n.memory_editor_description());
-        let can_save = !self.value.read(cx).value().trim().is_empty() && !editor.saving;
+        let error = (editor.error.clone()).map(|(why, number)| {
+            forms::form_error_answered("librechat-memory-error", why, number, cx)
+        });
+        let can_save = !self.value.read(cx).value().trim().is_empty();
         div()
             .flex()
             .flex_col()
@@ -415,17 +452,19 @@ impl LibreChatMemoriesView {
                 } else {
                     l10n.add_memory()
                 },
-                Some(footer.into()),
+                Some(l10n.memory_editor_description().into()),
                 rows,
                 cx,
             ))
+            .children(error)
             .child(controls::buttons(vec![
                 Button::new("librechat-memory-cancel", l10n.cancel())
                     .on_click(Rc::new({
                         let view = view.clone();
-                        move |_, _, cx| {
+                        move |_, window, cx| {
                             let _ = view.update(cx, |v, cx| {
                                 v.editor = None;
+                                v.open_unsaved(window, cx);
                                 cx.notify();
                             });
                         }
@@ -602,6 +641,28 @@ impl Render for LibreChatMemoriesView {
     }
 }
 
+/// `memories` once `edit` is saved: on top, as the server lists them. As they are where
+/// it would be refused, for a key that is taken or a memory that is gone.
+fn lay_over(memories: &mut Vec<LibreChatMemoryDto>, edit: &LibreChatMemoryEdit) {
+    let at = (edit.original_key.as_ref())
+        .and_then(|key| memories.iter().position(|memory| memory.key == *key));
+    let taken = (memories.iter().enumerate())
+        .any(|(index, memory)| memory.key == edit.key && Some(index) != at);
+    if taken || edit.original_key.is_some() && at.is_none() {
+        return;
+    }
+    let edited = at.map(|at| memories.remove(at));
+    memories.insert(
+        0,
+        LibreChatMemoryDto {
+            key: edit.key.clone(),
+            value: edit.value.clone(),
+            token_count: edited.as_ref().map_or(0, |memory| memory.token_count),
+            updated_ms: edited.and_then(|memory| memory.updated_ms),
+        },
+    );
+}
+
 /// Whether `app`'s session shows LibreChat's memories: a LibreChat account
 /// in charge whose role may read them.
 pub fn shown(stores: &Stores, cx: &App) -> bool {
@@ -740,123 +801,79 @@ mod tests {
         assert_eq!(shown(vcx), Some(true));
     }
 
-    /// Words typed while a Save is out stay: the answer closes the editor
-    /// only when it still holds what was sent.
+    /// A memory saved is in the list at the press, over one read meanwhile too, and its
+    /// editor is gone. Refused, both are as they were, with the reason; while another
+    /// editor is open, that one first.
     #[gpui_kit::test]
-    fn words_typed_while_a_memory_saves_stay(cx: &mut TestAppContext) {
+    fn a_memory_saved_shows_at_once(cx: &mut TestAppContext) {
         let daemon = FakeDaemon::new();
-        daemon.returns::<methods::LibrechatMemoriesList>(LibreChatMemories::default());
-        daemon.returns::<methods::LibrechatMemoriesSave>(LibreChatMemories::default());
+        let list = |rows: &[(&str, &str)]| LibreChatMemories {
+            memories: (rows.iter())
+                .map(|(key, value)| {
+                    serde_json::from_value(serde_json::json!({"key": key, "value": value}))
+                })
+                .collect::<Result<_, _>>()
+                .unwrap(),
+            ..Default::default()
+        };
+        daemon.returns::<methods::LibrechatMemoriesList>(list(&[("home", "x"), ("work", "y")]));
+        let refused = || RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        daemon.once::<methods::LibrechatMemoriesSave>(Err(refused()));
+        daemon.once::<methods::LibrechatMemoriesSave>(Ok(list(&[("job", "z"), ("home", "x")])));
         cx.update(crate::views::test_globals);
         let stores = stores_of(&daemon, cx);
         let (view, vcx) =
             cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
         vcx.run_until_parked();
-        let held = daemon.hold::<methods::LibrechatMemoriesSave>();
-        view.update_in(vcx, |v, window, cx| {
-            v.open_editor(None, window, cx);
-            v.key
-                .update(cx, |s, cx| s.set_value("trail_notes", window, cx));
-            v.value
-                .update(cx, |s, cx| s.set_value("Ridge loop", window, cx));
-            v.save(window, cx);
-            v.value.update(cx, |s, cx| {
-                s.set_value("Ridge loop, then the lake", window, cx)
-            });
-        });
-        held.release();
-        vcx.run_until_parked();
-        view.read_with(vcx, |v, cx| {
-            assert!(v.editor.is_some(), "the editor closed over the newer words");
-            assert_eq!(v.value.read(cx).value(), "Ridge loop, then the lake");
-            assert!(!v.editor.as_ref().unwrap().saving, "Save stays busy");
-        });
-        // Saved again: the memory made by the first Save is updated, not
-        // made a second time.
-        view.update_in(vcx, |v, window, cx| v.save(window, cx));
-        vcx.run_until_parked();
-        let sent = |daemon: &FakeDaemon| {
-            daemon
-                .calls::<methods::LibrechatMemoriesSave>()
-                .last()
-                .map(|p| p["originalKey"].clone())
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            view.read_with(vcx, |v, _| {
+                let rows = (v.memories.iter().flat_map(|m| &m.memories))
+                    .map(|m| format!("{}={}", m.key, m.value));
+                rows.collect::<Vec<_>>().join(" ")
+            })
         };
-        assert_eq!(
-            sent(&daemon),
-            Some(serde_json::json!("trail_notes")),
-            "the second Save made the memory again"
-        );
-
-        // A rename with words typed while it saves: the next Save goes to
-        // the new key.
+        let types = |key: &str, value: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            view.update_in(vcx, |v, window, cx| {
+                v.key.update(cx, |s, cx| s.set_value(key, window, cx));
+                v.value.update(cx, |s, cx| s.set_value(value, window, cx));
+                v.save(window, cx);
+            });
+        };
         let held = daemon.hold::<methods::LibrechatMemoriesSave>();
         view.update_in(vcx, |v, window, cx| {
-            let memory = LibreChatMemoryDto {
-                key: "old_key".into(),
-                value: "Lake loop".into(),
-                token_count: 2,
-                updated_ms: None,
-            };
-            v.open_editor(Some(&memory), window, cx);
-            v.key
-                .update(cx, |s, cx| s.set_value("lake_notes", window, cx));
-            v.save(window, cx);
-            v.value
-                .update(cx, |s, cx| s.set_value("Lake loop, twice", window, cx));
+            let work = v.memories.as_ref().unwrap().memories[1].clone();
+            v.open_editor(Some(&work), window, cx);
         });
-        held.release();
-        vcx.run_until_parked();
-        view.update_in(vcx, |v, window, cx| v.save(window, cx));
-        vcx.run_until_parked();
-        assert_eq!(
-            sent(&daemon),
-            Some(serde_json::json!("lake_notes")),
-            "the next Save went to the old key"
-        );
-
-        // A new memory's Save (A) is out; the opt-out switch answers
-        // meanwhile; Cancel, Add Memory… (B), and B's own Save goes out too.
-        // A's answer leaves B a new memory, still saving, with no error.
-        daemon.returns::<methods::LibrechatMemoriesSetEnabled>(LibreChatMemories::default());
-        let held = daemon.hold::<methods::LibrechatMemoriesSave>();
+        types("job", "z", vcx);
+        assert_eq!(shown(vcx), "job=z home=x");
         view.update_in(vcx, |v, window, cx| {
-            v.open_editor(None, window, cx);
-            v.key
-                .update(cx, |s, cx| s.set_value("camp_notes", window, cx));
-            v.value
-                .update(cx, |s, cx| s.set_value("Tent by the lake", window, cx));
-            v.save(window, cx);
-            v.set_enabled(false, cx);
+            assert!(v.editor.is_none());
+            v.refresh(window, cx);
         });
         vcx.run_until_parked();
-        view.update_in(vcx, |v, window, cx| {
-            // Cancel, then Add Memory… again.
-            v.editor = None;
-            v.open_editor(None, window, cx);
-            v.key
-                .update(cx, |s, cx| s.set_value("gear_notes", window, cx));
-            v.value
-                .update(cx, |s, cx| s.set_value("Stove and fuel", window, cx));
-            v.save(window, cx);
-        });
+        assert_eq!(shown(vcx), "job=z home=x", "a list from before it");
+        view.update_in(vcx, |v, window, cx| v.open_editor(None, window, cx));
         held.release_one();
         vcx.run_until_parked();
+        assert_eq!(shown(vcx), "home=x work=y", "refused");
         view.read_with(vcx, |v, _| {
-            let b = v.editor.as_ref().expect("the new editor closed");
-            assert_eq!(
-                b.original, None,
-                "the new editor took the first memory's key"
-            );
-            assert!(b.saving, "the new editor's Save no longer shows as out");
-            assert_eq!(b.error, None);
+            let open = v.editor.as_ref().expect("the other editor");
+            assert_eq!((&open.original, &open.error), (&None, &None));
         });
-        held.release();
+
+        // A key that is taken isn't shown. That editor gone, the refused one is there.
+        types("home", "again", vcx);
+        assert_eq!(shown(vcx), "home=x work=y");
+        view.read_with(vcx, |v, cx| {
+            let open = v.editor.as_ref().expect("the refused one");
+            assert_eq!(open.original.as_deref(), Some("work"));
+            assert!(open.error.is_some());
+            assert_eq!(forms::text(&v.key, cx), "job");
+            assert_eq!(v.value.read(cx).value(), "z");
+        });
+        drop(held);
         vcx.run_until_parked();
-        assert_eq!(
-            sent(&daemon),
-            Some(serde_json::Value::Null),
-            "the new memory's Save went to the closed editor's memory"
-        );
+        assert!(vcx.debug_bounds("librechat-memory-error").is_some());
     }
 
     /// A memory deleted is gone at the press, over a list read meanwhile too, and back in

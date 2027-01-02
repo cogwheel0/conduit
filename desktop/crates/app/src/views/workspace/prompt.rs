@@ -112,6 +112,8 @@ pub struct PromptEditor {
     pub history: Option<WorkspacePromptHistory>,
     /// The versions deleted here that the daemon has not answered for.
     leaving: Leaving<WorkspacePromptVersion>,
+    /// The version being made the live one, and the one that the server has.
+    live: Option<(String, Option<String>)>,
     history_failed: bool,
     initial: PromptForm,
     /// The command was typed, so the name no longer fills it.
@@ -204,6 +206,7 @@ impl PromptEditor {
             preview: None,
             history: None,
             leaving: Leaving::default(),
+            live: None,
             history_failed: false,
             initial: PromptForm::default(),
             command_typed: false,
@@ -280,9 +283,19 @@ impl PromptEditor {
         cx.notify();
     }
 
+    /// What was asked for and isn't answered yet, over the history as it was read.
     fn hide_leaving(&mut self) {
         if let Some(history) = &mut self.history {
             self.leaving.hide(&mut history.versions, |v| &v.id);
+        }
+        if let Some((id, _)) = self.live.clone() {
+            self.mark_live(Some(&id));
+        }
+    }
+
+    fn mark_live(&mut self, id: Option<&str>) {
+        for version in self.history.iter_mut().flat_map(|h| &mut h.versions) {
+            version.production = Some(version.id.as_str()) == id;
         }
     }
 
@@ -550,6 +563,16 @@ impl PromptEditor {
                 cx.notify();
             }
             "production" => {
+                // Marked at once; refused, the one before is.
+                let said = match self.live.take() {
+                    Some((_, said)) => said,
+                    None => self.production_version().map(|v| v.id),
+                };
+                let id = version.id.clone();
+                self.live = Some((id.clone(), said));
+                self.mark_live(Some(&id));
+                self.failure = None;
+                cx.notify();
                 let call = self.rpc.call::<methods::WorkspacePromptSetVersion>(
                     &WorkspacePromptVersionRef {
                         prompt_id,
@@ -562,6 +585,16 @@ impl PromptEditor {
                     let _ = handle.update(cx, |_, window, cx| {
                         let _ = this.update(cx, |s, cx| {
                             let l = cx.l10n().clone();
+                            // Another one was asked for since: that one's answer counts.
+                            let said = match &mut s.live {
+                                Some((wanted, said)) if *wanted != id => {
+                                    if result.is_ok() {
+                                        *said = Some(id);
+                                    }
+                                    return;
+                                }
+                                live => live.take().and_then(|(_, said)| said),
+                            };
                             match result {
                                 Ok(detail) => {
                                     if !s.is_dirty(cx) {
@@ -580,6 +613,7 @@ impl PromptEditor {
                                 }
                                 Err(e) => {
                                     log::warn!("workspace.promptSetVersion: {e}");
+                                    s.mark_live(said.as_deref());
                                     s.failure = Some(editor::failure_text(&e, &l));
                                 }
                             }
@@ -1284,6 +1318,52 @@ mod tests {
                 .is_empty(),
             "Avery's version was deleted under Blake"
         );
+    }
+
+    /// A version made the live one is marked at the press, over a history read meanwhile,
+    /// and the one before is again where that is refused.
+    #[gpui_kit::test]
+    fn a_version_is_live_at_once(cx: &mut gpui_kit::TestAppContext) {
+        use crate::views::workspace::editor::bench;
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::WorkspaceGet>(bench::detail(
+            WorkspaceKind::Prompts,
+            serde_json::json!({"id": "p1", "command": "trail", "name": "Trail",
+                               "content": "Plan a hike", "tags": [], "active": true,
+                               "production": true}),
+        ));
+        daemon.on::<methods::WorkspacePromptHistory>(|_| {
+            Ok(serde_json::json!({"promptId": "p1", "versions": [
+                {"id": "v3", "production": true}, {"id": "v2"}, {"id": "v1"},
+            ]}))
+        });
+        daemon.once::<methods::WorkspacePromptSetVersion>(Err(conduit_daemon::protocol::error(
+            "server.error",
+            "no",
+        )));
+        let editor = vcx.update(|window, cx| {
+            let parent = WeakEntity::new_invalid();
+            let id = Some("p1".into());
+            cx.new(|cx| PromptEditor::new(stores, parent, id, bench::manage(), window, cx))
+        });
+        vcx.run_until_parked();
+        let live = |vcx: &mut gpui_kit::VisualTestContext| {
+            editor.read_with(vcx, |e, _| e.production_version().map(|v| v.id))
+        };
+        let held = daemon.hold::<methods::WorkspacePromptSetVersion>();
+        vcx.update(|window, cx| {
+            editor.update(cx, |e, cx| {
+                e.version_command("production", "v1", window, cx)
+            })
+        });
+        assert_eq!(live(vcx).as_deref(), Some("v1"));
+        editor.update(vcx, |e, cx| e.load_history(cx));
+        vcx.run_until_parked();
+        assert_eq!(live(vcx).as_deref(), Some("v1"), "a history read meanwhile");
+        drop(held);
+        vcx.run_until_parked();
+        assert_eq!(live(vcx).as_deref(), Some("v3"), "refused");
+        editor.read_with(vcx, |e, _| assert!(e.failure.is_some()));
     }
 
     /// A version deleted is gone with the yes, over a history read meanwhile, and back

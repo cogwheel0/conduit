@@ -1456,7 +1456,9 @@ mod on_their_way;
 mod scroll;
 mod with_account;
 
-pub(crate) use answers::{answer_place, asked, field_place, field_refused, show_answers};
+pub(crate) use answers::{
+    answer_place, asked, field_place, field_refused, show_answers, show_answers_of,
+};
 pub use on_their_way::{hold_quit, holds_quit, make_way, quit_waits};
 pub use scroll::{reveal, scroll_to};
 pub use with_account::{close_with_account, close_with_open_web_ui};
