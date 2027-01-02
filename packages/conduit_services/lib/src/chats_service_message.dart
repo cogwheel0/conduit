@@ -11,6 +11,8 @@ extension _ChatsServiceMessage on ChatsService {
   ChatMessageDto _message(
     core.ChatMessage message, {
     required String chatId,
+    // Of the whole answer, for the last of its messages.
+    required List<core.ChatStatusUpdate> tools,
     required bool hermesIsHere,
     required int index,
     required AnswerPresentations answers,
@@ -95,7 +97,7 @@ extension _ChatsServiceMessage on ChatsService {
             blocks: MessageBlocks.opened(
               parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
               opening,
-              ofHermes: false,
+              shown: const [],
               hermesIsHere: hermesIsHere,
             ),
             artifacts:
@@ -131,7 +133,9 @@ extension _ChatsServiceMessage on ChatsService {
         MessageBlocks.opened(
           parsedMessage?.blocks ?? const <MessageBlockDto>[],
           opening,
-          ofHermes: isAnswerOfHermes(conversation, message, chatId: chatId),
+          shown: isAnswerOfHermes(conversation, message, chatId: chatId)
+              ? hermesShown(tools)
+              : const [],
           hermesIsHere: hermesIsHere,
         ),
       ),

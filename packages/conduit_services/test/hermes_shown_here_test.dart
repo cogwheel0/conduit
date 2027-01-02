@@ -53,6 +53,12 @@ void main() {
           'content': jsonEncode({'success': true, 'url': target}),
           'timestamp': 1767000003,
         },
+        {
+          'id': 4,
+          'role': 'assistant',
+          'content': 'The tides are on the board.',
+          'timestamp': 1767000004,
+        },
       ];
       gateway.rest['GET /api/sessions'] = (_, _) => (
         200,
@@ -89,12 +95,17 @@ void main() {
               legacyToken: 'token',
             ),
           )).savedId!;
-      Future<List<HermesShownDto>> shown() async => [
-        for (final message in (await chats.get(
-          'local:hermes_sess-1',
-        ))!.messages)
-          for (final block in message.blocks) ...?block.hermesShown,
-      ];
+      // It stands under the answer's words, which Hermes stores as a message
+      // after the one that called the tool.
+      Future<List<HermesShownDto>> shown() async {
+        final messages = (await chats.get('local:hermes_sess-1'))!.messages;
+        check([
+          for (final message in messages)
+            [for (final block in message.blocks) block.kind.name].join(' '),
+        ]).deepEquals(['', 'status', 'text hermesShown']);
+        return messages.last.blocks.last.hermesShown!;
+      }
+
       const opens = [
         HermesShownDto(target: target, place: HermesShownPlaceDto.web),
       ];

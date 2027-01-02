@@ -264,43 +264,70 @@ final class MessageBlocks {
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));
 
   /// [blocks] with what a click on their notes and canvases does by [opening],
-  /// and on what Hermes wanted to show by [hermesIsHere]; that goes where the
-  /// answer isn't [ofHermes]. Asked as they are sent, and never kept: it changes
+  /// and with what Hermes wanted to show, [shown], where that is by
+  /// [hermesIsHere]: under the answer's words, those of its last message where it
+  /// has several. None where the answer isn't Hermes's or goes on below; null for
+  /// what [blocks] have of it. Asked as they are sent, and never kept: it changes
   /// while an answer doesn't.
   static List<MessageBlockDto> opened(
     List<MessageBlockDto> blocks,
     MadeItemOpening opening, {
-    required bool ofHermes,
+    required List<HermesShown>? shown,
     required bool hermesIsHere,
-  }) =>
-      !blocks.any(
-        (block) => block.madeItems != null || block.hermesShown != null,
-      )
-      ? blocks
-      : List<MessageBlockDto>.unmodifiable([
-          for (final block in blocks)
-            if (block.hermesShown != null) ...[
-              if (ofHermes) _placed(block, hermesIsHere: hermesIsHere),
-            ] else
-              block.madeItems == null
-                  ? block
-                  : block.copyWith(
-                      madeItems: [
-                        for (final item in block.madeItems!)
-                          switch (item.kind) {
-                            MadeItemKindDto.note => item.copyWith(
-                              opens: opening.opens(MadeItemKind.note),
-                            ),
-                            MadeItemKindDto.canvas => item.copyWith(
-                              opens: opening.opens(MadeItemKind.canvas),
-                              webAddress: opening
-                                  .canvasAddress(item.id)
-                                  ?.toString(),
-                            ),
-                          },
-                      ],
-                    ),
-        ]);
+  }) {
+    final had = blocks.any((block) => block.hermesShown != null);
+    if (!had &&
+        (shown == null || shown.isEmpty) &&
+        !blocks.any((block) => block.madeItems != null)) {
+      return blocks;
+    }
+    final line = shown == null
+        ? blocks.where((block) => block.hermesShown != null).firstOrNull
+        : shown.isEmpty
+        ? null
+        : _toDto(AssistantHermesShownBlock(shown));
+    final result = [
+      for (final block in blocks)
+        if (block.hermesShown == null)
+          block.madeItems == null ? block : _openedItems(block, opening),
+    ];
+    if (line != null) {
+      final below = result.indexWhere((block) => _underIt.contains(block.kind));
+      result.insert(
+        below < 0 ? result.length : below,
+        _placed(line, hermesIsHere: hermesIsHere),
+      );
+    }
+    return List<MessageBlockDto>.unmodifiable(result);
+  }
+
+  /// What comes after an answer's words and what it made
+  /// ([AssistantBlock]'s order).
+  static const _underIt = {
+    MessageBlockKind.error,
+    MessageBlockKind.codeExecution,
+    MessageBlockKind.changedFiles,
+    MessageBlockKind.sources,
+    MessageBlockKind.followUps,
+  };
+
+  static MessageBlockDto _openedItems(
+    MessageBlockDto block,
+    MadeItemOpening opening,
+  ) => block.copyWith(
+    madeItems: [
+      for (final item in block.madeItems!)
+        switch (item.kind) {
+          MadeItemKindDto.note => item.copyWith(
+            opens: opening.opens(MadeItemKind.note),
+          ),
+          MadeItemKindDto.canvas => item.copyWith(
+            opens: opening.opens(MadeItemKind.canvas),
+            webAddress: opening.canvasAddress(item.id)?.toString(),
+          ),
+        },
+    ],
+  );
 
   static MessageBlockDto _placed(
     MessageBlockDto block, {

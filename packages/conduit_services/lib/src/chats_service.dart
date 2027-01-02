@@ -3468,6 +3468,10 @@ final class ChatsService {
         _message(
           messages[i],
           chatId: chatId,
+          tools: [
+            for (final id in places.parts[messages[i].id] ?? const <String>[])
+              ...?rowById[id]?.statusHistory,
+          ],
           hermesIsHere: hermesIsHere,
           index: i,
           answers: answers,

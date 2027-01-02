@@ -119,7 +119,7 @@ extension _TurnColumns on TurnsService {
       return MessageBlocks.opened(
         named,
         const MadeItemOpening(notes: false, webClient: null),
-        ofHermes: false,
+        shown: const [],
         hermesIsHere: false,
       );
     }
@@ -127,13 +127,18 @@ extension _TurnColumns on TurnsService {
     return MessageBlocks.opened(
       named,
       session.scope.container.read(madeItemOpeningProvider),
-      ofHermes:
+      shown:
           answer != null &&
-          isAnswerOfHermes(
-            session.scope.conversation,
-            answer,
-            chatId: turn.chatId,
-          ),
+              isAnswerOfHermes(
+                session.scope.conversation,
+                answer,
+                chatId: turn.chatId,
+              )
+          ? hermesShown(
+              toolsOfAnswerEndingAt(session.scope.messages, answer.id) ??
+                  answer.statusHistory,
+            )
+          : const [],
       hermesIsHere: session.scope.container.read(hermesIsHereProvider),
     );
   }
@@ -322,8 +327,8 @@ extension _TurnColumns on TurnsService {
         MessageBlocks.opened(
           blocks.blocks,
           _container.read(madeItemOpeningProvider),
-          // What wasn't has gone from them as it ended.
-          ofHermes: true,
+          // As it was told when it ended.
+          shown: null,
           hermesIsHere: _container.read(hermesIsHereProvider),
         ),
       ),
