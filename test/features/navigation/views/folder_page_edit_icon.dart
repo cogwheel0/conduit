@@ -80,7 +80,7 @@ void _editIconTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Edit Folder'));
     await tester.pumpAndSettle();
-    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final field = find.byKey(const ValueKey<String>('folder-edit-name-field'));
     await tester.enterText(field, '');
@@ -88,8 +88,8 @@ void _editIconTests() {
     expect(tester.takeException(), isNull);
     final hints = find.descendant(of: field, matching: find.text('Folder Name'));
     final heights = [for (final it in hints.evaluate()) it.size!.height]..sort();
-    // Two lines of the test font: it isn't cut at the end of the first.
-    expect(heights.last, greaterThan(1.5 * 16 * 2));
+    // Two lines: it isn't cut at the end of the first.
+    expect(heights.last, greaterThan(1.5 * 16 * 3));
     expect(heights.last, lessThanOrEqualTo(tester.getSize(field).height));
     await tester.enterText(field, 'Garden\nplans');
     expect(tester.widget<TextField>(field).controller!.text, 'Gardenplans');

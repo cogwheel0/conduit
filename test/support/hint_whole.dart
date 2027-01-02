@@ -3,7 +3,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// That [field] shows [hint] on more than one line, none of it cut, and that what is
-/// typed in it stays one line.
+/// typed in it stays one line. The hint has to wrap in real letters as well, which are
+/// narrower than the test font's: another test of the run can have loaded them.
 Future<void> expectHintWhole(
   WidgetTester tester,
   Finder field,

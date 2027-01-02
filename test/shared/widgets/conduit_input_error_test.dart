@@ -120,7 +120,8 @@ void main() {
     );
   }
 
-  // Five lines in the test font.
+  // Five lines in the test font, two in a real one: a file before this one can have
+  // loaded that.
   const hint = 'Dein Standard (durch Kommas getrennt)';
   final hinted =
       <String, Widget Function(ValueChanged<String>, ValueChanged<String>)>{
@@ -172,7 +173,7 @@ void main() {
           ),
         );
         expect(shown.didExceedMaxLines, isFalse);
-        expect(shown.size.height, greaterThan(3.5 * 16 * 3.1));
+        expect(shown.size.height, greaterThan(1.5 * 16 * 3.1));
         expect(shown.size.width, lessThanOrEqualTo(620));
         final field = tester.getRect(box);
         final hintBox = tester.getRect(find.textContaining(hint));
@@ -238,7 +239,7 @@ void main() {
   testWidgets(
     'at a large text size a dialog that asks for a line shows its hint whole',
     (tester) async {
-      tester.view.physicalSize = const Size(900, 1800);
+      tester.view.physicalSize = const Size(500, 1800);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       late BuildContext page;

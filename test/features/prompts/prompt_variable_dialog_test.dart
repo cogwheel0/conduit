@@ -79,8 +79,8 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final variables = const PromptVariableParser().parse(
-      'Plant {{what | text:placeholder="Which plants go there"}} in '
-      '{{rows | number:placeholder="How many rows"}} rows.',
+      'Plant {{what | text:placeholder="Which plants go there, by name"}} in '
+      '{{rows | number:placeholder="How many rows fit in there"}} rows.',
     );
     late BuildContext page;
     await tester.pumpWidget(
@@ -103,11 +103,11 @@ void main() {
     ).ignore();
     await tester.pumpAndSettle();
     final fields = find.byType(TextFormField);
-    await expectHintWhole(tester, fields.first, 'Which plants go there');
+    await expectHintWhole(tester, fields.first, 'Which plants go there, by name');
     await expectHintWhole(
       tester,
       fields.last,
-      'How many rows',
+      'How many rows fit in there',
       types: '1\n2',
       typed: '12',
     );

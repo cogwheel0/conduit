@@ -178,7 +178,17 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final container = await _container(
-      inventoryLoader: (server) async => _inventory(server),
+      inventoryLoader: (server) async => _inventory(
+        server,
+        arguments: const [
+          DirectMcpPromptArgument(
+            name: 'topic',
+            label: 'Topic',
+            description: 'What to explain, in a few words',
+            required: true,
+          ),
+        ],
+      ),
       promptLoader: (server, prompt, arguments, signal) async =>
           DirectMcpPromptPreview(messages: const []),
       resourceLoader: (server, resource, signal) async =>
@@ -195,7 +205,7 @@ void main() {
     await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
     await tester.pumpAndSettle();
     final topic = find.byKey(const Key('direct-mcp-argument-topic'));
-    await expectHintWhole(tester, topic, 'What to explain');
+    await expectHintWhole(tester, topic, 'What to explain, in a few words');
     expect(tester.takeException(), isNull);
   });
 
