@@ -21,6 +21,9 @@ final class ScriptedOpenAi {
   final List<List<Map<String, dynamic>>> requests =
       <List<Map<String, dynamic>>>[];
 
+  /// The same requests, whole.
+  final List<Map<String, dynamic>> bodies = <Map<String, dynamic>>[];
+
   /// How many of the next questions are refused, as `fail` is.
   int refusals = 0;
 
@@ -98,6 +101,7 @@ final class ScriptedOpenAi {
         jsonDecode(await utf8.decodeStream(request)) as Map<String, dynamic>;
     final messages = (body['messages'] as List).cast<Map<String, dynamic>>();
     requests.add(messages);
+    bodies.add(body);
     final question = _text(
       messages.lastWhere((m) => m['role'] == 'user')['content'],
     ).trim();

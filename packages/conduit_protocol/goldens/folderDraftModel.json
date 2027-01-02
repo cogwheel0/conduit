@@ -4,6 +4,7 @@
     "fake-model",
     "other-model"
   ],
+  "fromAccount": false,
   "missing": false,
   "compare": true,
   "comparisonFallback": true

@@ -30,7 +30,7 @@ row.
 | Why a recording was not turned into text, for a server saved with `http` that takes files at `https` only (`RecordingDto.failureNeedsHttps`, `httpsOnly` in the answer to `recordings.transcribe`) | #2050 | The chat page says that the transcription failed. Say `serverTakesFilesHttpsOnly`, as Flutter's message box does. |
 | Server files that could not be listed | #3210 | The chat page only says so. Show the list's sheet with Retry, which fills by itself once the server answers, as Flutter's `ServerFilePickerSheet` does. |
 | Settings | A native sheet that Flutter app code describes | Its description from the core, over the protocol. |
-| Folder page | No | The whole page, including paged knowledge search through `composer.knowledge` and a new draft that uses both saved models when `folders.draftModel` returns `compare` and explains a partial fallback when it returns `comparisonFallback`. |
+| Folder page | No | The whole page, including paged knowledge search through `composer.knowledge` and a new draft that uses both saved models when `folders.draftModel` returns `compare` and explains a partial fallback when it returns `comparisonFallback`. With `fromAccount` the model is the account's, not the folder's: ask again on `models.changed`, and with none returned send nothing rather than take what New Chat is on. |
 | Sign-in, adding a server, the backend chooser, connection issues | No | All of it. |
 | Notes | No | All of it. |
 | Channels | No | All of it. |

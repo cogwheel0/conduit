@@ -344,7 +344,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto FolderChangeRefused': 0x3d6ec48380ff,
   'dto FolderContents': 0x4e5b21ccc10c,
   'dto FolderCreated': 0xf8f1a2799393,
-  'dto FolderDraftModel': 0x7236f9272cc0,
+  'dto FolderDraftModel': 0x4ae08ec01084,
   'dto FolderIconChoice': 0xdd1748e26130,
   'dto FolderKnowledgeItem': 0xd4e5eb26aa3d,
   'dto FolderModelChoice': 0x2897f52167ce,

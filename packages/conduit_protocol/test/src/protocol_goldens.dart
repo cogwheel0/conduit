@@ -11675,6 +11675,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "fake-model",
     "other-model"
   ],
+  "fromAccount": false,
   "missing": false,
   "compare": true,
   "comparisonFallback": true
@@ -11684,6 +11685,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "folderId": "folder-1",
   "modelIds": [],
+  "fromAccount": false,
   "missing": true,
   "compare": false,
   "comparisonFallback": false

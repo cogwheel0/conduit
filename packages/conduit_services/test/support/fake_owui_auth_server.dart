@@ -148,6 +148,9 @@ final class FakeOwuiAuthServer {
   /// The models the server offers (`/api/models`).
   List<String> models = const <String>[];
 
+  /// Those of them the admin set as the default.
+  List<String> defaultModels = const <String>[];
+
   /// The name a model of [models] goes by, by id; its id when none.
   Map<String, String> modelNames = const <String, String>{};
 
@@ -281,6 +284,12 @@ final class FakeOwuiAuthServer {
 
   /// The folders `GET /api/v1/folders/` lists.
   List<Map<String, dynamic>> folders = const <Map<String, dynamic>>[];
+
+  /// While set, a read of one of them waits for it.
+  Completer<void>? holdFolder;
+
+  /// What such a read says of it, where that is not what the list has.
+  Map<String, dynamic> Function(Map<String, dynamic> folder)? folderNow;
 
   /// `features.enable_context_compaction` in `/api/config`.
   bool contextCompaction = false;
@@ -429,6 +438,7 @@ final class FakeOwuiAuthServer {
         'name': 'Open WebUI',
         'version': version,
         'default_locale': '',
+        if (defaultModels.isNotEmpty) 'default_models': defaultModels.join(','),
         'oauth': <String, dynamic>{'providers': <String, dynamic>{}},
         'features': <String, dynamic>{
           'auth': true,
@@ -656,6 +666,13 @@ final class FakeOwuiAuthServer {
       return json(<String, dynamic>{'status': true});
     }
     if (path == '/api/v1/folders/') return json(folders);
+    final folder = request.method == 'GET'
+        ? folders.where((it) => path == '/api/v1/folders/${it['id']}').firstOrNull
+        : null;
+    if (folder != null) {
+      await holdFolder?.future;
+      return json(folderNow?.call(folder) ?? folder);
+    }
     if (path == '/api/v1/files/' && request.method == 'POST') {
       return json(<String, dynamic>{'id': 'file-${++_filesUploaded}'});
     }
