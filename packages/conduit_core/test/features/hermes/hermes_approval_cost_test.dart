@@ -944,7 +944,9 @@ void main() {
         final header = label == 'Authorization' || label == 'Bearer';
         for (final MapEntry(key: quote, value: value) in values.entries) {
           if (header && quote.isNotEmpty) continue;
-          for (final separator in header ? [' '] : ['=', ': ', ' = ']) {
+          // A bare word after ` = ` is another language's: it can be what runs.
+          final separators = ['=', ': ', if (quote.isNotEmpty) ' = '];
+          for (final separator in header ? [' '] : separators) {
             final credential = '$label$separator$value';
             final secretInValue = quote.isEmpty
                 ? 'synvalue'
