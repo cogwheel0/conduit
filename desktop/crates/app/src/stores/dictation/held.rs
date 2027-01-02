@@ -18,3 +18,40 @@ impl DictationStore {
         self.through_pauses
     }
 }
+
+#[cfg(test)]
+impl DictationStore {
+    /// Listens without a microphone: what its session is told.
+    pub(crate) fn listens_for_test(
+        &mut self,
+    ) -> std::sync::mpsc::Receiver<crate::voice::session::WorkerMsg> {
+        let (session, told) = crate::voice::Session::stand_in();
+        self.generation += 1;
+        self._run = None;
+        self.session = Some(session);
+        self.phase = super::Phase::Listening {
+            since: super::Instant::now(),
+        };
+        told
+    }
+
+    /// Its session hears `words`, and ends with them where they are its last.
+    pub(crate) fn hears_for_test(
+        &mut self,
+        words: &str,
+        last: bool,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
+        let text = words.to_string();
+        let event = match last {
+            false => super::SessionEvent::Partial(text),
+            true => super::SessionEvent::Ended {
+                reason: super::EndReason::Stopped,
+                text,
+                heard: !words.is_empty(),
+                pcm: None,
+            },
+        };
+        self.on_event(self.generation, event, cx);
+    }
+}

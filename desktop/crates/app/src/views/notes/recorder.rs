@@ -186,6 +186,22 @@ impl Recorder {
 }
 
 #[cfg(test)]
+impl Recorder {
+    /// Records without a microphone: what its session is told.
+    pub(crate) fn records_for_test(
+        &mut self,
+    ) -> std::sync::mpsc::Receiver<crate::voice::session::WorkerMsg> {
+        let (session, told) = Session::stand_in();
+        self._run = None;
+        self.session = Some(session);
+        self.phase = Phase::Recording {
+            since: Instant::now(),
+        };
+        told
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;

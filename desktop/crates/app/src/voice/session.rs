@@ -194,6 +194,15 @@ impl Session {
     }
 }
 
+#[cfg(test)]
+impl Session {
+    /// One that hears nothing, and what it is told.
+    pub fn stand_in() -> (Self, Receiver<WorkerMsg>) {
+        let (control, told) = mpsc::channel();
+        (Self { control }, told)
+    }
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         // A dictation nobody holds is over.
