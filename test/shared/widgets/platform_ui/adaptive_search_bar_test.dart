@@ -3,7 +3,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/legacy_design_compatibility.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart'
-    show CNSearchBar, PlatformVersion;
+    show CNSearchBar;
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -315,9 +315,6 @@ void main() {
       'needs, with its text, and in a bar its words stay as large as fit', (
     tester,
   ) async {
-    // As a Flutter field, whatever the host running the test could draw.
-    PlatformVersion.debugForceFallbacks = true;
-    addTearDown(PlatformVersion.reset);
     final controller = TextEditingController(text: 'tides');
     addTearDown(controller.dispose);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
