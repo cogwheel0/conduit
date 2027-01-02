@@ -330,6 +330,28 @@ fn refused_variables(closed: bool, error: RpcError, cx: &mut TestAppContext) {
     assert_eq!(typed(&again, vcx)[NAME], "Avery Q");
     again.read_with(vcx, |p, cx| {
         assert_eq!(p.typed_variables(cx), [("team".to_string(), String::new())]);
+        assert!(p.variables.save_failed, "the page says so");
+        assert_eq!(p.details_note, Some(ProfileNote::Failed));
+    });
+
+    // The next one is opened before it is known that the same person is back.
+    drop(again);
+    let signed_in = stores
+        .accounts
+        .read_with(vcx, |a, _| a.list.clone().unwrap());
+    stores.accounts.update(vcx, |a, cx| {
+        a.on_daemon(None);
+        a.reset(cx);
+    });
+    let again = page(&stores, vcx);
+    assert_eq!(typed(&again, vcx)[NAME], "Avery");
+    again.read_with(vcx, |p, cx| assert!(p.typed_variables(cx).is_empty()));
+    (stores.accounts).update(vcx, |a, cx| a.adopt(signed_in, cx));
+    vcx.run_until_parked();
+    assert_eq!(typed(&again, vcx)[NAME], "Avery Q");
+    again.read_with(vcx, |p, cx| {
+        assert_eq!(p.typed_variables(cx), [("team".to_string(), String::new())]);
+        assert!(p.variables.save_failed);
     });
 
     // Taken out again and saved so, they are wanted no more.
@@ -340,7 +362,9 @@ fn refused_variables(closed: bool, error: RpcError, cx: &mut TestAppContext) {
     drop(again);
     vcx.run_until_parked();
     let again = page(&stores, vcx);
-    again.read_with(vcx, |p, cx| assert!(p.typed_variables(cx).is_empty()));
+    again.read_with(vcx, |p, cx| {
+        assert!(p.typed_variables(cx).is_empty() && !p.variables.save_failed);
+    });
 }
 
 /// The answer to a closed page's save says nothing of user variables saved since.
