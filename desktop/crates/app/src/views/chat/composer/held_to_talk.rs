@@ -33,10 +33,10 @@ impl ChatComposer {
                 // Nothing may be dictated here now.
                 return;
             }
-            store.update(cx, |s, _| s.set_through_pauses(true));
             let text = cx.l10n().voice_hold_release();
             self.say_while_dictating(text, window, cx);
         }
+        store.update(cx, |s, _| s.set_through_pauses(true));
         let composer = cx.weak_entity();
         hold::begin(by, Talks::Dictation { composer, began }, window, cx);
         cx.notify();
@@ -104,10 +104,6 @@ impl ChatComposer {
                 }
             });
         }
-    }
-
-    pub fn is_listening(&self, cx: &App) -> bool {
-        (self.dictation.as_ref()).is_some_and(|d| d.read(cx).is_listening())
     }
 
     /// The empty box says `text` meanwhile.

@@ -38,6 +38,10 @@ const LOOK: Duration = Duration::from_millis(100);
 /// The looks in which the system may not have noticed yet that the key is down.
 const LOOKS_UNSEEN: u8 = 2;
 
+/// A key held down repeats sooner than this, whatever the system's settings.
+#[cfg(any(not(target_os = "macos"), test))]
+const REPEATS_WITHIN: Duration = Duration::from_millis(1_200);
+
 /// How far the pointer may be let go from where it went down and still be on the
 /// button.
 const BESIDE: f32 = 32.;
@@ -96,9 +100,43 @@ struct Holding {
     pressed: bool,
     /// The key that began the last hold, until it was up.
     spent: Option<By>,
+    /// Off the Mac: Esc threw a hold away, and came last now. None once it was up.
+    #[cfg(any(not(target_os = "macos"), test))]
+    escaped: Option<Instant>,
 }
 
 impl Global for Holding {}
+
+/// Hears of the keys that no window tells of, once.
+pub fn install(cx: &mut App) {
+    #[cfg(target_os = "macos")]
+    crate::shell::hold_key::install(cx);
+    #[cfg(not(target_os = "macos"))]
+    watch_escape(cx);
+}
+
+/// Esc throws away what is held, and neither that nor what it repeats does anything
+/// else. On the Mac [`keys`] hear of it before the windows.
+#[cfg(any(not(target_os = "macos"), test))]
+fn watch_escape(cx: &mut App) {
+    cx.intercept_keystrokes(|e, _, cx| {
+        if e.keystroke.key != "escape" {
+            return;
+        }
+        let now = cx.background_executor().now();
+        let holding = cx.default_global::<Holding>();
+        let repeats = (holding.escaped)
+            .is_some_and(|last| now.saturating_duration_since(last) < REPEATS_WITHIN);
+        if holding.hold.is_none() && !repeats {
+            holding.escaped = None;
+            return;
+        }
+        holding.escaped = Some(now);
+        release(false, cx);
+        cx.stop_propagation();
+    })
+    .detach();
+}
 
 /// Whether Settings › Voice has Hold to Talk on.
 pub fn is_on(cx: &App) -> bool {
@@ -240,7 +278,17 @@ pub fn press_space(call: &gpui_kit::Entity<CallStore>, window: &Window, cx: &mut
     });
 }
 
-pub fn space_up(cx: &mut App) {
+/// A key was let go in the main window.
+pub fn key_up(key: &str, cx: &mut App) {
+    match key {
+        "space" => space_up(cx),
+        #[cfg(any(not(target_os = "macos"), test))]
+        "escape" => cx.default_global::<Holding>().escaped = None,
+        _ => {}
+    }
+}
+
+fn space_up(cx: &mut App) {
     let holding = cx.default_global::<Holding>();
     if holding.spent == Some(By::Space) {
         holding.spent = None;
@@ -276,7 +324,8 @@ pub fn held_by(cx: &App) -> Option<By> {
     holding.hold.as_ref().map(|h| h.by)
 }
 
-/// Let go, on the button (a key always is) or beside it.
+/// Let go, on the button (a key always is) or beside it. Where its window was left
+/// before that, it was taken away.
 pub fn release(on_button: bool, cx: &mut App) {
     end(on_button, false, cx);
 }
@@ -292,26 +341,31 @@ fn end(on_button: bool, taken_away: bool, cx: &mut App) {
         return;
     };
     let held = now.saturating_duration_since(hold.since);
-    let end = hold_end(held, on_button, taken_away);
     // Not within the window's own event, which has the window.
-    cx.defer(move |cx| match hold.talks {
-        Talks::Call(number) => {
-            let Some(call) = cx.try_global::<AppState>().map(|s| s.stores.call.clone()) else {
-                return;
-            };
-            call.update(cx, |c, cx| {
-                if c.is_active() && c.state().call == number {
-                    c.end_talking(end, cx);
+    cx.defer(move |cx| {
+        let active = (hold.window).update(cx, |_, window, _| window.is_window_active());
+        let is_left = hold.in_front && active.is_ok_and(|active| !active);
+        let taken_away = taken_away || on_button && is_left;
+        let end = hold_end(held, on_button, taken_away);
+        match hold.talks {
+            Talks::Call(number) => {
+                let Some(call) = cx.try_global::<AppState>().map(|s| s.stores.call.clone()) else {
+                    return;
+                };
+                call.update(cx, |c, cx| {
+                    if c.is_active() && c.state().call == number {
+                        c.end_talking(end, cx);
+                    }
+                });
+            }
+            Talks::Dictation { composer, began } => {
+                let told = hold.window.update(cx, |_, window, cx| {
+                    composer.update(cx, |c, cx| c.let_go(end, began, taken_away, window, cx))
+                });
+                // Closed, and its message box lives on with what listens for it.
+                if told.is_err() {
+                    let _ = composer.update(cx, |c, cx| c.window_gone(cx));
                 }
-            });
-        }
-        Talks::Dictation { composer, began } => {
-            let told = hold.window.update(cx, |_, window, cx| {
-                composer.update(cx, |c, cx| c.let_go(end, began, taken_away, window, cx))
-            });
-            // Closed, and its message box lives on with what listens for it.
-            if told.is_err() {
-                let _ = composer.update(cx, |c, cx| c.window_gone(cx));
             }
         }
     });
@@ -341,10 +395,7 @@ fn look(count: u64, cx: &mut App) -> bool {
             !call.is_active() || call.state().call != *number
         }),
         Talks::Dictation { composer, began } => {
-            *began
-                && composer
-                    .upgrade()
-                    .is_none_or(|c| !c.read(cx).is_listening(cx))
+            *began && composer.upgrade().is_none_or(|c| !c.read(cx).dictating(cx))
         }
     };
     if over {
@@ -416,7 +467,7 @@ fn is_down(_: By) -> Option<bool> {
 
 /// A button that is held with the mouse: `press` as it goes down. Its own click is
 /// VoiceOver's and the keyboard's, once [`took_click`] says that it isn't the
-/// mouse's.
+/// mouse's. Its window is a [`hears_release`]: the button can be gone by then.
 pub fn holdable(
     button: impl IntoElement,
     press: impl Fn(By, &mut Window, &mut App) + 'static,
@@ -428,10 +479,18 @@ pub fn holdable(
                 press(By::Button(e.position), window, cx);
             }
         })
-        .capture_any_mouse_up(|e, _, cx| release_mouse(e.position, cx))
-        .on_mouse_up_out(MouseButton::Left, |e, _, cx| release_mouse(e.position, cx))
         .child(button)
         .into_any_element()
+}
+
+/// `root`, all of a window, which hears of the mouse let go wherever that is.
+pub fn hears_release<E: InteractiveElement>(root: E) -> E {
+    root.capture_any_mouse_up(|e, _, cx| {
+        if e.button == MouseButton::Left {
+            release_mouse(e.position, cx);
+        }
+    })
+    .on_mouse_up_out(MouseButton::Left, |e, _, cx| release_mouse(e.position, cx))
 }
 
 #[cfg(test)]

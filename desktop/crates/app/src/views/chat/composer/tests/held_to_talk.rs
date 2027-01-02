@@ -44,7 +44,8 @@ fn a_dictation_listens_while_it_is_held(cx: &mut TestAppContext) {
             cx.update(|window, cx| {
                 view.update(cx, |c, cx| c.press_to_dictate(By::Button(at), window, cx))
             });
-            assert!(!dictation.read_with(cx, |d, _| d.goes_through_pauses()));
+            // Nor does a pause end it before.
+            assert!(dictation.read_with(cx, |d, _| d.goes_through_pauses()));
             cx.update(|_, cx| hold::release_mouse(at, cx));
             cx.run_until_parked();
             assert!(!dictation.read_with(cx, |d, _| d.is_active()));
@@ -121,7 +122,8 @@ fn letting_go_early_or_late_loses_no_word(cx: &mut TestAppContext) {
 }
 
 /// Words that were in the box as the dictation was taken from the hand stay there,
-/// though Auto-Send is on; the next dictation goes out.
+/// though Auto-Send is on; the next dictation goes out, as the first one's end forgets
+/// that.
 #[gpui_kit::test]
 fn a_dictation_taken_from_the_hand_does_not_send_itself(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
@@ -153,7 +155,7 @@ fn a_dictation_taken_from_the_hand_does_not_send_itself(cx: &mut TestAppContext)
     for (taken, sent) in [(true, 0), (false, 1)] {
         view.update(cx, |c, cx| {
             c.dictation_base = Some(c.text(cx));
-            c.dictation_taken = taken;
+            c.dictation_taken |= taken;
         });
         for event in [
             DictationEvent::Text {

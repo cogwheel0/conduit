@@ -1058,6 +1058,7 @@ impl Render for MainWindow {
             .aria_label(SharedString::from(cx.l10n().app_title()))
             .key_context("ConduitMainWindow")
             .track_focus(&self.focus)
+            .map(hold::hears_release)
             // What Space repeats after it held a call goes nowhere, as into the message
             // box, which has the keyboard once the call is over.
             .capture_key_down(|e: &KeyDownEvent, window, cx| {
@@ -1074,9 +1075,7 @@ impl Render for MainWindow {
                 }
             }))
             .on_key_up(cx.listener(|_, e: &KeyUpEvent, _, cx| {
-                if e.keystroke.key == "space" {
-                    hold::space_up(cx);
-                }
+                hold::key_up(&e.keystroke.key, cx);
             }))
             .on_action(cx.listener(|this, _: &StopGenerating, _, cx| this.close_live_on_esc(cx)))
             .on_action(cx.listener(|this, _: &AllowRequest, _, cx| {

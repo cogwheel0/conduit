@@ -122,7 +122,7 @@ fn begun(daemon: &FakeDaemon) -> usize {
 
 fn dictates(view: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> bool {
     view.read_with(vcx, |v, cx| {
-        v.chat_pane.read(cx).composer.read(cx).is_listening(cx)
+        v.chat_pane.read(cx).composer.read(cx).dictating(cx)
     })
 }
 
@@ -590,6 +590,148 @@ fn space_is_a_notes_own(cx: &mut TestAppContext) {
     }
 }
 
+fn mouse(down: bool, button: MouseButton, position: Point<Pixels>, vcx: &mut VisualTestContext) {
+    let modifiers = Modifiers::default();
+    match down {
+        true => vcx.simulate_event(MouseDownEvent {
+            position,
+            button,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        false => vcx.simulate_event(MouseUpEvent {
+            position,
+            button,
+            modifiers,
+            click_count: 1,
+        }),
+    }
+}
+
+/// The message box draws something else as soon as it listens: the mouse let go counts
+/// all the same, by where it is. Only the left button's.
+#[gpui_kit::test]
+fn the_mouse_let_go_counts_though_its_button_is_gone(cx: &mut TestAppContext) {
+    for (ms, transcribes, beside, goes_on) in [
+        (40, false, false, true),
+        (900, false, false, false),
+        (900, false, true, false),
+        (900, true, false, true),
+        (900, true, true, false),
+    ] {
+        let what = format!("{ms} ms, transcribes: {transcribes}, beside: {beside}");
+        let (daemon, _, view, vcx) = in_a_chat(cx);
+        let _asked = daemon.hold::<methods::DictationStatus>();
+        vcx.update(|window, _| window.activate_window());
+        redraw(vcx);
+        let mic = vcx.debug_bounds("dictate-button").expect("the microphone");
+        let at = mic.center();
+        mouse(true, MouseButton::Left, at, vcx);
+        redraw(vcx);
+        assert!(dictates(&view, vcx), "{what}");
+        if transcribes {
+            let composer = view.read_with(vcx, |v, cx| v.chat_pane.read(cx).composer.clone());
+            let store = composer.read_with(vcx, |c, _| c.dictation.clone()).unwrap();
+            store.update(vcx, |d, cx| {
+                d.phase = crate::stores::dictation::Phase::Transcribing;
+                cx.notify();
+            });
+            redraw(vcx);
+        }
+        wait(ms, vcx);
+        // The message box keeps the mouse from what lies behind it; the chat doesn't.
+        for other in [at, at - point(px(0.), px(300.))] {
+            mouse(false, MouseButton::Right, other, vcx);
+            assert!(vcx.update(|_, cx| is_held(cx)), "{what}: another button");
+        }
+        let up = if beside {
+            at - point(px(200.), px(0.))
+        } else {
+            at
+        };
+        mouse(false, MouseButton::Left, up, vcx);
+        vcx.run_until_parked();
+        assert!(!vcx.update(|_, cx| is_held(cx)), "{what}");
+        assert_eq!(dictates(&view, vcx), goes_on, "{what}");
+    }
+}
+
+/// Esc throws away what is held, also where no watch of the system's keys hears of it,
+/// and is no other Esc until it was up.
+#[gpui_kit::test]
+fn escape_throws_away_what_is_held(cx: &mut TestAppContext) {
+    let (daemon, stores, vcx) = in_a_call(cx);
+    let others = std::rc::Rc::new(Cell::new(0));
+    vcx.update(|_, cx| {
+        watch_escape(cx);
+        let others = others.clone();
+        cx.observe_keystrokes(move |e, _, _| {
+            others.set(others.get() + usize::from(e.keystroke.key == "escape"))
+        })
+        .detach();
+    });
+    key("escape", false, vcx);
+    assert_eq!(others.get(), 1, "nothing is held");
+    for is_told in [true, false] {
+        others.set(0);
+        assert!(press(&stores, By::Button(point(px(200.), px(300.))), vcx));
+        wait(900, vcx);
+        key("escape", false, vcx);
+        assert!(!vcx.update(|_, cx| is_held(cx)));
+        assert_eq!(ends(&daemon).pop().unwrap(), "discard");
+        for _ in 0..3 {
+            wait(500, vcx);
+            key("escape", true, vcx);
+        }
+        assert_eq!(others.get(), 0, "its repeats");
+        if is_told {
+            vcx.update(|_, cx| key_up("escape", cx));
+        } else {
+            wait(2_000, vcx);
+        }
+        key("escape", false, vcx);
+        assert_eq!(others.get(), 1, "the next one, told: {is_told}");
+    }
+}
+
+/// Let go just after another window of ours came to the front, before anybody looked:
+/// that was taken away.
+#[gpui_kit::test]
+fn a_key_let_go_in_another_window_sends_nothing(cx: &mut TestAppContext) {
+    let (daemon, _, vcx) = in_a_call(cx);
+    vcx.update(|window, _| window.activate_window());
+    redraw(vcx);
+    goes_down(L, DICTATE, vcx);
+    wait(900, vcx);
+    vcx.deactivate_window();
+    goes_up(L, vcx);
+    assert_eq!(ends(&daemon), ["discard"]);
+}
+
+/// A dictation that reached its limit still is held while its words are on their way:
+/// taken away then, they aren't sent.
+#[gpui_kit::test]
+fn a_dictation_at_its_limit_still_is_held(cx: &mut TestAppContext) {
+    let (daemon, _, view, vcx) = in_a_chat(cx);
+    let _asked = daemon.hold::<methods::DictationStatus>();
+    vcx.update(|window, _| window.activate_window());
+    redraw(vcx);
+    goes_down(L, DICTATE, vcx);
+    let composer = view.read_with(vcx, |v, cx| v.chat_pane.read(cx).composer.clone());
+    let store = composer.read_with(vcx, |c, _| c.dictation.clone()).unwrap();
+    store.update(vcx, |d, _| {
+        d.phase = crate::stores::dictation::Phase::Transcribing
+    });
+    wait(300, vcx);
+    assert!(vcx.update(|_, cx| is_held(cx)));
+    vcx.deactivate_window();
+    wait(200, vcx);
+    assert!(!vcx.update(|_, cx| is_held(cx)));
+    assert!(dictates(&view, vcx), "its words still come");
+    assert!(composer.read_with(vcx, |c, _| c.dictation_taken));
+}
+
 /// A window closed with the microphone held stops the dictation, which its view
 /// outlives.
 #[gpui_kit::test]
@@ -606,7 +748,7 @@ fn a_closed_window_listens_to_nothing(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!cx.update(|cx| is_held(cx)));
     let listens = view.read_with(cx, |v, cx| {
-        v.chat_pane.read(cx).composer.read(cx).is_listening(cx)
+        v.chat_pane.read(cx).composer.read(cx).dictating(cx)
     });
     assert!(!listens);
 }
