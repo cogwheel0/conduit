@@ -4,6 +4,8 @@ library;
 import 'dart:async';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show restoreDefaultModel;
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/settings_service.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
@@ -109,6 +111,53 @@ void main() {
       check(await shown()).equals('shared-model');
     },
   );
+
+  for (final (what, breaks) in [
+    ('does not say', () => owui.configBroken = true),
+    ("does not give the account's settings", () {
+      owui.settingsBroken = true;
+      owui.defaultModels = ['model-openWebUi'];
+    }),
+  ]) {
+    for (final phone in [false, true]) {
+      test('the known default stays where the server $what, on '
+          '${phone ? 'the phones' : 'the Mac'}', () async {
+        breaks();
+        owui.requests.clear();
+        phone ? await restoreDefaultModel(all.app) : await newChat();
+        check(owui.requests).contains('GET /api/config');
+        check(await shown()).equals('shared-model');
+        check(knownDefaultModel(all.app.read)?.id).equals('shared-model');
+        final kept = all.app.read(optimizedStorageServiceProvider);
+        check((await kept.getLocalDefaultModel())?.id).equals('shared-model');
+      });
+    }
+  }
+
+  test('a default that is known, and not kept on the device yet, stays where the '
+      'server does not say', () async {
+    await pumpEventQueue();
+    await all.app
+        .read(optimizedStorageServiceProvider)
+        .saveLocalDefaultModel(null);
+    owui.configBroken = true;
+    await restoreDefaultModel(all.app);
+    check(await shown()).equals('shared-model');
+    check(knownDefaultModel(all.app.read)?.id).equals('shared-model');
+  });
+
+  test('a model that was added as the default is listed, and a folder of the '
+      'account goes by it', () async {
+    owui
+      ..models = ['model-openWebUi', 'shared-model', 'model-added']
+      ..defaultModels = ['model-added'];
+    await newChat();
+    final list = await all.services.models.list();
+    check(list.models.map((it) => it.id)).contains('model-added');
+    check(list.selectedId).equals('model-added');
+    await all.services.models.select(all.models[Backend.hermes]!);
+    check((await folderChatsModel(all.app))?.id).equals('model-added');
+  });
 
   test('what is known is shown until the server answers, and New Chat pressed '
       'again meanwhile joins that question', () async {

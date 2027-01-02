@@ -462,7 +462,12 @@ final class _DefaultAnswers {
     String? known() => knownDefaultModel(read)?.id;
     final before = known();
     try {
-      final model = await _askServersDefault(read, api, counts);
+      final model = await _askServersDefault(
+        read,
+        api,
+        counts,
+        known: before != null,
+      );
       if (model == null || !counts() || !hears(question, model)) return false;
       apply(question, model, counts);
     } on Object catch (error) {

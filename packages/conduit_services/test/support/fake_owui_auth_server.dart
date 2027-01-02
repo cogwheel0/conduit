@@ -106,6 +106,9 @@ final class FakeOwuiAuthServer {
   /// While set, a read of `/api/config` waits for it.
   Completer<void>? holdConfig;
 
+  /// Whether that read is refused with a 500.
+  bool configBroken = false;
+
   /// While set, a read of the account's machines waits for it.
   Completer<void>? holdMachines;
 
@@ -452,6 +455,7 @@ final class FakeOwuiAuthServer {
     if (path == '/api/v1/machines/') await holdMachines?.future;
     if (path == '/api/config') {
       await holdConfig?.future;
+      if (configBroken) return json(<String, dynamic>{}, 500);
       return json(<String, dynamic>{
         'status': true,
         'name': 'Open WebUI',

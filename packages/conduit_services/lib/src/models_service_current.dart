@@ -119,9 +119,11 @@ Future<core.Model?> _serversDefault(
   final api = container.read(apiServiceProvider);
   if (api == null || of.isEmpty) return null;
   try {
-    final id = await api
-        .getDefaultModel(listed: of)
-        .timeout(_defaultModelWait);
+    final id = await askDefaultModel(
+      api,
+      listed: of,
+      known: false,
+    ).timeout(_defaultModelWait);
     return id == null
         ? null
         : container

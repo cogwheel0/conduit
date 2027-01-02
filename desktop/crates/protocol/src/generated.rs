@@ -15671,7 +15671,8 @@ pub struct RefreshModels {
     #[serde(default)]
     pub wait: bool,
     /// A new chat starts: only the account's server is asked, and only for its default
-    /// model. Nothing is, where a Default Model is set.
+    /// model. Nothing is, where a Default Model is set. Answered at once, also with
+    /// `wait`.
     #[serde(default)]
     pub new_chat: bool,
 }

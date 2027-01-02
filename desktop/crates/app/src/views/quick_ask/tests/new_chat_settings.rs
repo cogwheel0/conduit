@@ -53,3 +53,24 @@ fn an_effort_picked_before_new_chat_stays_behind(cx: &mut TestAppContext) {
         assert!(sent[0]["chatParams"].is_null(), "{case}: {}", sent[0]);
     }
 }
+
+/// The panel's first new chat asks the server for its default model, as one after New
+/// Chat does. Coming back to the panel asks nothing.
+#[gpui_kit::test]
+fn each_new_chat_asks_for_the_servers_default_once(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    let asked = |vcx: &mut VisualTestContext| {
+        vcx.run_until_parked();
+        let all = daemon.calls::<methods::ModelsRefresh>();
+        all.iter().filter(|a| a["newChat"] == true).count()
+    };
+    assert_eq!(asked(vcx), 1);
+    view.update_in(vcx, |v, window, cx| {
+        v.set_shown(false, cx);
+        v.set_shown(true, cx);
+        v.focus_composer(window, cx);
+    });
+    assert_eq!(asked(vcx), 1);
+    view.update_in(vcx, |v, window, cx| v.new_chat(window, cx));
+    assert_eq!(asked(vcx), 2);
+}

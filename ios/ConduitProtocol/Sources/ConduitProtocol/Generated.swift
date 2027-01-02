@@ -37103,7 +37103,8 @@ public struct RefreshModels: Codable, Equatable, Sendable {
   /// be, five seconds later at most; otherwise at once.
   public var wait: Bool
   /// A new chat starts: only the account's server is asked, and only for its default
-  /// model. Nothing is, where a Default Model is set.
+  /// model. Nothing is, where a Default Model is set. Answered at once, also with
+  /// [wait].
   public var newChat: Bool
 
   public init(

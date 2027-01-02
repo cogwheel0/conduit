@@ -241,7 +241,8 @@ abstract class RefreshModels with _$RefreshModels {
     @Default(false) bool wait,
 
     /// A new chat starts: only the account's server is asked, and only for its default
-    /// model. Nothing is, where a Default Model is set.
+    /// model. Nothing is, where a Default Model is set. Answered at once, also with
+    /// [wait].
     @Default(false) bool newChat,
   }) = _RefreshModels;
 

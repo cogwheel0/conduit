@@ -121,41 +121,105 @@ bool _pickedElsewhere(Ref ref) =>
     (ref.read(reviewerModeProvider) || !chatOwnsSelection(ref.container.read));
 
 /// The default that the account's server names now, while the answer still [counts].
+/// Throws where it can't be read ([askDefaultModel]). A list that is read for it is
+/// shown, too: a default that was just added is on no other.
 Future<Model?> _askServersDefault(
   ChatModelRead read,
   ApiService api,
-  bool Function() counts,
-) async {
+  bool Function() counts, {
+  required bool known,
+}) async {
   // The first list of a session is read behind it: one answer serves all.
   final availableModels = await read(modelsProvider.future);
   if (!counts()) return null;
-  final justRead = await read(
-    modelsProvider.notifier,
-  ).serverModelsJustRead();
+  final held = read(modelsProvider.notifier);
+  final justRead = await held.serverModelsJustRead();
   if (!counts()) return null;
   // Unread, the account's own setting can still name a Direct model.
   var models = const <Model>[];
   (Object, StackTrace)? unread;
+  void Function()? show;
+  void take(List<Model> listed) => models = [
+    for (final model in listed)
+      if (!model.isHidden) model,
+  ];
+  Future<void> readNow() async {
+    try {
+      final listed = await _readBeside(held, api);
+      take(listed.models);
+      show = listed.show;
+    } catch (error, stackTrace) {
+      unread = (error, stackTrace);
+    }
+  }
+
   try {
-    models = [
-      for (final model in justRead ?? await api.getModels())
-        if (!model.isHidden) model,
-    ];
-  } catch (error, stackTrace) {
-    unread = (error, stackTrace);
+    justRead == null ? await readNow() : take(justRead);
+    if (!counts()) return null;
+    final serverDefault = await askDefaultModel(
+      api,
+      listed: models,
+      known: known,
+    );
+    if (!counts()) return null;
+    if (serverDefault == null || serverDefault.isEmpty) return null;
+    final directResolved = read(directModelRegistryProvider)
+        .resolveOpenWebUiWireModel(availableModels, serverDefault);
+    if (directResolved != null) return directResolved;
+    if (justRead != null &&
+        !models.any((m) => m.id == serverDefault || m.name == serverDefault)) {
+      await readNow();
+      if (!counts()) return null;
+    }
+    if (unread case (final error, final stackTrace)?) {
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+    return resolveSafeRemoteDefaultModel(models, serverDefault);
+  } finally {
+    // Only now: without the old default in it, another would be shown until the
+    // new one is known.
+    if (counts()) show?.call();
   }
-  if (!counts()) return null;
-  final serverDefault = await api.getDefaultModel(listed: models);
-  if (!counts()) return null;
-  if (serverDefault == null || serverDefault.isEmpty) return null;
-  final directResolved = read(
-    directModelRegistryProvider,
-  ).resolveOpenWebUiWireModel(availableModels, serverDefault);
-  if (directResolved != null) return directResolved;
-  if (unread case (final error, final stackTrace)?) {
-    Error.throwWithStackTrace(error, stackTrace);
+}
+
+/// What [api]'s server names as the default, with [listed], the models the account
+/// can use. Throws [DefaultModelUnread] where that is not sure and a default is
+/// [known], which stays then; without one, what the server did name is the best
+/// there is.
+Future<String?> askDefaultModel(
+  ApiService api, {
+  required List<Model> listed,
+  required bool known,
+}) async {
+  try {
+    return await api.getDefaultModel(listed: listed);
+  } on DefaultModelUnread catch (unread) {
+    if (known || unread.serverDefault == null) rethrow;
+    return unread.serverDefault;
   }
-  return resolveSafeRemoteDefaultModel(models, serverDefault);
+}
+
+/// Reads the server's list beside the one that [held] shows. `show` puts it in that
+/// one's place, unless another read has begun since.
+Future<({List<Model> models, void Function() show})> _readBeside(
+  Models held,
+  ApiService api,
+) async {
+  final load = held._startLoad();
+  try {
+    if (await held._load(api, load, _ListRead.again) case final owned?) {
+      return (
+        models: owned.models,
+        show: () =>
+            held._showOpenWebUi(AsyncData(owned), load, _ListRead.again),
+      );
+    }
+  } finally {
+    load.finish();
+  }
+  // Another read came between, or an empty answer is asked about again.
+  await held.loads.settled();
+  return (models: held.allModels ?? const <Model>[], show: () {});
 }
 
 /// Whether nothing else was selected since [selected]. What the open chat
@@ -586,6 +650,11 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     final question = answers.ask();
     final heard = answers.answered;
     final isFrom = _defaultIsFrom(ref.container.read);
+    // The account's own alone, as the device keeps it: another service's only stood
+    // in for it.
+    final known = knownDefaultModel(ref.container.read);
+    final notKeptYet =
+        cached == null && known != null && ModelService.of(known).isOpenWebUi;
 
     try {
       // Whatever is selected by then: it is heard in any case.
@@ -594,11 +663,17 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       final read = ref.container.read;
       // Stay inside the host's five-second default resolution window when
       // a cached choice is available and any server lookup stalls.
-      final lookup = _askServersDefault(read, api, counts).then((model) {
-        return model != null && counts() && answers.hears(question, model)
-            ? model
-            : null;
-      });
+      final lookup =
+          _askServersDefault(
+            read,
+            api,
+            counts,
+            known: cached != null || notKeptYet,
+          ).then((model) {
+            return model != null && counts() && answers.hears(question, model)
+                ? model
+                : null;
+          });
       final resolved = await (cached == null
           ? lookup
           : lookup.timeout(
@@ -644,7 +719,7 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
     }
     try {
       // An earlier question was answered meanwhile: that is news to the cached.
-      if (answers.answered != heard && !_pickedElsewhere(ref)) {
+      if ((notKeptYet || answers.answered != heard) && !_pickedElsewhere(ref)) {
         if (knownDefaultModel(ref.container.read) case final known?) {
           _offerDefault(ref, known);
           return known;
