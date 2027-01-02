@@ -33,8 +33,9 @@ impl SidebarView {
         });
     }
 
-    /// Opens the project that holds `session`. `false` where the list isn't by project.
-    pub(super) fn open_hermes_project_of(&self, session: &str, cx: &mut Context<Self>) -> bool {
+    /// Opens the project that holds `session`, where that is known already
+    /// (else [`Self::follow_hermes_place`] does). `false` where the list isn't by project.
+    pub(super) fn open_hermes_project_of(&mut self, session: &str, cx: &mut Context<Self>) -> bool {
         let areas = self.stores.areas.read(cx);
         let Some(projects) = areas.hermes.as_ref().and_then(|h| h.projects.as_ref()) else {
             return false;
@@ -47,8 +48,31 @@ impl SidebarView {
             self.stores.sections.update(cx, |s, cx| {
                 s.set_project_closed(&connection, id.as_deref(), false, cx)
             });
+            self.hermes_opened_for = Some((session.to_string(), id));
         }
         true
+    }
+
+    /// The open session's project opens as Hermes says where it is, or moves it: once,
+    /// so that it can be closed over it. A pinned or archived one has its row elsewhere.
+    pub(super) fn follow_hermes_place(&mut self, cx: &mut Context<Self>) {
+        let navigation = self.stores.navigation.read(cx);
+        let Some(AreaItem::HermesSession(id)) = navigation.selected_item().cloned() else {
+            return;
+        };
+        let areas = self.stores.areas.read(cx);
+        let listed = areas
+            .hermes_session(&id)
+            .is_some_and(|s| !s.pinned && !s.archived);
+        let place = areas
+            .hermes
+            .iter()
+            .flat_map(|h| h.projects.iter().flatten())
+            .find(|p| p.session_ids.contains(&id))
+            .map(|p| (id.clone(), p.id.clone()));
+        if listed && place.is_some() && place != self.hermes_opened_for {
+            self.open_hermes_project_of(&id, cx);
+        }
     }
 
     /// Whether a conversation of project `id` has its unread dot.

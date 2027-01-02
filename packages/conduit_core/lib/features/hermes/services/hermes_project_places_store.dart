@@ -6,6 +6,8 @@ import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
 import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 
+typedef _Change = List<String> Function(List<String> records);
+
 /// The places of the chats last listed, on this device alone, one record for each
 /// connection (`hermesSetAsideScope`): with them a start shows the groups at once.
 abstract final class HermesProjectPlacesStore {
@@ -14,6 +16,9 @@ abstract final class HermesProjectPlacesStore {
   static const int _maxRecordCharacters = 512 * 1024;
 
   static Future<void>? _writes;
+
+  /// The changes that are not written yet, oldest first: what is read counts them in.
+  static final _unwritten = <(String key, _Change change)>[];
 
   /// Null where none are kept, or none that can be read.
   static HermesProjectPlaces? of(String scope) {
@@ -81,7 +86,12 @@ abstract final class HermesProjectPlacesStore {
           ),
       ]);
 
-  static List<String> _records(String key) => PreferencesStore.isReady
+  static List<String> _records(String key) => [
+    for (final (changed, change) in _unwritten)
+      if (changed == key) change,
+  ].fold(_written(key), (records, change) => change(records));
+
+  static List<String> _written(String key) => PreferencesStore.isReady
       ? PreferencesStore.getStringList(key) ?? const []
       : const [];
 
@@ -127,15 +137,18 @@ abstract final class HermesProjectPlacesStore {
   }
 
   /// One after the other: each writes the records of all connections.
-  static Future<void> _change(
-    String key,
-    List<String> Function(List<String> records) change,
-  ) {
+  static Future<void> _change(String key, _Change change) {
+    final unwritten = (key, change);
+    _unwritten.add(unwritten);
     final result = (_writes ?? Future<void>.value()).then((_) async {
-      final before = _records(key);
-      final after = change(before);
-      if (before.isEmpty && after.isEmpty) return;
-      await PreferencesStore.putChecked(key, after);
+      try {
+        final before = _written(key);
+        final after = change(before);
+        if (before.isEmpty && after.isEmpty) return;
+        await PreferencesStore.putChecked(key, after);
+      } finally {
+        _unwritten.remove(unwritten);
+      }
     });
     late final Future<void> tail;
     tail = result.catchError((_) {}).whenComplete(() {

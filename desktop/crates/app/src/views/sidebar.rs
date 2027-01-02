@@ -811,6 +811,8 @@ pub struct SidebarView {
     /// It is a Hermes session opened before the list held it: its section
     /// opens once, when it arrives.
     pending_reveal_section: bool,
+    /// The open Hermes session and the project (`None`: No Project) opened for it.
+    hermes_opened_for: Option<(String, Option<String>)>,
     /// A note opened before the notes were listed (a link), and the account
     /// it was opened in: revealed once the list says it is pinned.
     pending_note_reveal: Option<PendingNote>,
@@ -928,6 +930,7 @@ impl SidebarView {
             cx.observe(&stores.areas, |this, _, cx| {
                 this.resume_note_reveal(cx);
                 this.follow_hermes_reads(cx);
+                this.follow_hermes_place(cx);
                 cx.notify()
             }),
             cx.observe(&stores.hermes_rooms, |_, _, cx| cx.notify()),
@@ -936,6 +939,7 @@ impl SidebarView {
             cx.observe(&stores.hermes_admin, |this, _, cx| {
                 this.ask_hermes_status(cx);
                 this.follow_hermes_reads(cx);
+                this.follow_hermes_place(cx);
                 cx.notify()
             }),
             cx.observe(&stores.sections, |_, _, cx| cx.notify()),
@@ -1087,6 +1091,7 @@ impl SidebarView {
             areas_shown: false,
             pending_reveal_item: None,
             pending_reveal_section: false,
+            hermes_opened_for: None,
             pending_note_reveal: None,
             renaming: None,
             selecting: None,

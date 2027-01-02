@@ -53,6 +53,44 @@ fn a_project_closes_and_opens_for_what_it_holds(cx: &mut TestAppContext) {
     });
 }
 
+/// The conversation on screen turns out to be in a closed project, or Hermes
+/// moves it to one: that opens for it, and closed after that it stays closed.
+#[gpui_kit::test]
+fn the_open_conversations_project_opens_once_as_its_place_is_known(cx: &mut TestAppContext) {
+    let (stores, view, vcx) = hermes_body(FakeDaemon::new(), cx);
+    by_project(&stores, vcx);
+    let place = |pier: &[&str], none: &[&str], vcx: &mut VisualTestContext| {
+        let mut listed = stores
+            .areas
+            .read_with(vcx, |a, _| a.hermes.clone())
+            .unwrap();
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let projects = listed.projects.as_mut().unwrap();
+        projects[0].session_ids = ids(pier);
+        projects[1].session_ids = ids(none);
+        stores.areas.update(vcx, |a, cx| a.adopt_hermes(listed, cx));
+        vcx.run_until_parked();
+    };
+    place(&["t1"], &["y1"], vcx);
+    view.update(vcx, |s, cx| {
+        s.toggle_hermes_project(Some("p_pier"), cx);
+        s.toggle_hermes_project(None, cx);
+    });
+    stores.navigation.update(vcx, |n, cx| {
+        n.open_item(AreaItem::HermesSession("t2".into()), cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(sessions_drawn(&view, vcx), ["p1", "t2"], "no place yet");
+    place(&["t1", "t2"], &["y1"], vcx);
+    assert_eq!(sessions_drawn(&view, vcx), ["p1", "t1", "t2"]);
+
+    view.update(vcx, |s, cx| s.toggle_hermes_project(Some("p_pier"), cx));
+    place(&["t2", "t1"], &["y1"], vcx);
+    assert_eq!(sessions_drawn(&view, vcx), ["p1"], "closed by hand");
+    place(&["t1"], &["y1", "t2"], vcx);
+    assert_eq!(sessions_drawn(&view, vcx), ["p1", "y1", "t2"], "moved");
+}
+
 /// Group by Project is in the menu where the gateway can, ticked while on, and
 /// sets the app's setting.
 #[gpui_kit::test]

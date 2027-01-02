@@ -318,6 +318,29 @@ class HermesProjects extends Notifier<HermesProjectsState> {
   }
 }
 
+/// The chat on screen and the project that the list has it in, by id; null while it has
+/// none there.
+final _openChatPlaceProvider = Provider<({String chat, String project})?>((
+  ref,
+) {
+  final places = ref.watch(hermesProjectsProvider).places;
+  final open = ref.watch(activeConversationProvider.select((chat) => chat?.id));
+  if (places == null ||
+      open == null ||
+      !open.startsWith(kHermesSessionConversationIdPrefix)) {
+    return null;
+  }
+  final chat = open.substring(kHermesSessionConversationIdPrefix.length);
+  final listed = ref.watch(
+    hermesSessionsProvider.select(
+      (rows) => rows.value?.any((row) => row.id == chat && !row.pinned),
+    ),
+  );
+  return listed != true || !places.containsKey(chat)
+      ? null
+      : (chat: chat, project: places[chat]?.id ?? '');
+});
+
 /// The projects closed in the list of the connection in use, by id; '' for the chats
 /// in none.
 final hermesClosedProjectsProvider =
@@ -325,16 +348,29 @@ final hermesClosedProjectsProvider =
       HermesClosedProjects.new,
     );
 
+///
+/// The one that the chat on screen is in opens as that is known: once, so that it can
+/// be closed over it.
 class HermesClosedProjects extends Notifier<Set<String>> {
+  ({String chat, String project})? _openedFor;
+
   @override
   Set<String> build() {
     final service = ref.watch(hermesApiServiceProvider);
     final on = ref.watch(
       appSettingsProvider.select((s) => s.hermesGroupByProject),
     );
-    return service == null || !on
-        ? const {}
-        : HermesProjectPlacesStore.closed(hermesSetAsideScope(service.config));
+    final place = ref.watch(_openChatPlaceProvider);
+    if (service == null || !on) return const {};
+    final closed = HermesProjectPlacesStore.closed(
+      hermesSetAsideScope(service.config),
+    );
+    if (place == null || place == _openedFor) return closed;
+    _openedFor = place;
+    if (!closed.contains(place.project)) return closed;
+    final others = {...closed}..remove(place.project);
+    _keep(service, others);
+    return others;
   }
 
   void toggle(HermesProject? project) {
@@ -342,14 +378,15 @@ class HermesClosedProjects extends Notifier<Set<String>> {
     if (service == null) return;
     final id = project?.id ?? '';
     state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
-    final closed = state;
-    unawaited(
-      _kept(
-        () => HermesProjectPlacesStore.keepClosed(
-          hermesSetAsideScope(service.config),
-          closed,
-        ),
-      ),
-    );
+    _keep(service, state);
   }
+
+  void _keep(HermesBackendService service, Set<String> closed) => unawaited(
+    _kept(
+      () => HermesProjectPlacesStore.keepClosed(
+        hermesSetAsideScope(service.config),
+        closed,
+      ),
+    ),
+  );
 }
