@@ -2578,14 +2578,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
                     .guardingClosePage == nil
             },
             onAttemptToDismiss: { [weak self] in
-                guard let navigation = self?.activeController
-                    as? NativeSheetCloseGuarding,
-                    let guarding = navigation.guardingClosePage
-                else { return }
-                guarding.page.askBeforeLeaving(always: guarding.always) { [weak self] in
-                    navigation.dropUnsavedChanges()
-                    self?.dismissActive()
-                }
+                (self?.activeController as? NativeSheetCloseGuarding)?
+                    .askBeforeClosing { [weak self] in self?.closeActiveSheet() }
             },
             onDismiss: { [weak self] in
                 if let pending = self?.pendingModelSelectorResult {
@@ -3160,16 +3154,11 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
     /// Settings's own Close: beside a page holding unsaved changes (two
     /// columns), that page asks first, as a swipe down does.
     private func closeSettingsAsking() {
-        guard let sheet = activeController as? NativeSheetCloseGuarding,
-              let guarding = sheet.guardingClosePage
-        else {
+        guard let sheet = activeController as? NativeSheetCloseGuarding else {
             dismissActive()
             return
         }
-        guarding.page.askBeforeLeaving(always: guarding.always) { [weak self] in
-            sheet.dropUnsavedChanges()
-            self?.dismissActive()
-        }
+        sheet.askBeforeClosing { [weak self] in self?.dismissActive() }
     }
 
     private func dismissActive(
@@ -6804,11 +6793,13 @@ private final class NativeSheetStatusTableViewCell: UITableViewCell {
 /// A Settings page drawn from [payload], acting on nothing, for tests.
 func makeNativeDetailPageForTesting(
     _ payload: [String: Any],
-    onControlChanged: @escaping (String, Any?) -> Void = { _, _ in }
+    onControlChanged: @escaping (String, Any?) -> Void = { _, _ in },
+    onClose: @escaping () -> Void = {}
 ) -> UITableViewController? {
     NativeDetailTableViewController.makeForTesting(
         payload,
-        onControlChanged: onControlChanged
+        onControlChanged: onControlChanged,
+        onClose: onClose
     )
 }
 
@@ -7127,7 +7118,8 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
 
     fileprivate static func makeForTesting(
         _ payload: [String: Any],
-        onControlChanged: @escaping (String, Any?) -> Void
+        onControlChanged: @escaping (String, Any?) -> Void,
+        onClose: @escaping () -> Void
     ) -> UITableViewController? {
         guard let detail = NativeSheetDetail(payload) else { return nil }
         let controller = NativeDetailTableViewController(
@@ -7137,7 +7129,7 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
             onControlChanged: { item, value in onControlChanged(item.id, value) },
             onReorder: { _, _ in },
             onConfirmAction: { _ in },
-            onClose: {}
+            onClose: onClose
         )
         controller.loadViewIfNeeded()
         return controller
@@ -8285,7 +8277,14 @@ private final class NativeDetailTableViewController: UITableViewController, Nati
     private func closeButton() -> UIBarButtonItem {
         iconBarButton(
             systemName: "xmark",
-            action: UIAction { [weak self] _ in self?.onClose() }
+            action: UIAction { [weak self] _ in
+                guard let self else { return }
+                guard let sheet = self.navigationController as? NativeSheetCloseGuarding else {
+                    self.onClose()
+                    return
+                }
+                sheet.askBeforeClosing { [weak self] in self?.onClose() }
+            }
         )
     }
 

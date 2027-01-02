@@ -263,6 +263,18 @@ protocol NativeSheetCloseGuarding: AnyObject {
     func dropUnsavedChanges()
 }
 
+extension NativeSheetCloseGuarding {
+    /// Runs [close] at once where it loses nothing, else when the user has chosen to
+    /// discard. Every way to close a sheet goes through here: its Close, and a swipe.
+    func askBeforeClosing(then close: @escaping () -> Void) {
+        guard let guarding = guardingClosePage else { return close() }
+        guarding.page.askBeforeLeaving(always: guarding.always) { [weak self] in
+            self?.dropUnsavedChanges()
+            close()
+        }
+    }
+}
+
 final class NativeSheetNavigationController: UINavigationController, UIGestureRecognizerDelegate, NativeSheetCloseGuarding {
     /// Whether a value of a result sheet was changed: they go only with its
     /// action.
@@ -293,9 +305,13 @@ final class NativeSheetNavigationController: UINavigationController, UIGestureRe
     /// highest page that holds unsaved changes, or a form under pages of its
     /// own that hold text not yet done -- what a form's pages hold is the
     /// form's (an address's Advanced page, say). With `always`, the form
-    /// asks although it holds nothing unsaved itself.
+    /// asks although it holds nothing unsaved itself. So it does for a value of a
+    /// result sheet, which can have been chosen on a page that is gone again.
     var guardingClosePage: (page: NativeSheetLeaveGuarding, always: Bool)? {
-        nativeSheetGuardingPage(in: viewControllers)
+        if let guarding = nativeSheetGuardingPage(in: viewControllers) { return guarding }
+        guard valuesEdited else { return nil }
+        return viewControllers.lazy.compactMap { $0 as? NativeSheetLeaveGuarding }
+            .first(where: \.asksBeforeDiscarding).map { ($0, true) }
     }
 
     var openPages: [UIViewController] { viewControllers }
@@ -303,6 +319,7 @@ final class NativeSheetNavigationController: UINavigationController, UIGestureRe
     /// Chosen to close the sheet without saving: no page sends what it held
     /// as the sheet goes.
     func dropUnsavedChanges() {
+        valuesEdited = false
         for controller in viewControllers {
             (controller as? NativeSheetLeaveGuarding)?.dropUnsavedChanges()
         }
