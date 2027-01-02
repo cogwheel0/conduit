@@ -60,7 +60,11 @@ List<String> _pieces(
   bool shown = true,
 }) => [
   for (final row in HermesAnswerPieces().of(rows, chatId: chatId, shown: shown))
-    ...row,
+    ..._sources(row),
+];
+
+List<String> _sources(List<HermesAnswerPiece> pieces) => [
+  for (final piece in pieces) piece.source(),
 ];
 
 /// Where the first definition of [name] in [text] leads.
@@ -243,7 +247,7 @@ void main() {
     test('still being written counts once its line is there', () {
       final pieces = HermesAnswerPieces();
       List<String> of(ChatMessage row) =>
-          pieces.of([row], chatId: _session, shown: true).single;
+          _sources(pieces.of([row], chatId: _session, shown: true).single);
       const text = 'See [t].\n\n[t]: https://tides.example';
       for (var end = 24; end <= text.length; end++) {
         check(
@@ -282,7 +286,9 @@ void main() {
           whole.content.substring(0, length),
           streaming: true,
         ).copyWith(metadata: metadata);
-        final now = pieces.of([row], chatId: _session, shown: true).single;
+        final now = _sources(
+          pieces.of([row], chatId: _session, shown: true).single,
+        );
         check(because: 'at $length', now).deepEquals(_pieces([row]));
         check(
           because: 'at $length',
@@ -312,7 +318,7 @@ void main() {
     ];
     final whole = _fresh(steps);
     final pieces = HermesAnswerPieces();
-    List<String> of(String text) => pieces
+    List<HermesAnswerPiece> of(String text) => pieces
         .of(
           [whole.copyWith(content: text, isStreaming: true)],
           chatId: _session,
@@ -321,10 +327,26 @@ void main() {
         .single;
     final before = of(whole.content);
     final after = of('${whole.content}, all of it.');
-    check(after.last).endsWith('all of it.');
+    check(after.last.text).endsWith('all of it.');
     for (var step = 0; step < many; step++) {
       check(identical(before[step], after[step])).isTrue();
     }
+  });
+
+  test('the pieces say what the whole text says, definitions once', () {
+    final steps = [..._kinds.values.map((kind) => kind.trim())];
+    final message = _fresh(steps);
+    final pieces = HermesAnswerPieces()
+        .of([message], chatId: _session, shown: true)
+        .single;
+    check(pieces.map((piece) => piece.text).join('\n\n')).equals(
+      answerWithThoughts(
+        message.content,
+        shown: true,
+        chatId: _session,
+        model: null,
+      ),
+    );
   });
 
   test('a place without a blank line in the text is none', () {
@@ -346,10 +368,11 @@ void main() {
 
   test('a text that changes at its start while it is written is read anew', () {
     final pieces = HermesAnswerPieces();
-    String of(String text) => pieces
-        .of([_row(text, streaming: true)], chatId: _session, shown: true)
-        .single
-        .single;
+    String of(String text) => _sources(
+      pieces
+          .of([_row(text, streaming: true)], chatId: _session, shown: true)
+          .single,
+    ).single;
     check(of('\n\nLow')).equals('Low');
     check(of('Low at five.')).equals('Low at five.');
   });
@@ -407,8 +430,9 @@ void main() {
       var message = _row('', streaming: true);
       final pieces = HermesAnswerPieces();
       final seen = <List<String>>[];
-      void look() =>
-          seen.add(pieces.of([message], chatId: _session, shown: true).single);
+      void look() => seen.add(
+        _sources(pieces.of([message], chatId: _session, shown: true).single),
+      );
       await dispatchHermesTurn(
         startTurn: (_) async =>
             HermesResponseStream(sessionId: 'tides', events: events),

@@ -38,6 +38,7 @@ import 'package:conduit_core/features/chat/views/assistant_message_blocks.dart'
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/features/hermes/models/hermes_shown.dart'
     show isAnswerOfHermes;
+import 'package:conduit_core/features/hermes/services/hermes_answer_pieces.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
 import 'package:conduit_core/models/message_voice.dart';
@@ -55,6 +56,8 @@ import 'package:conduit_core/features/chat/providers/queued_completion_provider.
 import 'package:conduit_core/features/chat/providers/streaming_haptic_memory.dart';
 
 import '../../../shared/widgets/markdown/answer_keeper.dart';
+import 'answer_parts.dart';
+import 'answer_steps.dart';
 import 'answer_words.dart';
 import 'enhanced_image_attachment.dart';
 import 'enhanced_video_attachment.dart';
@@ -127,7 +130,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_choices.dart'
     show hermesQuestionToAnswer;
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
-    show kHermesThoughtsKey, answerWithThoughts;
+    show kHermesStepsKey, kHermesThoughtsKey, answerWithThoughts;
 import 'package:conduit_core/features/chat/views/transcript_actions.dart';
 import 'package:conduit_core/features/chat/views/transcript_rows.dart';
 
@@ -164,6 +167,7 @@ import 'use_https_button.dart';
 
 part 'assistant_message_attachments.dart';
 part 'assistant_message_footer_action.dart';
+part 'assistant_message_steps.dart';
 
 // Handle both URL formats: /api/v1/files/{id} and /api/v1/files/{id}/content
 final _fileIdPattern = RegExp(r'/api/v1/files/([^/]+)(?:/content)?$');
@@ -323,8 +327,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   late AnimationController _fadeController;
   late AnimationController _streamingContentFadeController;
   late CurvedAnimation _streamingContentFade;
-  String _displayedContent = '';
-  late final ValueNotifier<String> _displayedContentListenable;
+  AnswerText _displayed = AnswerText.empty;
+  String get _displayedContent => _displayed.words;
+  late final ValueNotifier<AnswerText> _displayedContentListenable;
+  final HermesAnswerPieces _pieces = HermesAnswerPieces();
   var _compactions = AnswerCompactions();
   Widget? _cachedAvatar;
   String? _cachedAvatarModelName;
@@ -346,7 +352,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   // Active version index (-1 means current/live content)
   int _activeVersionIndex = -1;
   String? _lastStreamingContent;
-  String? _pendingDisplayedContent;
+  AnswerText? _pendingDisplayedContent;
   bool _displayedContentFrameScheduled = false;
   bool _disableAnimations = false;
   bool _hasAnimated = false;
@@ -461,8 +467,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       curve: Curves.easeOutCubic,
     );
     _hasAnimated = !shouldAnimateOnMount;
-    _displayedContent = _resolvedMessageContent();
-    _displayedContentListenable = ValueNotifier<String>(_displayedContent);
+    _displayed = _resolvedMessageContent();
+    _displayedContentListenable = ValueNotifier<AnswerText>(_displayed);
     _primeInitialStreamingContentFade();
     _updateActionRowSettle();
     _syncStreamingContentSubscription();
@@ -494,8 +500,8 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (messageChanged) {
       comesOnScreen(another: true);
       _lastStreamingContent = null;
-      _displayedContent = '';
-      _displayedContentListenable.value = '';
+      _displayed = AnswerText.empty;
+      _displayedContentListenable.value = AnswerText.empty;
       _pendingDisplayedContent = null;
       _compactions = AnswerCompactions();
       _cachedAvatar = null;
@@ -545,7 +551,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     if (ran && !_uiTreatsAsStreaming) {
       _pendingDisplayedContent = null;
       _applyDisplayedContent(_resolvedMessageContent());
-    } else if (messageChanged || _didMessageContentChange(oldWidget)) {
+    } else if (messageChanged ||
+        _didMessageContentChange(oldWidget) ||
+        // Another step can have what this one needs.
+        !listEquals(oldWidget.answerIds, widget.answerIds)) {
       _queueDisplayedContentRefresh();
     }
     followAnswerEnd(
@@ -579,7 +588,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     }
   }
 
-  String _resolvedMessageContent([String? overrideContent, int? versionIndex]) {
+  AnswerText _resolvedMessageContent([String? overrideContent, int? versionIndex]) {
     final selectedVersionIndex = versionIndex ?? _activeVersionIndex;
     // The canonical message and the visible-stream provider publish on
     // different schedules. A row rebuild can otherwise overwrite a newer
@@ -601,13 +610,23 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         ? (version.content as String?) ?? ''
         : (streamingContent ?? overrideContent ?? widget.message.content ?? '');
 
-    return answerWithThoughts(
-      stripAssistantContentPlaceholders(raw0),
-      shown: ref.read(activeHermesThoughtsShownProvider),
-      chatId: ref.read(activeConversationProvider)?.id,
-      model: version?.model ?? widget.message.model,
-      metadata: version == null ? widget.message.metadata : null,
-      streaming: version == null && widget.isStreaming,
+    final text = stripAssistantContentPlaceholders(raw0);
+    final chatId = ref.read(activeConversationProvider)?.id;
+    final message = _chatMessage;
+    if (version == null &&
+        message != null &&
+        HermesAnswerPieces.cuts(chatId)) {
+      return _textInSteps(message, text, chatId);
+    }
+    return AnswerText(
+      answerWithThoughts(
+        text,
+        shown: ref.read(activeHermesThoughtsShownProvider),
+        chatId: chatId,
+        model: version?.model ?? widget.message.model,
+        metadata: version == null ? widget.message.metadata : null,
+        streaming: version == null && widget.isStreaming,
+      ),
     );
   }
 
@@ -615,7 +634,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     _queueDisplayedContent(_resolvedMessageContent(overrideContent));
   }
 
-  void _queueDisplayedContent(String raw) {
+  void _queueDisplayedContent(AnswerText raw) {
     if (!mounted) {
       _applyDisplayedContent(raw);
       return;
@@ -645,10 +664,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     });
   }
 
-  void _applyDisplayedContent(String raw) {
+  void _applyDisplayedContent(AnswerText shown) {
+    final raw = shown.words;
     final shouldFadeStreamingContent = _shouldFadeInStreamingContent(raw);
     final previousLength = _displayedContent.length;
-    final contentChanged = raw != _displayedContent;
+    final contentChanged = shown != _displayed;
 
     if (contentChanged) {
       final shellPresentationChanged =
@@ -667,12 +687,12 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         // Later token batches remain isolated to the ValueListenableBuilder
         // below.
         setState(() {
-          _displayedContent = raw;
+          _displayed = shown;
         });
       } else {
-        _displayedContent = raw;
+        _displayed = shown;
       }
-      _displayedContentListenable.value = raw;
+      _displayedContentListenable.value = shown;
       if (shouldFadeStreamingContent) {
         _streamingContentFadeController.forward();
       }
@@ -776,7 +796,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     _copiedTimer?.cancel();
     setState(() {
       _activeVersionIndex = nextIndex;
-      _displayedContent = raw;
+      _displayed = raw;
       _showCopied = false;
     });
     _displayedContentListenable.value = raw;
@@ -1023,14 +1043,20 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
   }
 
   Widget _buildMessageContent(
-    String displayedContent, {
+    AnswerText displayed, {
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> activeSources,
   }) {
     final output = _resolveActiveOutput();
-    final children = answerPieces(
+    final steps = displayed.steps;
+    final children = steps != null &&
+            steps.isNotEmpty &&
+            responseBuilder == null &&
+            !mayHavePluginDrawing(displayed.words)
+        ? [_buildSteps(displayed, steps, activeSources, output)]
+        : answerPieces(
       _compactions.piecesOf(
-        displayedContent,
+        displayed.words,
         output,
         streaming: _uiTreatsAsStreaming,
       ),
@@ -1101,12 +1127,13 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     required AssistantResponseBuilder? responseBuilder,
     required List<ChatSourceReference> Function(String content) sourcesFor,
   }) {
-    return ValueListenableBuilder<String>(
+    return ValueListenableBuilder<AnswerText>(
       valueListenable: _displayedContentListenable,
-      builder: (context, displayedContent, _) {
+      builder: (context, displayed, _) {
+        final displayedContent = displayed.words;
         widget.debugOnStreamingContentBuild?.call();
         final body = _buildMessageContent(
-          displayedContent,
+          displayed,
           responseBuilder: responseBuilder,
           activeSources: sourcesFor(displayedContent),
         );
@@ -1422,6 +1449,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         !identical(
           oldWidget.message.metadata?[kHermesThoughtsKey],
           widget.message.metadata?[kHermesThoughtsKey],
+        ) ||
+        !identical(
+          oldWidget.message.metadata?[kHermesStepsKey],
+          widget.message.metadata?[kHermesStepsKey],
         )) {
       return true;
     }
@@ -1462,6 +1493,14 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
       activeHermesThoughtsShownProvider,
       (_, _) => _queueDisplayedContentRefresh(),
     );
+    if (widget.answerIds case final ids? when ids.length > 1) {
+      listenToTextOfPart(
+        ref,
+        _messageId,
+        ids,
+        _queueDisplayedContentRefresh,
+      );
+    }
     final logoRevision = ref.watch(modelLogoCatalogRevisionProvider);
     if (_cachedAvatarLogoRevision != logoRevision) {
       _buildCachedAvatar();
@@ -1994,14 +2033,9 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
     Widget buildDefault(BuildContext context) {
       final scopeId =
           '${_markdownStateScopeId()}${piece > 0 ? '|$piece' : ''}';
-      final markdown = PacedAnswerText(
-        answerId: _messageId,
+      final markdown = _paced(
+        processedContent,
         scopeId: scopeId,
-        text: processedContent,
-        isStreaming: bodyTreatsAsStreaming,
-        awaitsFollowUps:
-            widget.showFollowUps && !widget.readOnly && _resolveActiveFollowUps().isEmpty,
-        keeper: answerKeeper,
         builder: (text, {required isStreaming, required fades}) =>
             StreamingMarkdownWidget(
           content: text,

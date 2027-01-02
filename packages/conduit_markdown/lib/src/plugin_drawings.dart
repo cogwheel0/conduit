@@ -129,6 +129,9 @@ List<String?> drawnAroundPluginDrawings(
   ];
 }
 
+/// Whether [content] may have a drawing, or an example of one.
+bool mayHavePluginDrawing(String content) => content.contains(_start);
+
 /// [content] without the drawings of [cutAtPluginDrawings]: its words, for a
 /// copy. Only the space around a drawing goes with it.
 String withoutPluginDrawings(

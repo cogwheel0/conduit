@@ -18,9 +18,10 @@ typedef StepDefinition = ({String name, bool footnote, String source});
 final class StepDefinitions {
   final List<_Step> _steps = [];
 
-  /// Each of [steps] with the definitions it uses and another step has before
-  /// it, where they draw nothing. One that needs none is given as it came. The
-  /// last may still be [growing]: a definition at its very end isn't all there.
+  /// The definitions that each of [steps] uses and another one has, to stand
+  /// before its text, where they draw nothing. Empty for one that needs none.
+  /// The last may still be [growing]: a definition at its very end isn't all
+  /// there.
   ///
   /// Only a step that changed since the last call is read again.
   List<String> bring(List<String> steps, {bool growing = false}) {
@@ -42,12 +43,12 @@ final class StepDefinitions {
       }
     }
     if (_steps.length < 2 || _steps.every((step) => step.defines.isEmpty)) {
-      return steps;
+      return List.filled(steps.length, '');
     }
     if (changed) _readFirsts(steps);
     return [
       for (final (index, step) in _steps.indexed)
-        step.piece ??= _pieceOf(index, step),
+        step.brought ??= _broughtTo(index, step),
     ];
   }
 
@@ -64,7 +65,7 @@ final class StepDefinitions {
     );
     for (final (index, step) in _steps.indexed) {
       step
-        ..piece = null
+        ..brought = null
         ..taken = 0;
       for (final (:name, :footnote, :source) in step.defines) {
         (footnote ? _footnotes : _links).putIfAbsent(
@@ -75,7 +76,7 @@ final class StepDefinitions {
     }
   }
 
-  String _pieceOf(int index, _Step step) {
+  String _broughtTo(int index, _Step step) {
     final own = {for (final it in step.defines) '${it.footnote} ${it.name}'};
     // The links before the footnotes: one of these can have a definition in it,
     // and the first that is read counts.
@@ -121,7 +122,7 @@ final class StepDefinitions {
     while (brought.isNotEmpty) {
       look(brought.removeLast(), isBrought: true);
     }
-    return '$links$footnotes${step.text}';
+    return '$links$footnotes';
   }
 
   /// As much as `package:markdown` allows the links of any text.
@@ -138,8 +139,8 @@ final class _Step {
   final bool grows;
   final List<StepDefinition> defines;
 
-  /// As it is drawn, and how much of the room for definitions that took.
-  String? piece;
+  /// What it gets, and how much of the room for definitions that took.
+  String? brought;
   int taken = 0;
 }
 

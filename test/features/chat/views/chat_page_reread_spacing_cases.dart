@@ -5,25 +5,8 @@ typedef _Step = ({String? thought, String words, String? tool});
 /// A Hermes answer is one message while it is written here, and a message for each step
 /// once the chat is read again. It is the same answer, so nothing of it moves.
 void _readAgainMovesNothing() {
-  // As [_Gateway.info] names the question.
-  const asked = {
-    'id': 1,
-    'role': 'user',
-    'content': 'markLaterx and tomorrow?',
-  };
   const words = 'mark1x I look at the tide table.';
   const end = 'mark9x High water is at six.';
-  Map<String, Object?> argumentsOf(String tool) => tool == 'desktop_preview'
-      ? const {'action': 'open', 'url': 'https://tides.example'}
-      : const {};
-  Map<String, Object?> resultOf(String tool) => tool == 'desktop_preview'
-      ? const {'success': true, 'url': 'https://tides.example'}
-      : const {'output': 'lamp'};
-  Map<String, Object?> changedBy(String tool) => {
-    if (tool == 'write_file')
-      'inline_diff':
-          '--- a/tides.txt\n+++ b/tides.txt\n@@ -1 +1 @@\n-five\n+six',
-  };
   for (final (what, steps) in <(String, List<_Step>)>[
     (
       'a tool, then words',
@@ -70,6 +53,55 @@ void _readAgainMovesNothing() {
         (thought: null, words: end, tool: null),
       ],
     ),
+    for (final (what, above, below) in const [
+      ('a list after a list', '- mark2x bell\n- buoy', '- mark3x lamp\n- pier'),
+      (
+        'numbers after numbers',
+        '1. mark2x bell\n2. buoy',
+        '1. mark3x lamp\n2. pier',
+      ),
+      (
+        'numbers that go on',
+        '1. mark2x bell\n2. buoy',
+        '3. mark3x lamp\n4. pier',
+      ),
+      ('a list after numbers', '1. mark2x bell\n2. buoy', '- mark3x lamp'),
+      (
+        'a table after a table',
+        '| mark2x | b |\n|---|---|\n| 1 | 2 |',
+        '| mark3x | d |\n|---|---|\n| 3 | 4 |',
+      ),
+      ('a quote after a quote', '> mark2x said', '> mark3x asked'),
+      ('code left open', '```\nmark2x bell', 'mark3x After it.'),
+      (
+        'a section left open',
+        '<details>\n<summary>mark2x</summary>\n\nbell',
+        'mark3x After it.',
+      ),
+      (
+        'a link named before its address',
+        'mark2x See [the table][t].',
+        '[t]: https://tides.example\n\nmark3x There.',
+      ),
+      (
+        'a link named after its address',
+        '[t]: https://tides.example\n\nmark2x There.',
+        'mark3x See [the table][t].',
+      ),
+      (
+        'a footnote of a later step',
+        'mark2x Low at five.[^n]',
+        'mark3x High.\n\n[^n]: markNotex Checked.',
+      ),
+    ])
+      (
+        what,
+        [
+          (thought: null, words: above, tool: 'read_file'),
+          (thought: null, words: below, tool: 'read_file'),
+          (thought: null, words: end, tool: null),
+        ],
+      ),
     (
       'a heading of each level begins a step',
       [
@@ -119,142 +151,28 @@ void _readAgainMovesNothing() {
     testWidgets('read again, an answer of Hermes moves nothing: $what', (
       tester,
     ) async {
-      PreferencesStore.debugOverride(InMemoryKeyValueStore());
-      addTearDown(PreferencesStore.debugReset);
-      final gateway = _Gateway();
-      final (:app, :close) = await _open(
-        tester,
-        realCore: true,
-        model: hermesSyntheticModel(),
-        more: [
-          hermesApiServiceProvider.overrideWithValue(gateway.service),
-          hermesConfigProvider.overrideWith(_GatewayConfig.new),
-          activeHermesThoughtsShownProvider.overrideWithValue(true),
-        ],
-      );
-      void open(List<Map<String, Object?>> rows) {
-        // Read again, a question has the time it had: the line over it shows it.
-        final at =
-            app.read(chatMessagesProvider).firstOrNull?.timestamp ??
-            DateTime.now();
-        app
-            .read(activeConversationProvider.notifier)
-            .set(
-              markNativeHermesConversation(
-                Conversation(
-                  id: 'local:hermes_tides',
-                  title: 'Tides',
-                  createdAt: DateTime.utc(2026),
-                  updatedAt: DateTime.utc(2026),
-                  messages: [
-                    for (final message in hermesMessagesToChatMessages(
-                      rows,
-                      modelId: hermesSyntheticModel().id,
-                    ))
-                      message.copyWith(
-                        timestamp: at,
-                        metadata: {
-                          ...?message.metadata,
-                          'modelName': 'Hermes Agent',
-                        },
-                      ),
-                  ],
-                  metadata: const {'hermesSessionId': 'tides'},
-                ),
-              ),
-            );
-      }
-
-      final rows = [
-        asked,
-        for (final (n, step) in steps.indexed) ...[
-          {
-            'id': 2 * n + 2,
-            'role': 'assistant',
-            'content': step.words,
-            'reasoning': ?step.thought,
-            if (step.tool case final tool?)
-              'tool_calls': [
-                {
-                  'id': 'call_$n',
-                  'function': {
-                    'name': tool,
-                    'arguments': jsonEncode(argumentsOf(tool)),
-                  },
-                },
-              ],
-          },
-          if (step.tool case final tool?)
-            {
-              'id': 2 * n + 3,
-              'role': 'tool',
-              'tool_call_id': 'call_$n',
-              'tool_name': tool,
-              'content': jsonEncode(resultOf(tool)),
-              ...changedBy(tool),
-            },
-        ],
-      ];
+      final tides = await _Tides.open(tester, steps);
       try {
-        open(const []);
-        await _settle(tester);
-        await gateway.service.readQueue('tides');
-        await _settle(tester);
-        gateway
-          ..info('theirs', 'queued', running: false)
-          ..event('message.start', const {})
-          ..info('theirs', 'started', running: true);
-        await _settle(tester);
-        for (final (n, step) in steps.indexed) {
-          if (step.thought case final thought?) {
-            gateway.event('reasoning.delta', {'text': thought});
-          }
-          if (step.words.isNotEmpty) {
-            gateway.event('message.delta', {
-              'text':
-                  '${steps.take(n).any((it) => it.tool != null) ? '\n\n' : ''}${step.words}',
-            });
-          }
-          if (step.tool case final tool?) {
-            final call = {
-              'tool_id': 'call_$n',
-              'name': tool,
-              'args': argumentsOf(tool),
-            };
-            gateway
-              ..event('tool.start', call)
-              ..event('tool.complete', {
-                ...call,
-                'result': resultOf(tool),
-                ...changedBy(tool),
-              });
-          }
+        for (var n = 0; n < steps.length; n++) {
+          tides.say(n);
           await _settle(tester);
         }
-        gateway
-          ..event('message.complete', {'text': steps.last.words})
-          ..event('session.info', const {
-            'running': false,
-            'pending': <Object?>[],
-          });
+        tides.end();
         await _settle(tester);
-        check(app.read(chatMessagesProvider)).length.equals(2);
+        check(tides.messages).length.equals(2);
         final before = _places(tester);
-        check(before.map((it) => it.$1))
-            .contains('mark9x High water is at six.');
+        check(before.map((it) => it.$1)).any((it) => it.contains('mark9x'));
         if (steps.any((step) => step.tool == 'write_file')) {
           check(before.map((it) => it.$1))
             ..contains(AppLocalizationsEn().hermesChangedFiles(1))
             ..contains(AppLocalizationsEn().hermesWantedToShow);
         }
-        open(rows);
+        tides.readAgain();
         await _settle(tester);
-        check(app.read(chatMessagesProvider)).length.equals(steps.length + 1);
+        check(tides.messages).length.equals(steps.length + 1);
         check(_places(tester)).deepEquals(before);
       } finally {
-        await close();
-        gateway.close();
-        await tester.pump(const Duration(minutes: 1));
+        await tides.close();
       }
     });
   }
@@ -288,7 +206,7 @@ void _readAgainMovesNothing() {
         );
         final all = [
           for (final message in hermesMessagesToChatMessages([
-            asked,
+            _asked,
             for (var n = 0; n < 40; n++) ...[
               {
                 'id': 2 * n + 2,
