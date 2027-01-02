@@ -319,3 +319,70 @@ fn an_answer_that_goes_on_does_not_put_an_alert_off(cx: &mut TestAppContext) {
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::NotificationsRoute>().len(), 1);
 }
+
+/// The model list is never higher than the room over the message box, in the panel's own
+/// size: its search field and its footer stay, and the models scroll between them, as far
+/// as the one that the arrow keys light.
+#[gpui_kit::test]
+fn the_model_list_stays_in_the_panel(cx: &mut TestAppContext) {
+    let (daemon, _stores, view, vcx, _temp) = bench(cx);
+    daemon.on::<methods::ModelsList>(|_| {
+        let models: Vec<_> = (0..12)
+            .map(|n| {
+                serde_json::json!({"id": format!("m{n}"), "name": format!("Model {n}"),
+                    "pinned": false, "capabilities": []})
+            })
+            .collect();
+        let ids: Vec<_> = (0..12).map(|n| format!("m{n}")).collect();
+        Ok(serde_json::json!({"models": models, "featuredIds": ids, "selectedId": "m0"}))
+    });
+    daemon.on::<methods::ComposerOptions>(|_| Ok(serde_json::json!({})));
+    daemon.on::<methods::ModelsOptions>(|asked| {
+        let reasoning = serde_json::json!({"visible": true, "current": "automatic"});
+        Ok(serde_json::json!({"modelId": asked["modelId"], "reasoning": reasoning}))
+    });
+    let (w, h) = crate::shell::placement::QUICK_ASK_SIZE;
+    vcx.simulate_resize(gpui_kit::size(px(w as f32), px(h as f32)));
+    vcx.update(|_, cx| cx.set_reduce_motion(true));
+    let composer = view.read_with(vcx, |v, _| v.composer.clone());
+    view.update(vcx, |v, cx| {
+        v.composer_store.update(cx, |c, cx| {
+            c.refresh_models(cx);
+            c.refresh_options(cx);
+        })
+    });
+    let frames = |vcx: &mut VisualTestContext| {
+        for _ in 0..3 {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    };
+    frames(vcx);
+    composer.update_in(vcx, |c, window, cx| c.open_picker(window, cx));
+    frames(vcx);
+    let menu = vcx.debug_bounds("model-menu").expect("the list");
+    let models = vcx.debug_bounds("model-menu-list").expect("its models");
+    let footer = vcx.debug_bounds("model-menu-footer").expect("its footer");
+    let box_top = vcx.debug_bounds("composer-capsule").expect("the box").top();
+    assert!(menu.top() >= px(0.) && menu.bottom() <= box_top, "{menu:?}");
+    assert!(
+        models.top() >= menu.top() + px(30.),
+        "{models:?} in {menu:?}"
+    );
+    assert!(models.size.height >= px(60.), "{models:?}");
+    assert!(
+        footer.top() >= models.bottom(),
+        "{footer:?} under {models:?}"
+    );
+    assert!(footer.bottom() <= menu.bottom(), "{footer:?} in {menu:?}");
+
+    for _ in 0..9 {
+        vcx.simulate_keystrokes("down");
+        frames(vcx);
+    }
+    let lit = vcx.debug_bounds("model-menu-lit").expect("the lit one");
+    assert!(
+        lit.top() >= models.top() && lit.bottom() <= models.bottom(),
+        "{lit:?} in {models:?}"
+    );
+}

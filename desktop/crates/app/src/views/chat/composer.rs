@@ -226,6 +226,9 @@ struct PromptForm {
 struct Picker {
     search: Entity<InputState>,
     highlighted: usize,
+    scroll: gpui_kit::ScrollHandle,
+    /// The highlighted one that was last scrolled to.
+    in_view: std::cell::Cell<Option<usize>>,
     /// More Models: every model, past the featured ones.
     more: bool,
     /// Custom… under Reasoning Effort: the field a value is typed in.
@@ -2314,35 +2317,6 @@ impl ChatComposer {
         self.picker.is_some()
     }
 
-    /// The picker's rows as drawn ([`crate::stores::composer::picker_rows`]).
-    fn picker_rows(&self, cx: &App) -> Vec<crate::stores::composer::PickerRow> {
-        let Some(picker) = self.picker.as_ref().or(self.leaving_picker.as_ref()) else {
-            return vec![];
-        };
-        let query = picker.search.read(cx).value().to_string();
-        let Some(list) = self.composer.read(cx).picker_list() else {
-            return vec![];
-        };
-        crate::stores::composer::picker_rows(
-            list,
-            &query,
-            picker.more,
-            &cx.l10n().model_picker_coding_agents(),
-            cx.l10n(),
-        )
-    }
-
-    /// The models the arrows step through, in the order drawn.
-    fn picker_models(&self, cx: &App) -> Vec<ModelSummary> {
-        self.picker_rows(cx)
-            .into_iter()
-            .filter_map(|r| match r {
-                crate::stores::composer::PickerRow::Model(m) => Some(m),
-                crate::stores::composer::PickerRow::Heading(_) => None,
-            })
-            .collect()
-    }
-
     /// More Models, and back to the short list.
     pub fn toggle_more_models(&mut self, cx: &mut Context<Self>) {
         if let Some(p) = &mut self.picker {
@@ -2589,6 +2563,8 @@ impl ChatComposer {
         self.picker = Some(Picker {
             search,
             highlighted: 0,
+            scroll: Default::default(),
+            in_view: Default::default(),
             more: false,
             custom: None,
         });
@@ -3935,7 +3911,7 @@ impl ChatComposer {
             .role(Role::Menu)
             .aria_label(SharedString::from(label.clone()))
             .w(px(WIDTH))
-            .max_h(px(340.))
+            .max_h(px(picker::menu_height(self.room_above(), 340.)))
             .overflow_y_scroll()
             .track_scroll(&menu.scroll)
             .debug_selector(|| "composer-menu".into())
@@ -4180,6 +4156,7 @@ impl ChatComposer {
     /// Motion it only crossfades.
     pub fn picker_view(
         &self,
+        room: f32,
         t: &ConduitTheme,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -4196,7 +4173,7 @@ impl ChatComposer {
         if !shown.visible {
             return None;
         }
-        let menu = self.picker_menu(t, cx)?;
+        let menu = self.picker_menu(picker::menu_height(room, 460.), t, cx)?;
         let drop = if self.inline_model { 4. } else { -4. };
         Some(
             div()
@@ -4255,6 +4232,7 @@ impl ChatComposer {
         div()
             .id(ElementId::Name(format!("model-{}", model.id).into()))
             .group(group.clone())
+            .when(hot, |d| d.debug_selector(|| "model-menu-lit".into()))
             .role(Role::ListBoxOption)
             .aria_label(SharedString::from(spoken))
             .aria_selected(hot)
@@ -4819,15 +4797,16 @@ impl Render for ChatComposer {
 
         let menu = self.menu_view(&t, cx);
         let picker = if self.inline_model {
-            self.picker_view(&t, window, cx).map(|p| {
-                div()
-                    .absolute()
-                    .bottom(gpui_kit::relative(1.))
-                    .right_0()
-                    .mb(px(6.))
-                    .child(p)
-                    .into_any_element()
-            })
+            self.picker_view(self.room_above(), &t, window, cx)
+                .map(|p| {
+                    div()
+                        .absolute()
+                        .bottom(gpui_kit::relative(1.))
+                        .right_0()
+                        .mb(px(6.))
+                        .child(p)
+                        .into_any_element()
+                })
         } else {
             None
         };

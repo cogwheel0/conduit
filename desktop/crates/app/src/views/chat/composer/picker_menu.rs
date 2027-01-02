@@ -2,9 +2,13 @@
 
 use super::*;
 
+/// The room that the search field and a model or two need beside the footer.
+const FOOTER_LEAVES: f32 = 130.;
+
 impl ChatComposer {
     pub(super) fn picker_menu(
         &self,
+        height: f32,
         t: &ConduitTheme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -33,10 +37,11 @@ impl ChatComposer {
             .filter(|r| matches!(r, PickerRow::Model(_)))
             .count();
         let weak = cx.entity().downgrade();
-        let mut index = 0usize;
+        let (mut index, mut lit) = (0usize, 0usize);
         let list_rows: Vec<AnyElement> = rows
             .into_iter()
-            .map(|row| match row {
+            .enumerate()
+            .map(|(at, row)| match row {
                 PickerRow::Heading(label) => div()
                     .px(px(8.))
                     .pt(px(8.))
@@ -49,6 +54,10 @@ impl ChatComposer {
                 PickerRow::Model(model) => {
                     let i = index;
                     index += 1;
+                    // The first one with its heading.
+                    if i == picker.highlighted && i > 0 {
+                        lit = at;
+                    }
                     self.picker_row(
                         i,
                         total,
@@ -63,6 +72,9 @@ impl ChatComposer {
                 }
             })
             .collect();
+        if picker.in_view.replace(Some(picker.highlighted)) != Some(picker.highlighted) {
+            picker.scroll.scroll_to_item(lit);
+        }
         // The footer: More Models, then the selected model's extras.
         let mut footer: Vec<AnyElement> = vec![];
         if has_more && !searching {
@@ -201,7 +213,7 @@ impl ChatComposer {
                 .aria_modal()
                 .aria_label(SharedString::from(l10n.desktop_model_menu()))
                 .w(px(PICKER_WIDTH))
-                .max_h(px(460.))
+                .max_h(px(height))
                 .p(px(6.))
                 .flex()
                 .flex_col()
@@ -258,6 +270,7 @@ impl ChatComposer {
                 .child(
                     div()
                         .id("model-menu-list")
+                        .debug_selector(|| "model-menu-list".into())
                         .role(Role::ListBox)
                         .aria_label(SharedString::from(l10n.desktop_model_menu()))
                         .flex()
@@ -265,6 +278,7 @@ impl ChatComposer {
                         .flex_shrink(1.)
                         .min_h_0()
                         .overflow_y_scroll()
+                        .track_scroll(&picker.scroll)
                         .children(list_rows),
                 )
                 .when(!footer.is_empty(), |d| {
@@ -276,7 +290,16 @@ impl ChatComposer {
                             .flex_none()
                             .bg(r.divider),
                     )
-                    .child(div().flex().flex_none().flex_col().children(footer))
+                    .child(
+                        div()
+                            .id("model-menu-footer")
+                            .debug_selector(|| "model-menu-footer".into())
+                            .flex_none()
+                            // Many controls leave the search and a model or two.
+                            .max_h(px((height - FOOTER_LEAVES).max(0.)))
+                            .overflow_y_scroll()
+                            .children(footer),
+                    )
                 })
                 .into_any_element(),
         )

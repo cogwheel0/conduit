@@ -18,12 +18,24 @@ fn daemon_with(machine: Result<serde_json::Value, conduit_daemon::RpcError>) -> 
     daemon
 }
 
+/// The message box at the window's end, with the room over it that its menu takes.
+struct Low(Entity<ChatComposer>);
+
+impl Render for Low {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let low = div().size_full().flex().flex_col().justify_end();
+        low.child(self.0.clone())
+    }
+}
+
 fn typed<'a>(
     text: &str,
     daemon: &FakeDaemon,
     cx: &'a mut TestAppContext,
 ) -> (Entity<ChatComposer>, &'a mut VisualTestContext, Seen) {
     let (view, cx, seen) = composer_with(daemon, cx);
+    let low = view.clone();
+    cx.update(|window, cx| window.replace_root(cx, |_, _| Low(low)));
     let options = ComposerOptions {
         skills: true,
         ..Default::default()

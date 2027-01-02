@@ -915,22 +915,22 @@ impl QuickAskView {
         let r = t.roles;
         let scrolled = self.scrolled(cx);
         if let Some(transcript) = self.shown_transcript() {
-            // Clipped: once the answer outgrows the panel, the list keeps
-            // its end in view and would otherwise paint older rows under
-            // the header. Its edges fade by the window's mask on GPUI's
-            // layer, into the panel's real surface: the bottom always (over
-            // the composer), the top once the answer has scrolled under the
-            // header, over a longer 28 pt so a line cut there is a trace.
+            // Clipped, or the list would paint older rows under the header.
+            // Its edges fade by the window's mask on GPUI's layer, into the
+            // panel's real surface: the bottom always, the top once scrolled,
+            // over a longer 28 pt so a line cut there is a trace. Not under a
+            // menu, which that would fade as well.
             #[cfg(target_os = "macos")]
             let edges = {
                 let chrome = self.chrome.clone();
                 let top_fade = if scrolled { SCROLLED_TOP_FADE } else { 0. };
+                let fades = !self.composer.read(cx).has_popup();
                 gpui_kit::canvas(
                     |_, _, _| {},
                     move |b, _, _, _| {
                         if let Some(chrome) = chrome.borrow_mut().as_mut() {
                             chrome.sync_fade(
-                                Some((f32::from(b.top()), f32::from(b.bottom()))),
+                                fades.then(|| (f32::from(b.top()), f32::from(b.bottom()))),
                                 top_fade,
                                 Transcript::EDGE_FADE,
                             );
