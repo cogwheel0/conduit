@@ -153,13 +153,38 @@ class SettingsRow extends StatelessWidget {
     }
     // Waiting on another row's action, or on the page's Done, the row takes
     // no taps; one disabled outright is dimmed and read out as unavailable.
-    return Semantics(
-      enabled: !item.disabled,
-      child: IgnorePointer(
-        child: item.disabled ? Opacity(opacity: 0.4, child: row) : row,
+    if (!item.disabled) return IgnorePointer(child: row);
+    return switch (item.kind) {
+      // One element, as its field would say that it can be typed in.
+      NativeSheetItemKind.textField ||
+      NativeSheetItemKind.secureTextField ||
+      NativeSheetItemKind.multilineTextField => Semantics(
+        container: true,
+        enabled: false,
+        textField: true,
+        label: item.title,
+        value: item.kind == NativeSheetItemKind.secureTextField
+            ? null
+            : textValue,
+        hint: item.subtitle,
+        excludeSemantics: true,
+        child: IgnorePointer(
+          child: Opacity(opacity: _disabledOpacity, child: row),
+        ),
       ),
-    );
+      NativeSheetItemKind.slider ||
+      NativeSheetItemKind.appearanceTiles ||
+      NativeSheetItemKind.readOnlyText ||
+      NativeSheetItemKind.code ||
+      NativeSheetItemKind.diffLine => IgnorePointer(
+        child: Opacity(opacity: _disabledOpacity, child: row),
+      ),
+      // It dims itself, and says that it is unavailable.
+      _ => IgnorePointer(child: row),
+    };
   }
+
+  static const double _disabledOpacity = 0.4;
 
   Widget _selectedMark(BuildContext context, Widget row) {
     if (!selected) return row;
@@ -263,6 +288,8 @@ class SettingsRow extends StatelessWidget {
     ].join('\n');
     return UtilityRow(
       key: ValueKey<String>('settings-row-${item.id}'),
+      enabled: !item.disabled,
+      disabledOpacity: _disabledOpacity,
       leading: SettingsRowGlyph(item: item),
       title: item.title,
       subtitle: subtitle.isEmpty ? null : subtitle,
@@ -344,6 +371,8 @@ class SettingsRow extends StatelessWidget {
     ]);
     return UtilityRow(
       key: ValueKey<String>('settings-row-${item.id}'),
+      enabled: !item.disabled,
+      disabledOpacity: _disabledOpacity,
       leading: leading ?? SettingsRowGlyph(item: item),
       title: item.title,
       subtitle: item.subtitle,
@@ -364,6 +393,8 @@ class SettingsRow extends StatelessWidget {
     final theme = context.conduitTheme;
     return UtilityRow(
       key: ValueKey<String>('settings-row-${item.id}'),
+      enabled: !item.disabled,
+      disabledOpacity: _disabledOpacity,
       leading: SettingsRowGlyph(item: item),
       title: item.title,
       // A statement, said whole, as the native sheet says it.
@@ -402,6 +433,8 @@ class SettingsRow extends StatelessWidget {
     void flip(bool next) => onChanged(item, next);
     return UtilityRow(
       key: ValueKey<String>('settings-row-${item.id}'),
+      enabled: !item.disabled,
+      disabledOpacity: _disabledOpacity,
       leading: SettingsRowGlyph(item: item),
       title: item.title,
       subtitle: item.subtitle,
@@ -432,6 +465,8 @@ class SettingsRow extends StatelessWidget {
     ].join('\n');
     return UtilityRow(
       key: ValueKey<String>('settings-row-${item.id}'),
+      enabled: !item.disabled,
+      disabledOpacity: _disabledOpacity,
       leading: SettingsRowGlyph(item: item),
       title: item.title,
       subtitle: subtitle.isEmpty ? null : subtitle,
@@ -529,6 +564,20 @@ class SettingsRow extends StatelessWidget {
   }
 }
 
+/// What a row says of its field: an element of its own after it, or it would be
+/// read before the field's name.
+class _ControlNote extends StatelessWidget {
+  const _ControlNote(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    container: true,
+    child: child,
+  );
+}
+
 class _SettingsSliderRow extends StatefulWidget {
   const _SettingsSliderRow({
     required this.item,
@@ -585,44 +634,56 @@ class _SettingsSliderRowState extends State<_SettingsSliderRow> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.item.title,
-                  style: AppTypography.bodyLargeStyle.copyWith(
-                    color: theme.textPrimary,
+          // The slider says all of it, where it isn't the system's own.
+          ExcludeSemantics(
+            excluding: !PlatformUiCapabilities.usesNativeIOS26,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.item.title,
+                    style: AppTypography.bodyLargeStyle.copyWith(
+                      color: theme.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                _label(value),
-                style: AppTypography.bodyMediumStyle.copyWith(
+                Text(
+                  _label(value),
+                  style: AppTypography.bodyMediumStyle.copyWith(
+                    color: theme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (widget.item.subtitle != null)
+            ExcludeSemantics(
+              excluding: !PlatformUiCapabilities.usesNativeIOS26,
+              child: Text(
+                widget.item.subtitle!,
+                style: AppTypography.bodySmallStyle.copyWith(
                   color: theme.textSecondary,
                 ),
               ),
-            ],
-          ),
-          if (widget.item.subtitle != null)
-            Text(
-              widget.item.subtitle!,
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
+            ),
+          MergeSemantics(
+            child: Semantics(
+              hint: widget.item.subtitle,
+              child: AdaptiveSlider(
+                value: value,
+                min: _min,
+                max: _max,
+                divisions: divisions != null && divisions > 0 ? divisions : null,
+                semanticLabel: widget.item.title,
+                semanticValue: _label(value),
+                onChanged: (next) => setState(() => _dragging = next),
+                onChangeEnd: (next) {
+                  final snapped = _snapped(next);
+                  setState(() => _dragging = null);
+                  widget.onChanged(widget.item, snapped);
+                },
               ),
             ),
-          AdaptiveSlider(
-            value: value,
-            min: _min,
-            max: _max,
-            divisions: divisions != null && divisions > 0 ? divisions : null,
-            semanticLabel: widget.item.title,
-            semanticValue: _label(value),
-            onChanged: (next) => setState(() => _dragging = next),
-            onChangeEnd: (next) {
-              final snapped = _snapped(next);
-              setState(() => _dragging = null);
-              widget.onChanged(widget.item, snapped);
-            },
           ),
         ],
       ),
@@ -821,12 +882,14 @@ class _SettingsTextRowState extends State<_SettingsTextRow> {
             ),
           ),
           if (item.subtitle != null && item.subtitle!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: Spacing.xs),
-              child: Text(
-                item.subtitle!,
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.textSecondary,
+            _ControlNote(
+              Padding(
+                padding: const EdgeInsets.only(top: Spacing.xs),
+                child: Text(
+                  item.subtitle!,
+                  style: AppTypography.bodySmallStyle.copyWith(
+                    color: theme.textSecondary,
+                  ),
                 ),
               ),
             ),

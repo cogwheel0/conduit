@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/settings_controller.dart';
@@ -14,6 +16,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../support/screen_reader_stops.dart';
+
+part 'settings_page_screen_reader_cases.dart';
 
 /// Keeps what Settings pages send instead of acting on it.
 final class _RecordingController extends SettingsController {
@@ -87,72 +91,7 @@ NativeSheetDetailConfig _detail(List<NativeSheetItemConfig> items) =>
     );
 
 void main() {
-  testWidgets('each row of a page is a stop of its own for a screen reader, and '
-      'each control says what it is for', (tester) async {
-    final semantics = tester.ensureSemantics();
-    tester.view
-      ..physicalSize = const Size(800, 1400)
-      ..devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await _pumpPage(
-      tester,
-      NativeSheetDetailConfig(
-        id: 'profile',
-        title: 'Profile',
-        sections: const [
-          NativeSheetSectionConfig(
-            title: 'Account',
-            footer: 'Seen by others.',
-            items: [
-              NativeSheetItemConfig(
-                id: 'name',
-                title: 'Name',
-                kind: NativeSheetItemKind.textField,
-                value: 'Wren',
-              ),
-              NativeSheetItemConfig(
-                id: 'bio',
-                title: 'Bio',
-                kind: NativeSheetItemKind.textField,
-                value: '',
-              ),
-              NativeSheetItemConfig(
-                id: 'key',
-                title: 'Key',
-                kind: NativeSheetItemKind.secureTextField,
-                value: 'abc',
-              ),
-              NativeSheetItemConfig(
-                id: 'speed',
-                title: 'Speed',
-                kind: NativeSheetItemKind.slider,
-                value: 2,
-                min: 0,
-                max: 5,
-              ),
-              NativeSheetItemConfig(id: 'password', title: 'Password'),
-            ],
-          ),
-        ],
-      ),
-    );
-    check([
-      for (final stop in screenReaderStops(tester))
-        '${stop.label}${stop.value.isEmpty ? '' : ': ${stop.value}'}',
-    ]).deepEquals([
-      'Profile',
-      'Account',
-      'Name: Wren',
-      'Bio',
-      'Key: \u2022\u2022\u2022',
-      'Show Password',
-      'Speed\n2.00',
-      'Speed: 2.00',
-      'Password',
-      'Seen by others.',
-    ]);
-    semantics.dispose();
-  });
+  _screenReaderCases();
 
   testWidgets('a switch sends its new value as a Flutter Settings change, '
       'and keeps the position it was flipped to', (tester) async {
