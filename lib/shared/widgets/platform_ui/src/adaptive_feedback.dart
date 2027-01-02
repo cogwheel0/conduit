@@ -45,6 +45,21 @@ class AdaptiveSnackBar {
   /// popup lies over the page: then they go on in [_queued].
   static final List<_QueuedNotice> _onPage = [];
 
+  /// The sidebar that has pushed the page aside, as it stands now; null while the
+  /// page is there to show a notice. What is drawn on the page, in its scaffold or
+  /// its own overlay, is off the screen meanwhile, and no screen reader finds it.
+  static BuildContext? Function()? overPushedPage;
+
+  /// The sidebar makes way for the page. A notice that stays goes there, where the
+  /// page makes room for it; those that wait follow as their turn comes.
+  static void pageIsBack() {
+    final notice = _activeNotice;
+    if (notice == null || !notice.overSidebar || !notice.stays) return;
+    _removeActiveEntry();
+    _queued.insert(0, notice..dismiss = null);
+    _showQueued();
+  }
+
   /// Shows [message]. What it returns, called, takes the message away again:
   /// nothing happens once it has gone by itself, and nothing for iOS's own toast.
   ///
@@ -72,6 +87,8 @@ class AdaptiveSnackBar {
     bool untilDone = false,
   }) {
     if (ownFirst && !message.contains('\n')) maxLines = null;
+    final sidebar = overPushedPage?.call();
+    if (sidebar != null && PlatformUiCapabilities.isIOS) context = sidebar;
     // A navigator's own context (kept by callers whose page may be gone by
     // the time they report) sits above that navigator's overlay.
     final contextOverlay = Overlay.maybeOf(context);
@@ -101,7 +118,13 @@ class AdaptiveSnackBar {
     if (!PlatformUiCapabilities.isIOS) {
       // What waits its turn there goes first, also once the popup has closed.
       final busy = (_activeOverlay?.mounted ?? false) && _activeEntry != null;
-      final over = busy ? _activeOverlay : _overPopup(context);
+      final popup = busy ? null : _overPopup(context);
+      final over = busy
+          ? _activeOverlay
+          : popup ?? (sidebar == null ? null : Overlay.maybeOf(sidebar));
+      final overSidebar = busy
+          ? _activeNotice?.overSidebar ?? false
+          : popup == null && over != null;
       final messenger = ScaffoldMessenger.maybeOf(context);
       if (over == null && messenger == null) {
         return const ShownNotice._(_nothing);
@@ -110,7 +133,7 @@ class AdaptiveSnackBar {
       // another, or sliding in, closes as soon as it is there.
       var visible = false;
       var unwanted = false;
-      late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
+      late ScaffoldFeatureController<SnackBar, SnackBarClosedReason> bar;
       late final _QueuedNotice notice;
       void close() {
         notice.takeAway();
@@ -196,7 +219,33 @@ class AdaptiveSnackBar {
         ),
         whileMeant,
         hasAction: action != null,
-      );
+        stays: persist || untilDone,
+      )..overSidebar = overSidebar;
+      if (messenger != null) {
+        notice.showOnPage = () {
+          if (!messenger.mounted) return;
+          visible = false;
+          _onPage.add(
+            notice
+              ..messenger = messenger
+              ..overSidebar = false,
+          );
+          // Each scaffold that draws it finds that it means nothing any more. Taken
+          // away twice, it would take the one behind it along.
+          var taken = false;
+          bar = messenger.showSnackBar(
+            snackBar(
+              onPage: true,
+              meant: whileMeant,
+              unmeant: () {
+                if (!taken) messenger.removeCurrentSnackBar();
+                taken = true;
+              },
+            ),
+          );
+          bar.closed.then((_) => _onPage.remove(notice)).ignore();
+        };
+      }
       if (over != null) {
         if (!busy) {
           // The page's own lies under the popup, and would still be there
@@ -206,7 +255,10 @@ class AdaptiveSnackBar {
           final page = [
             for (final one in _onPage)
               // Not one whose own page is gone.
-              if (identical(one.messenger, messenger)) one..overlay = over,
+              if (identical(one.messenger, messenger))
+                one
+                  ..overlay = over
+                  ..overSidebar = overSidebar,
           ];
           _onPage.clear();
           _queued
@@ -218,23 +270,9 @@ class AdaptiveSnackBar {
         } else {
           _queued.add(notice);
         }
-        return ShownNotice._(notice.takeAway, notice);
+        return ShownNotice._(close, notice);
       }
-      _onPage.add(notice..messenger = messenger);
-      // Each scaffold that draws it finds that it means nothing any more. Taken
-      // away twice, it would take the one behind it along.
-      var taken = false;
-      bar = messenger!.showSnackBar(
-        snackBar(
-          onPage: true,
-          meant: whileMeant,
-          unmeant: () {
-            if (!taken) messenger.removeCurrentSnackBar();
-            taken = true;
-          },
-        ),
-      );
-      bar.closed.then((_) => _onPage.remove(notice)).ignore();
+      notice.showOnPage!();
       return ShownNotice._(close, notice);
     }
 
@@ -337,7 +375,19 @@ class AdaptiveSnackBar {
   static void _showNext() {
     while (_queued.isNotEmpty) {
       final next = _queued.removeAt(0);
-      final overlay = next.overlay;
+      var overlay = next.overlay;
+      if (next.overSidebar && overPushedPage?.call() == null) {
+        // The sidebar is gone, or something lies over it: the page is no place
+        // for a notice under a popup.
+        final popup = overlay != null && overlay.mounted
+            ? _overPopup(overlay.context)
+            : null;
+        if (popup == null) {
+          next.showOnPage?.call();
+          continue;
+        }
+        overlay = popup;
+      }
       if (overlay == null ||
           !overlay.mounted ||
           next.whileMeant?.call() == false)
@@ -436,6 +486,7 @@ class _QueuedNotice {
     this.build,
     this.whileMeant, {
     this.hasAction = false,
+    this.stays = false,
   });
 
   /// None yet for one on the page, which its [messenger] keeps.
@@ -444,6 +495,13 @@ class _QueuedNotice {
   final Widget Function(VoidCallback dismiss) build;
   final bool Function()? whileMeant;
   final bool hasAction;
+
+  /// Until it is closed, or something is done.
+  final bool stays;
+
+  /// Whether it is on [overlay] only because a sidebar has pushed the page aside.
+  bool overSidebar = false;
+  VoidCallback? showOnPage;
 
   /// Whether it was all there on the page once.
   bool seen = false;
