@@ -344,7 +344,8 @@ fn end(on_button: bool, taken_away: bool, cx: &mut App) {
     // Not within the window's own event, which has the window.
     cx.defer(move |cx| {
         let active = (hold.window).update(cx, |_, window, _| window.is_window_active());
-        let is_left = hold.in_front && active.is_ok_and(|active| !active);
+        // One that can't be asked is closed.
+        let is_left = active.map_or(true, |active| hold.in_front && !active);
         let taken_away = taken_away || on_button && is_left;
         let end = hold_end(held, on_button, taken_away);
         match hold.talks {
