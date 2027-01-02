@@ -74,7 +74,7 @@ final class NativeSheetCloseTests: XCTestCase {
   func testAPageWithoutAQuestionClosesAtOnce() throws {
     let (page, sheet) = try form(asks: false)
     try type("Chart loft east", on: page)
-    sheet.valuesEdited = true
+    sheet.changedValues.set("anchor", for: "icon", over: "star")
     try pressClose(on: page)
     XCTAssertEqual(closed, 1)
   }
@@ -86,13 +86,37 @@ final class NativeSheetCloseTests: XCTestCase {
     sheet.askBeforeClosing { self.closed += 1 }
     XCTAssertEqual(closed, 1)
 
-    sheet.valuesEdited = true
+    sheet.changedValues.set("anchor", for: "icon", over: "star")
     sheet.askBeforeClosing { self.closed += 1 }
     XCTAssertEqual(closed, 1)
     form.leave?()
     XCTAssertEqual(closed, 2)
     XCTAssertTrue(form.dropped)
     XCTAssertNil(sheet.guardingClosePage)
+  }
+
+  func testTheValueThatIsChosenAlreadyIsNoChange() {
+    for before in ["star", nil] {
+      let sheet = NativeSheetNavigationController(rootViewController: AskingPage())
+      sheet.changedValues.set(before, for: "icon", over: before)
+      sheet.askBeforeClosing { self.closed += 1 }
+    }
+    XCTAssertEqual(closed, 2)
+  }
+
+  func testTheFirstValueChosenAgainIsNoChange() {
+    for first in ["star", nil] {
+      let sheet = NativeSheetNavigationController(rootViewController: AskingPage())
+      sheet.changedValues.set("anchor", for: "icon", over: first)
+      sheet.changedValues.set("boat", for: "icon", over: "anchor")
+      XCTAssertNotNil(sheet.guardingClosePage)
+      sheet.changedValues.set(true, for: "shared", over: false)
+      sheet.changedValues.set(first, for: "icon", over: "boat")
+      XCTAssertNotNil(sheet.guardingClosePage)
+      sheet.changedValues.set(false, for: "shared", over: true)
+      sheet.askBeforeClosing { self.closed += 1 }
+    }
+    XCTAssertEqual(closed, 2)
   }
 }
 

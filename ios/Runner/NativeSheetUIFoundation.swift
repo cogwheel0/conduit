@@ -275,10 +275,28 @@ extension NativeSheetCloseGuarding {
     }
 }
 
+/// Which values of a result sheet are others than it opened with. Choosing what is
+/// chosen already changes nothing, nor does going back to it.
+struct NativeSheetChangedValues {
+    private var first: [String: Any?] = [:]
+    private var changed: Set<String> = []
+
+    var isEmpty: Bool { changed.isEmpty }
+
+    /// Value [id] is [value] now, and was [before] until now.
+    mutating func set(_ value: Any?, for id: String, over before: Any?) {
+        let first = self.first[id] ?? before
+        self.first[id] = .some(first)
+        let isFirst = (value as? NSObject) == (first as? NSObject)
+        if isFirst { changed.remove(id) } else { changed.insert(id) }
+    }
+}
+
 final class NativeSheetNavigationController: UINavigationController, UIGestureRecognizerDelegate, NativeSheetCloseGuarding {
-    /// Whether a value of a result sheet was changed: they go only with its
+    /// What was changed of a result sheet's values: they go only with its
     /// action.
-    var valuesEdited = false
+    var changedValues = NativeSheetChangedValues()
+    var valuesEdited: Bool { !changedValues.isEmpty }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -319,7 +337,7 @@ final class NativeSheetNavigationController: UINavigationController, UIGestureRe
     /// Chosen to close the sheet without saving: no page sends what it held
     /// as the sheet goes.
     func dropUnsavedChanges() {
-        valuesEdited = false
+        changedValues = NativeSheetChangedValues()
         for controller in viewControllers {
             (controller as? NativeSheetLeaveGuarding)?.dropUnsavedChanges()
         }

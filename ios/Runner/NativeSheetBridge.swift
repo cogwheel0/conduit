@@ -2336,12 +2336,9 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         case .profileMenu:
             sendControlChanged(id: item.id, value: value)
         case .resultSheet:
-            (activeController as? NativeSheetNavigationController)?.valuesEdited = true
-            if let value {
-                resultSheetValues[item.id] = value
-            } else {
-                resultSheetValues.removeValue(forKey: item.id)
-            }
+            let sheet = activeController as? NativeSheetNavigationController
+            sheet?.changedValues.set(value, for: item.id, over: resultSheetValues[item.id])
+            resultSheetValues[item.id] = value
         }
     }
 
