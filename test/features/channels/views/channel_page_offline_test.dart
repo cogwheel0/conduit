@@ -76,7 +76,15 @@ void main() {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: ChannelPage(channelId: 'c1', openThreadId: thread),
+          // The page and a thread's sheet are on a navigator of their own.
+          home: Navigator(
+            onDidRemovePage: (_) {},
+            pages: [
+              MaterialPage<void>(
+                child: ChannelPage(channelId: 'c1', openThreadId: thread),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -456,6 +464,9 @@ void main() {
   for (final inThread in [false, true]) {
     testWidgets('Delete on what was not sent in ${inThread ? 'a thread' : 'a channel'} '
         'can be undone', (tester) async {
+      // A phone's: there a thread is a sheet.
+      tester.view.physicalSize = const Size(400, 800) * 3;
+      addTearDown(tester.view.reset);
       await open(tester, thread: inThread ? 'root' : null);
       server.down = true;
       unawaited(
@@ -477,9 +488,9 @@ void main() {
         await tester.tap(find.text('Delete'));
         await settle(tester);
         expect(unsent, findsNothing);
-        expect(find.text('Message deleted'), findsOneWidget);
-        // The notice comes up.
+        // The notice comes up, over a thread's sheet too.
         await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Message deleted').hitTestable(), findsOneWidget);
         if (undone) await tester.tap(find.text('Undo'));
         await settle(tester);
         expect(unsent, undone ? findsOneWidget : findsNothing);

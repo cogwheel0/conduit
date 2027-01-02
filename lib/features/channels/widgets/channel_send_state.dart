@@ -52,7 +52,9 @@ Future<void> dropChannelSend(
   final sends = ref.read(channelSendsProvider.notifier);
   if (!await sends.drop(send.id) || !report.mounted) return;
   AdaptiveSnackBar.show(
-    report,
+    // Over a thread's sheet, which is on a navigator of its own, while it is
+    // there.
+    context.mounted ? context : report,
     message: l10n.channelMessageDeleted,
     action: l10n.queuedDraftUndo,
     onActionPressed: () => unawaited(sends.restore(send.id)),
