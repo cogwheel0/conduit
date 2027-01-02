@@ -407,34 +407,61 @@ void main() {
     }
   });
 
-  for (final (who, by) in [('another person', 'user-bo'), ('this account', 'user-ada')]) {
-    test('while the chat is read, Stop is offered only for an answer of its own: '
-        '$who asked', () async {
-      owui.chats.seed(chatId, userId: 'user-ada');
-      show();
-      final read = Completer<void>();
-      owui.chats
-        ..chatReadAsked = Completer<void>()
-        ..holdChatReads = read;
-      final ends = owui.chats.runElsewhere(chatId);
-      owui.chats.chatActive(chatId, active: true, by: by);
-      // A sync can read the chat before the news is here: that is waited for.
-      await answering();
-      await clock.during(owui.chats.chatReadAsked.future);
-      await pumpEventQueue();
-      expect(
-        heard(ConduitEvents.queueChanged).any((e) => e.payload['stop'] == true),
-        by == 'user-ada',
-      );
-      final asked = await clock.during(turns.queueRead(chatId));
-      expect(asked.stop, by == 'user-ada');
-      // And so is the queue.
-      expect(asked.offer, by == 'user-ada');
-      owui.chats.holdChatReads = null;
-      read.complete();
-      await end(ends);
-      await clock.during(syncAtRest(runtime));
-    });
+  // The copy names who asked. A Conduit that asks stores its answer as running.
+  for (final (copy, mark) in <(String, Map<String, Object>?)>[
+    ('no copy is stored', null),
+    ('the stored copy has the answer', const {}),
+    ('the stored copy has the answer of a Conduit', const {'isStreaming': true}),
+  ]) {
+    for (final late in [false, if (mark != null) true]) {
+      for (final (who, by) in [
+        ('another person', 'user-bo'),
+        ('this account', 'user-ada'),
+      ]) {
+        test('while the chat is read, Stop and the queue are offered only for an '
+            'answer of its own: $who asked, $copy${late ? ', and the window comes '
+                      'after that' : ''}', () async {
+          final own = by == 'user-ada';
+          owui.chats.seed(chatId, userId: 'user-ada');
+          late final Completer<void> ends;
+          if (mark != null) {
+            ends = owui.chats.runElsewhere(chatId);
+            stored().addAll({'user_id': by, ...mark});
+            await clock.during(
+              runtime.container
+                  .read(syncEngineProvider.notifier)
+                  .pullChatNow(chatId),
+            );
+          }
+          if (!late) show();
+          final read = Completer<void>();
+          owui.chats
+            ..chatReadAsked = Completer<void>()
+            ..holdChatReads = read;
+          if (mark == null) ends = owui.chats.runElsewhere(chatId);
+          owui.chats.chatActive(chatId, active: true, by: by);
+          // A sync can read the chat before the news is here: that is waited for.
+          await answering();
+          if (late) show();
+          await clock.during(owui.chats.chatReadAsked.future);
+          await pumpEventQueue();
+          if (!late) {
+            expect(
+              heard(ConduitEvents.queueChanged)
+                  .any((e) => e.payload['stop'] == true),
+              own,
+            );
+          }
+          expect(turns.hasScope(chatId), isFalse);
+          final asked = await clock.during(turns.queueRead(chatId));
+          expect((asked.stop, asked.offer), (own, own));
+          owui.chats.holdChatReads = null;
+          read.complete();
+          await end(ends);
+          await clock.during(syncAtRest(runtime));
+        });
+      }
+    }
   }
 
   test('a message queued while a stored chat is read is once in its queue for '
