@@ -51,6 +51,7 @@ impl NotePane {
         if !self.dictation.read(cx).is_active() && self.recorder.is_none() {
             return;
         }
+        self.page_change = None;
         let ended = self.run_ended();
         self.dictation.update(cx, |d, cx| {
             // Else its words are on their way.
