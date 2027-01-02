@@ -933,7 +933,7 @@ pub(crate) mod tests {
                         ..page(vec![message("m1", 10, "Tide?")], false)
                     },
                     told(vec![], &["m1"]),
-                    &["At six!"],
+                    ["At six!"].as_slice(),
                 ),
             };
             daemon.returns::<methods::ChannelsMessages>(answer);
