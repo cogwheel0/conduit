@@ -60,7 +60,7 @@ List<MarkupBlock> _element(String tag) => [
 ///
 /// * A plugin's drawing is none of them: its source is left out before all else,
 ///   and with one that has no end, or none yet, all that follows.
-/// * Reasoning and other `<details>` sections are left out first
+/// * Reasoning and other `<details>` sections are left out then
 ///   (`removeAllDetails`), so code a model only thought about is never a
 ///   page.
 /// * Fenced blocks, closed ones only: each `html` block starts a page, and
