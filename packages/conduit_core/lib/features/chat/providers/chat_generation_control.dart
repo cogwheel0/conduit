@@ -417,7 +417,7 @@ Future<T> _byOutboxNow<T>(
 }) async {
   final db = _readAppDatabaseOrNull(ref);
   final chat = ref.read(activeConversationProvider);
-  if (db == null || chat == null || !conversationUsesOpenWebUiStorage(chat)) {
+  if (db == null || chat == null || !isKeptInOpenWebUi(chat)) {
     return act(const {});
   }
   final owner = captureChatMutationOwner(ref, chat);

@@ -853,7 +853,7 @@ Future<void> durableSend(
         id: localId,
         title: title,
         model: selectedModel.id,
-        messages: durableOptimisticMessages,
+        messages: _asShown(ref, durableOptimisticMessages),
         folderId: pendingFolderId,
         chatParams: draftChatParams,
       );

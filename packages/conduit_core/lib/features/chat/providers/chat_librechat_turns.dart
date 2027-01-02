@@ -382,6 +382,7 @@ Future<void> _sendLibreChatMessage(
 /// Starts [request] and follows it, trying a start the server deferred
 /// again with the same request id, so the server takes it once.
 Stream<LibreChatTurnUpdate> _startLibreChatTurn(
+  LibreChatRun run,
   LibreChatTurnRunner runner,
   LibreChatTurnRequest request,
   Future<void> Function(Duration) sleep,
@@ -401,6 +402,7 @@ Stream<LibreChatTurnUpdate> _startLibreChatTurn(
       await sleep(
         wait > const Duration(seconds: 30) ? const Duration(seconds: 30) : wait,
       );
+      if (run._stopRequested) return;
     }
   }
 }
@@ -963,7 +965,7 @@ Future<void> _runLibreChatTurn(
           resume: true,
           status: followStatus,
         )
-      : _startLibreChatTurn(runner, request, sleep);
+      : _startLibreChatTurn(run, runner, request, sleep);
   run._subscription = updates.listen(
     (update) {
       switch (update) {
@@ -1051,6 +1053,8 @@ Future<void> _runLibreChatTurn(
         stackTrace: stackTrace,
       );
       materialize();
+      // Stopped, it is over, whatever became of its request.
+      if (run._stopRequested) return settle(announce: false);
       refuseAdmission(error, stackTrace);
       settle(error: chatMessageErrorFor(error, source));
     },
@@ -1063,11 +1067,13 @@ Future<void> _runLibreChatTurn(
   // Closing the registry ends its runs without settling them.
   unawaited(
     run.done.then(
-      (_) => refuseAdmission(
-        const LibreChatApiException(
-          message: 'The LibreChat server did not take the message.',
-        ),
-      ),
+      (_) => run._stopRequested && !admitted.isCompleted
+          ? admitted.complete()
+          : refuseAdmission(
+              const LibreChatApiException(
+                message: 'The LibreChat server did not take the message.',
+              ),
+            ),
     ),
   );
   await admitted.future;

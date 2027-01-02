@@ -4,9 +4,13 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/chat_database_repository.dart' show ChatStorageKind;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
+import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
+    show kDirectTransport;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
 import 'package:conduit_core/services/api_service.dart' show ChatCompletionStopped;
 import 'package:conduit_core/testing.dart';
@@ -110,6 +114,118 @@ void main() {
     check(shown().any((message) => message.isStreaming)).isFalse();
     final chat = app.container.read(activeConversationProvider);
     check(chat?.messages.length).equals(4);
+  });
+
+  for (final temporary in [true, false]) {
+    for (final wait in ['its settings are read', 'its file is looked up']) {
+      test('a ${temporary ? 'temporary' : 'saved'} one that is stopped while $wait is '
+          'over without an error once there is a chat', () async {
+        app.container
+            .read(temporaryChatEnabledProvider.notifier)
+            .set(temporary);
+        var pressed = false;
+        void stop() {
+          if (pressed) return;
+          pressed = true;
+          app.container.read(stopGenerationProvider)();
+        }
+
+        if (wait == 'its settings are read') {
+          web.onSettings = stop;
+        } else {
+          web.onFile = () async => stop();
+        }
+        await durableSend(app.container, 'hello', ['map']);
+        await pumpEventQueue();
+
+        check(pressed).isTrue();
+        check(web.questions).isEmpty();
+        final chat = app.container.read(activeConversationProvider);
+        check(chat).isNotNull();
+        for (final rows in [shown(), chat!.messages]) {
+          check([for (final it in rows) (it.content, it.isStreaming, it.error)])
+              .deepEquals([('hello', false, null), ('', false, null)]);
+        }
+      });
+    }
+  }
+
+  test('a temporary one is stopped at the press, also just as its chat is made', () async {
+    bool? runs;
+    app.container.listen(activeConversationProvider, (_, chat) {
+      if (chat == null || runs != null) return;
+      // Once the page has it.
+      scheduleMicrotask(() {
+        app.container.read(stopGenerationProvider)();
+        runs = shown().last.isStreaming;
+      });
+    });
+    await durableSend(app.container, 'hello', null);
+    await pumpEventQueue();
+
+    check(runs).equals(false);
+    check(web.questions).isEmpty();
+    check([for (final it in shown()) (it.content, it.isStreaming, it.error)])
+        .deepEquals([('hello', false, null), ('', false, null)]);
+  });
+
+  test('two models asked at once are stopped as their settings are read', () async {
+    app.container.read(temporaryChatEnabledProvider.notifier).set(false);
+    var pressed = false;
+    web.onSettings = () {
+      if (pressed || !shown().any((message) => message.isStreaming)) return;
+      pressed = true;
+      app.container.read(stopGenerationProvider)();
+    };
+    await durableCompareSend(
+      app.container,
+      'hello',
+      null,
+      models: const [model1, Model(id: 'model-2', name: 'Model 2')],
+    );
+    await pumpEventQueue();
+
+    check(pressed).isTrue();
+    check(web.questions).isEmpty();
+    for (final it in shown()) {
+      check((it.isStreaming, it.error)).equals((false, null));
+    }
+  });
+
+  test('a copy of the chat from before its end does not have a Direct answer run '
+      'again, nor keep a newer copy out', () {
+    Conversation copy(String answer, {required bool runs}) =>
+        withChatStorageProvenance(
+          Conversation(
+            id: 'chat-herons',
+            title: 'Herons',
+            createdAt: DateTime.utc(2026),
+            updatedAt: DateTime.utc(2026),
+            messages: [
+              ChatMessage(
+                id: 'asked',
+                role: 'user',
+                content: 'hello',
+                timestamp: DateTime.utc(2026),
+              ),
+              ChatMessage(
+                id: 'answer',
+                role: 'assistant',
+                content: answer,
+                timestamp: DateTime.utc(2026),
+                isStreaming: runs,
+                metadata: const {'transport': kDirectTransport},
+              ),
+            ],
+          ),
+          ChatStorageKind.directLocal,
+        );
+    final open = app.container.read(activeConversationProvider.notifier);
+    open.set(copy('', runs: false));
+    open.set(copy('One', runs: true));
+    check(shown().last.isStreaming).isFalse();
+    open.set(copy('One or two', runs: false));
+    check(shown().last.content).equals('One or two');
   });
 
   for (final (then, openNext) in <(String, Future<void> Function())>[

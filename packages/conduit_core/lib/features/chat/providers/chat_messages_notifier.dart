@@ -878,6 +878,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     Conversation? conversation, {
     bool settleOrphaned = false,
     bool opened = false,
+    bool fromCopy = false,
   }) {
     if (conversation == null || messages.isEmpty) return messages;
     DirectRunRegistry registry;
@@ -908,6 +909,12 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         // retained output.
       }
     }
+    // A copy stored before its end would have it run, and keep the next one out.
+    final endedHere = {
+      if (fromCopy)
+        for (final message in state)
+          if (!message.isStreaming) message.id,
+    };
     var changed = false;
     final restored = <ChatMessage>[];
     for (final message in messages) {
@@ -948,7 +955,8 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
           message.role == 'assistant' &&
           message.metadata?['transport'] == kDirectTransport &&
           (settleOrphaned ||
-              opened && _directRunWasCutOff(ref, registry, message, storage))) {
+              opened && _directRunWasCutOff(ref, registry, message, storage) ||
+              endedHere.contains(message.id))) {
         restored.add(message.copyWith(isStreaming: false));
         changed = true;
       } else {
@@ -962,6 +970,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
     List<ChatMessage> messages,
     Conversation? conversation, {
     bool opened = false,
+    bool fromCopy = false,
     Set<String> removedIds = const <String>{},
   }) => _restoreLiveLibreChatRunState(
     ref,
@@ -970,6 +979,7 @@ class ChatMessagesNotifier extends Notifier<List<ChatMessage>> {
         shownAnswers(messages, _readApiServiceOrNull(ref)),
         conversation,
         opened: opened,
+        fromCopy: fromCopy,
       ),
       conversation,
       removedIds: removedIds,

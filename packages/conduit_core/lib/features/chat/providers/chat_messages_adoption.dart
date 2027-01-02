@@ -732,6 +732,7 @@ extension _ChatMessagesAdoption on ChatMessagesNotifier {
     _messages = _restoreLiveTransportRunState(
       _preserveFreshLocalMessageState(serverMessages),
       _ref.read(activeConversationProvider),
+      fromCopy: true,
     );
     _syncStreamingProfileWithState();
 

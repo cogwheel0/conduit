@@ -201,6 +201,29 @@ void main() {
     container.read(selectedModelProvider.notifier).set(catalog.single);
   });
 
+  for (final (moment, status) in [
+    ('the server puts its start off', 503),
+    ('the server refuses it', 403),
+  ]) {
+    test('a message that is stopped as $moment is over without an error, and goes out '
+        'no more', () async {
+      stopWait = const Duration(seconds: 8);
+      var starts = 0;
+      fake.on('POST', '/api/agents/chat/([^/]+)', (request, match) {
+        starts++;
+        container.read(stopGenerationProvider)();
+        return _json({'message': 'Not now.'}, status);
+      });
+      await sendMessageWithContainer(container, 'Herons?', null);
+      await pumpEventQueue();
+      check(starts).equals(1);
+      check([
+        for (final it in container.read(chatMessagesProvider))
+          (it.content, it.isStreaming, it.error),
+      ]).deepEquals([('Herons?', false, null), ('', false, null)]);
+    });
+  }
+
   /// What the screen is told next: to stay awake, or that it may sleep.
   Future<bool> told() async {
     check(await awake.moveNext()).isTrue();

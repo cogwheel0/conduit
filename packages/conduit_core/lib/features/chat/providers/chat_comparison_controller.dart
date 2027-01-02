@@ -412,6 +412,9 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
     database: db,
     api: sendMutationOwner.openWebUiApi,
   );
+  // As for one answer: a Stop while the settings are read stays with the turn.
+  final api = sendMutationOwner.openWebUiApi;
+  if (api is ApiService) assistantIds.forEach(api.beginSend);
   var committed = false;
   try {
     final admissionGlobals = await _captureAdmissionGlobalSettings(
@@ -438,6 +441,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         globals: admissionGlobals,
         legacyChatSystem: legacyChatSystem,
       ),
+      stopped: api is ApiService && assistantIds.any(api.sendStopped),
       comparison: ComparisonGroupSnapshot(
         userMessageId: userMessageId,
         slots: slots,
@@ -477,7 +481,7 @@ Future<List<ChatSendPlaceholderHandle>> durableCompareSend(
         id: localId,
         title: title,
         model: primaryModel.id,
-        messages: durableOptimisticMessages,
+        messages: _asShown(ref, durableOptimisticMessages),
         folderId: pendingFolderId,
         chatParams: draftChatParams,
       );
