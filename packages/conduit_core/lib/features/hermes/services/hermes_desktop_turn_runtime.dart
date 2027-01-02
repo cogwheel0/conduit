@@ -694,8 +694,9 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     Future<void> interruptTurn() async {
       // A followed one is ended by [HermesDesktopQueue.stopTurn] alone.
       if (follows != null || hermesTurnIsLeft(cancelToken)) return;
-      // Sent before the prompt was answered, it can have come there first: then it
-      // stopped nothing, whenever it is answered.
+      // Sent before the prompt was answered, it can have come there first: then its
+      // answer, whenever it comes, says nothing of the turn. The Stop that follows
+      // the prompt does, or the time it has.
       final prompted = promptAcknowledged;
       try {
         if (canonical) {
@@ -711,7 +712,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
         }
         if (prompted) stop.settled();
       } catch (_) {
-        stop.unheard();
+        if (prompted) stop.unheard();
       }
     }
 

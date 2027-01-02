@@ -224,6 +224,75 @@ void main() {
     });
   });
 
+  for (final (what, second, told) in [
+    ('the next one stops the turn', 'taken', false),
+    ('the next one is refused too', 'refused', true),
+    ('the send is never answered, which seven seconds tell', null, true),
+  ]) {
+    test('a Stop refused before the send was answered says nothing of the turn: '
+        '$what', () {
+      fakeAsync((async) {
+        final gateway = EditGateway()..holdSubmit = Completer();
+        void answers(bool takes) {
+          final id = gateway.sent.lastWhere(
+            (f) => f['method'] == 'session.interrupt',
+          )['id'];
+          gateway.incoming.add(
+            jsonEncode({
+              'jsonrpc': '2.0',
+              'id': id,
+              if (takes)
+                'result': {'status': 'interrupted'}
+              else
+                'error': {'code': 4010, 'message': 'no turn is running'},
+            }),
+          );
+        }
+
+        final service = desktopGatewayService(gateway, StoredTranscript([]));
+        final cancel = CancelToken();
+        var unsure = false;
+        unawaited(hermesStopUnheard(cancel).then((_) => unsure = true));
+        unawaited(
+          service
+              .streamDesktopResponse(
+                HermesChatInput.text('Write the list'),
+                sessionId: 'stored-1',
+                options: const HermesDesktopSessionOptions(),
+                cancelToken: cancel,
+              )
+              .then((it) => it.events.listen((_) {}))
+              .then<void>((_) {}, onError: (_) {}),
+        );
+        async.elapse(const Duration(seconds: 1));
+        gateway.holds['session.interrupt'] = Completer();
+        cancel.cancel(kHermesTurnStopped);
+        async.elapse(const Duration(seconds: 1));
+        check(gateway.calls('session.interrupt')).length.equals(1);
+        answers(false);
+        async.elapse(const Duration(seconds: 1));
+        check(unsure).isFalse();
+
+        if (second != null) {
+          gateway.holdSubmit!.complete();
+          async.elapse(const Duration(seconds: 1));
+          check(gateway.calls('session.interrupt')).length.equals(2);
+          check(unsure).isFalse();
+          answers(second == 'taken');
+          async.flushMicrotasks();
+          check(unsure).equals(told);
+        } else {
+          async.elapse(const Duration(seconds: 4));
+          check(unsure).isFalse();
+          async.elapse(const Duration(seconds: 1));
+          check(unsure).isTrue();
+        }
+        async.elapse(const Duration(minutes: 3));
+        check(unsure).equals(told);
+      });
+    });
+  }
+
   test('an answer stopped while its send is still out says in the chat that Hermes '
       'may have it', () {
     fakeAsync((async) {
