@@ -459,7 +459,7 @@ impl ApprovalsView {
     }
 
     /// A form question's own-words field (for a test to type in).
-    #[cfg(all(target_os = "macos", feature = "harness"))]
+    #[cfg(any(test, all(target_os = "macos", feature = "harness")))]
     pub(crate) fn clarify_input(&self, question: &str) -> Option<Entity<InputState>> {
         self.clarify_inputs.get(question).cloned()
     }

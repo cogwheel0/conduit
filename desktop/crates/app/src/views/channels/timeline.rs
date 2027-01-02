@@ -27,7 +27,9 @@ use conduit_components::announce::Says as _;
 use conduit_components::assets::{IconName, icon};
 use conduit_components::theme::{ConduitTheme, with_alpha};
 use conduit_components::views::focus::ControlExt as _;
-use conduit_components::views::kit::{IconButton, avatar, icon_tile, overlay_shadow, raised_fill};
+use conduit_components::views::kit::{
+    Button, IconButton, avatar, icon_tile, overlay_shadow, raised_fill,
+};
 use conduit_protocol::{
     ChannelAppReplyEvent, ChannelMessageDto, ChannelReaction, ChannelSenderKind, ChatFileDto,
 };
@@ -677,7 +679,9 @@ impl ChannelTimeline {
                             .child(
                                 Textarea::new(&field)
                                     .appearance(false)
-                                    .text_size(px(m.body)),
+                                    .text_size(px(m.body))
+                                    .aria_label(l.desktop_edit_message_label())
+                                    .accessibility_id("channel-edit-input"),
                             ),
                     )
                     .child(
@@ -694,30 +698,24 @@ impl ChannelTimeline {
                                     .child(SharedString::from(l.desktop_channel_edit_hint())),
                             )
                             .child(
-                                conduit_components::views::kit::Button::new(
-                                    format!("edit-cancel-{id}"),
-                                    l.cancel(),
-                                )
-                                .on_click(Rc::new(
-                                    move |_, _, cx| {
+                                Button::new(format!("edit-cancel-{id}"), l.cancel()).on_click(
+                                    Rc::new(move |_, _, cx| {
                                         let _ = cancel.update(cx, |t, cx| t.cancel_edit(cx));
-                                    },
-                                )),
+                                    }),
+                                ),
                             )
                             .child(
-                                conduit_components::views::kit::Button::new(
-                                    format!("edit-save-{id}"),
-                                    l.save(),
-                                )
-                                .primary()
-                                .on_click(Rc::new({
-                                    let field = field.clone();
-                                    move |_, _, cx| {
-                                        let text = field.read(cx).value().to_string();
-                                        let id = id_save.clone();
-                                        let _ = weak.update(cx, |t, cx| t.save_edit(&id, text, cx));
-                                    }
-                                })),
+                                Button::new(format!("edit-save-{id}"), l.save())
+                                    .primary()
+                                    .on_click(Rc::new({
+                                        let field = field.clone();
+                                        move |_, _, cx| {
+                                            let text = field.read(cx).value().to_string();
+                                            let id = id_save.clone();
+                                            let _ =
+                                                weak.update(cx, |t, cx| t.save_edit(&id, text, cx));
+                                        }
+                                    })),
                             ),
                     ),
             );
