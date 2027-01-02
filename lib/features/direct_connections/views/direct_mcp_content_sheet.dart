@@ -41,22 +41,21 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   String? _serverId;
   String? _preview;
   String? _error;
+
+  /// The prompt whose arguments are asked for. Its form is under what it asked for,
+  /// the load and the preview, and there again as it was filled in after them.
   DirectMcpServer? _argumentServer;
   DirectMcpPromptSummary? _argumentPrompt;
+  Map<String, String> _arguments = const {};
 
   /// Whether an argument of [_argumentPrompt] is filled in.
   bool _filledIn = false;
   bool _loading = false;
   final _loads = DirectMcpContentLoadSession();
 
-  /// Whether what loads, or is shown, was asked for with words typed here.
-  bool _fromWords = false;
-
   /// Closing would throw away words typed here, or what was asked for with them.
   @override
-  bool get holdsOpen => _argumentPrompt != null
-      ? _filledIn
-      : _fromWords && (_loading || _preview != null);
+  bool get holdsOpen => _argumentPrompt != null && _filledIn;
 
   @override
   void dispose() {
@@ -74,6 +73,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     setState(() {
       _argumentServer = server;
       _argumentPrompt = prompt;
+      _arguments = const {};
       _filledIn = false;
       _error = null;
     });
@@ -86,7 +86,6 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final loader = ref.read(directMcpPromptPreviewLoaderProvider);
-    _fromWords = arguments.isNotEmpty;
     _beginLoad();
     final outcome = await _loads.loadPrompt(loader, server, prompt, arguments);
     _finishLoad(
@@ -112,7 +111,6 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   ) async {
     final l10n = AppLocalizations.of(context)!;
     final loader = ref.read(directMcpResourcePreviewLoaderProvider);
-    _fromWords = false;
     _beginLoad();
     final outcome = await _loads.loadResource(loader, server, resource);
     _finishLoad(
@@ -159,7 +157,36 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
           _loading = false;
           _error = _messageFor(error);
         });
+        if (error case DirectProviderException(
+          reason: DirectProviderFailureReason.changed,
+        )) {
+          if (_argumentServer case final server?) _readAgain(server);
+        }
     }
+  }
+
+  void _readAgain(DirectMcpServer server) =>
+      ref.invalidate(directMcpContentInventoryProvider(server.id));
+
+  /// Has the form ask for the arguments its prompt has by [now]: its server takes no
+  /// other. A prompt that is gone takes its form along.
+  void _takePromptOf(AsyncValue<DirectMcpContentInventory> now) {
+    final prompt = _argumentPrompt;
+    if (prompt == null || now.isLoading) return;
+    if (now.hasError) {
+      final failed = AppLocalizations.of(context)!.directMcpContentLoadFailed;
+      return setState(() => _error = failed);
+    }
+    final current = now.requireValue.prompts
+        .where((other) => other.name == prompt.name)
+        .firstOrNull;
+    if (current?.inventoryIdentity == prompt.inventoryIdentity) return;
+    setState(() {
+      _argumentPrompt = current;
+      if (current != null) return;
+      _argumentServer = null;
+      _error = AppLocalizations.of(context)!.directMcpContentChanged;
+    });
   }
 
   void _cancelLoad() {
@@ -187,6 +214,12 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final serversAsync = ref.watch(directMcpServersProvider);
+    if (_argumentServer case final server?) {
+      ref.listen(
+        directMcpContentInventoryProvider(server.id),
+        (_, now) => _takePromptOf(now),
+      );
+    }
     final sheet = Material(
       color: theme.surfaceBackground,
       child: SafeArea(
@@ -211,10 +244,10 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
                 if (_error != null && !_loading) _buildError(_error!),
                 if (_preview != null)
                   Expanded(child: _buildPreview())
-                else if (_argumentPrompt != null)
-                  Expanded(child: _buildArguments())
                 else if (_loading)
                   Expanded(child: _buildLoading())
+                else if (_argumentPrompt != null)
+                  Expanded(child: _buildArguments())
                 else ...[
                   if (servers.length > 1)
                     Padding(
@@ -300,7 +333,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
               key: const Key('direct-mcp-content-refresh'),
               semanticLabel: l10n.directMcpContentRefresh,
               onPressed: () {
-                ref.invalidate(directMcpContentInventoryProvider(selected.id));
+                _readAgain(_argumentServer ?? selected);
                 setState(() => _error = null);
               },
               icon: Icons.refresh,
@@ -411,16 +444,15 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     final prompt = _argumentPrompt!;
     return _DirectMcpPromptArgumentsForm(
       prompt: prompt,
+      filledIn: _arguments,
       onFilledIn: (filledIn) => setState(() => _filledIn = filledIn),
       onCancel: () => setState(() {
         _argumentServer = null;
         _argumentPrompt = null;
+        _error = null;
       }),
       onSubmit: (arguments) {
-        setState(() {
-          _argumentServer = null;
-          _argumentPrompt = null;
-        });
+        _arguments = arguments;
         unawaited(_loadPrompt(server, prompt, arguments));
       },
     );
@@ -527,12 +559,16 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
 class _DirectMcpPromptArgumentsForm extends StatefulWidget {
   const _DirectMcpPromptArgumentsForm({
     required this.prompt,
+    required this.filledIn,
     required this.onFilledIn,
     required this.onCancel,
     required this.onSubmit,
   });
 
   final DirectMcpPromptSummary prompt;
+
+  /// What it opens with, by the argument's name.
+  final Map<String, String> filledIn;
 
   /// Whether there is something in the form now.
   final ValueChanged<bool> onFilledIn;
@@ -548,14 +584,19 @@ class _DirectMcpPromptArgumentsFormState
     extends State<_DirectMcpPromptArgumentsForm>
     with HoldsOpen {
   final _formKey = GlobalKey<FormState>();
-  late final Map<String, TextEditingController> _controllers = {
-    for (final argument in widget.prompt.arguments)
-      argument.name: TextEditingController(),
+  final _controllers = <String, TextEditingController>{};
+
+  /// Of each argument the prompt has now.
+  Map<String, TextEditingController> get _fields => {
+    for (final DirectMcpPromptArgument(:name) in widget.prompt.arguments)
+      name: _controllers[name] ??= TextEditingController(
+        text: widget.filledIn[name],
+      ),
   };
 
   @override
   bool get holdsOpen =>
-      _controllers.values.any((controller) => controller.text.isNotEmpty);
+      _fields.values.any((controller) => controller.text.isNotEmpty);
 
   @override
   void dispose() {
@@ -568,6 +609,7 @@ class _DirectMcpPromptArgumentsFormState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final fields = _fields;
     return Padding(
       padding: const EdgeInsets.all(Spacing.lg),
       child: Column(
@@ -591,7 +633,7 @@ class _DirectMcpPromptArgumentsFormState
                           magnifierConfiguration:
                               nativeIosTextMagnifierConfiguration,
                           key: ValueKey('direct-mcp-argument-${argument.name}'),
-                          controller: _controllers[argument.name],
+                          controller: fields[argument.name],
                           onChanged: (_) => widget.onFilledIn(holdsOpen),
                           decoration: context.conduitInputStyles
                               .standard(
@@ -633,7 +675,7 @@ class _DirectMcpPromptArgumentsFormState
                 onPressed: () {
                   if (!_formKey.currentState!.validate()) return;
                   widget.onSubmit({
-                    for (final entry in _controllers.entries)
+                    for (final entry in _fields.entries)
                       if (entry.value.text.isNotEmpty)
                         entry.key: entry.value.text,
                   });
