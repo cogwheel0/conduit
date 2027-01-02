@@ -483,6 +483,25 @@ void main() {
       check(ids).not((it) => it.contains('$modelsPage-empty'));
     });
 
+    test('a list that could not be read again keeps its rows, with Retry '
+        'below', () {
+      for (final section in WorkspaceSection.values) {
+        final page = buildWorkspaceListPage(
+          _l10n,
+          WorkspaceListState(
+            section: section,
+            items: [WorkspaceListItem.model(_writableModel())],
+            loadFailed: true,
+          ),
+        );
+        final rows = page.sections
+            .map((part) => part.items)
+            .singleWhere((rows) => rows.first.title == _writableModel().name);
+        check(rows).length.equals(2);
+        check(rows.last.id).equals(workspaceRowId('list-retry', section.name));
+      }
+    });
+
     testWidgets('a file chosen as another account signs in is not imported', (
       tester,
     ) async {
