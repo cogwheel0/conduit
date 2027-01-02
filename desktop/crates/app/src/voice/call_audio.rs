@@ -90,7 +90,7 @@ pub struct Taps {
 }
 
 impl Taps {
-    fn add(&self, tx: Sender<WorkerMsg>) -> u64 {
+    pub(super) fn add(&self, tx: Sender<WorkerMsg>) -> u64 {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut list) = self.list.lock() {
             list.push((id, tx));
