@@ -476,6 +476,8 @@ void main() {
       ..chatReadAsked = Completer<void>()
       ..holdChatReads = read;
     final ends = askedElsewhere();
+    // As above: a sync can read the chat before the news is here.
+    await answering();
     await clock.during(owui.chats.chatReadAsked.future);
     owui.chats.holdChatReads = null;
     final queued = turns.queueAddStored(
@@ -506,6 +508,8 @@ void main() {
       final ends = owui.chats.runElsewhere(chatId);
       if (!runs) stored()['done'] = true;
       owui.chats.chatActive(chatId, active: true);
+      // As above: a sync can read the chat before the news is here.
+      await answering();
       await clock.during(owui.chats.chatReadAsked.future);
       owui.chats.holdChatReads = null;
 
