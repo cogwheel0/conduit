@@ -88,6 +88,7 @@ import 'package:conduit/features/navigation/views/folder_page.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
+import 'package:conduit/features/navigation/widgets/folder_emoji_field.dart';
 import 'package:conduit/features/navigation/widgets/folder_project_settings_sheet.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart';
 import 'package:conduit_core/database/daos/outbox_dao.dart';
