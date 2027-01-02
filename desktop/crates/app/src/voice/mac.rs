@@ -19,7 +19,7 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
-use block2::{Block, RcBlock};
+use block2::RcBlock;
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -39,6 +39,11 @@ unsafe extern "C" {
 unsafe extern "C" {
     static AVMediaTypeAudio: &'static NSString;
 }
+
+/// `AVAudioPCMFormatFloat32`.
+pub(super) const FLOAT32: usize = 1;
+/// `AVAudioPCMFormatInt16`.
+const INT16: usize = 3;
 
 #[link(name = "Speech", kind = "framework")]
 unsafe extern "C" {}
@@ -238,30 +243,21 @@ impl Mic {
     }
 
     fn start(&mut self) -> Result<(), InputError> {
-        // SAFETY: as above; the tap block only reads the buffer it is given.
+        // SAFETY: as above.
         unsafe {
             let input: *mut AnyObject = msg_send![&*self.engine, inputNode];
             if input.is_null() {
                 return Err(InputError::Unavailable("no input node".into()));
             }
             if self.voice_processing {
-                // Before the format is read: the unit has its own.
+                // Before it is tapped: the unit has a format of its own.
                 enable_voice_processing(input);
             }
-            let format: *mut AnyObject = msg_send![input, outputFormatForBus: 0usize];
-            let rate: f64 = msg_send![format, sampleRate];
-            let channels: u32 = msg_send![format, channelCount];
-            if rate < 1.0 || channels == 0 {
-                return Err(InputError::Unavailable("no input device".into()));
-            }
             let tx = self.tx.clone();
-            let rate = rate.round() as u32;
-            let block = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
-                if let Some(samples) = mono_samples(buffer) {
-                    let _ = tx.send(WorkerMsg::Audio { samples, rate });
-                }
-            });
-            tap(input, 4096, format, &block).map_err(InputError::Unavailable)?;
+            tap(input, 4096, move |samples, rate| {
+                let _ = tx.send(WorkerMsg::Audio { samples, rate });
+            })
+            .map_err(InputError::Unavailable)?;
             self.tapped = true;
             let _: () = msg_send![&*self.engine, prepare];
             let mut error: *mut AnyObject = null_mut();
@@ -289,20 +285,34 @@ impl Mic {
     }
 }
 
-/// Taps `node`'s first output. Before macOS 27 a tap that can't be made, as where the input
-/// moves after `format` was read, raises and ends the app; since then it is an error.
+/// Taps `node`'s first output: `heard` gets its samples, mono, and the rate they have. The tap
+/// is made without a format. One that was read before can be old by then, and before macOS 27
+/// a tap that can't be made raises and ends the app; since then it is an error. Without one
+/// it also follows to another rate and other channels.
 ///
 /// # Safety
-/// `node` is an `AVAudioNode` and `format` an `AVAudioFormat` of its, or null, on the thread
-/// that owns their engine.
+/// `node` is an `AVAudioNode`, on the thread that owns its engine.
 pub(crate) unsafe fn tap(
     node: *mut AnyObject,
     frames: u32,
-    format: *mut AnyObject,
-    block: &Block<dyn Fn(*mut AnyObject, *mut AnyObject)>,
+    heard: impl Fn(Vec<f32>, u32) + 'static,
 ) -> Result<(), String> {
-    // SAFETY: the caller's; AVFAudio copies the block.
+    // SAFETY: the caller's; AVFAudio copies the block, which only reads the buffer it is
+    // given.
     unsafe {
+        let now: *mut AnyObject = msg_send![node, outputFormatForBus: 0usize];
+        let rate: f64 = msg_send![now, sampleRate];
+        let channels: u32 = msg_send![now, channelCount];
+        if rate < 1.0 || channels == 0 {
+            return Err("There is no microphone.".into());
+        }
+        let block = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
+            if let Some((samples, rate)) = buffer_samples(buffer)
+                && !samples.is_empty()
+            {
+                heard(samples, rate);
+            }
+        });
         let says_no = objc2::sel!(installTapOnBus:bufferSize:format:error:block:);
         let responds: bool = msg_send![node, respondsToSelector: says_no];
         if !responds {
@@ -310,8 +320,8 @@ pub(crate) unsafe fn tap(
                 node,
                 installTapOnBus: 0usize,
                 bufferSize: frames,
-                format: format,
-                block: block
+                format: null_mut::<AnyObject>(),
+                block: &*block
             ];
             return Ok(());
         }
@@ -320,9 +330,9 @@ pub(crate) unsafe fn tap(
             node,
             installTapOnBus: 0usize,
             bufferSize: frames,
-            format: format,
+            format: null_mut::<AnyObject>(),
             error: &mut error,
-            block: block
+            block: &*block
         ];
         if tapped { Ok(()) } else { Err(describe(error)) }
     }
@@ -361,6 +371,63 @@ pub(crate) unsafe fn mono_samples(buffer: *mut AnyObject) -> Option<Vec<f32>> {
                 .map(|c| std::slice::from_raw_parts(*data.add(c), frames) as &[f32])
                 .collect();
             Some(pcm::downmix(&planes))
+        }
+    }
+}
+
+/// An `AVAudioPCMBuffer`'s samples, mono, and its rate: 32-bit float or
+/// 16-bit integer (what the Mac's voices write).
+///
+/// # Safety
+/// `buffer` is an `AVAudioBuffer` (or null), alive for the call.
+pub unsafe fn buffer_samples(buffer: *mut AnyObject) -> Option<(Vec<f32>, u32)> {
+    if buffer.is_null() {
+        return None;
+    }
+    // SAFETY: the caller's; the data pointers are valid for frameLength
+    // frames while the buffer lives.
+    unsafe {
+        let pcm: bool = msg_send![buffer, isKindOfClass: class!(AVAudioPCMBuffer)];
+        if !pcm {
+            return None;
+        }
+        let format: *mut AnyObject = msg_send![buffer, format];
+        let rate: f64 = msg_send![format, sampleRate];
+        let common: usize = msg_send![format, commonFormat];
+        let rate = rate.round() as u32;
+        match common {
+            FLOAT32 => mono_samples(buffer).map(|s| (s, rate)),
+            INT16 => {
+                let frames: u32 = msg_send![buffer, frameLength];
+                let data: *const *mut i16 = msg_send![buffer, int16ChannelData];
+                if frames == 0 || data.is_null() {
+                    return Some((vec![], rate));
+                }
+                let channels: u32 = msg_send![format, channelCount];
+                let channels = channels.max(1) as usize;
+                let interleaved: bool = msg_send![format, isInterleaved];
+                let frames = frames as usize;
+                let scale = 1.0 / 32_768.0;
+                let samples = if interleaved {
+                    std::slice::from_raw_parts(*data, frames * channels)
+                        .chunks(channels)
+                        .map(|f| f.iter().map(|s| f32::from(*s)).sum::<f32>() * scale)
+                        .map(|s| s / channels as f32)
+                        .collect()
+                } else {
+                    (0..frames)
+                        .map(|i| {
+                            (0..channels)
+                                .map(|c| f32::from(*(*data.add(c)).add(i)))
+                                .sum::<f32>()
+                                * scale
+                                / channels as f32
+                        })
+                        .collect()
+                };
+                Some((samples, rate))
+            }
+            _ => None,
         }
     }
 }
@@ -675,14 +742,13 @@ mod tests {
             let responds: bool = msg_send![node, respondsToSelector: says_no];
 
             let (heard, hears) = std::sync::mpsc::channel();
-            let first = RcBlock::new(move |_: *mut AnyObject, _: *mut AnyObject| {
+            let first = move |_, _| {
                 let _ = heard.send(());
-            });
-            tap(node, 4096, null_mut(), &first).expect("the first tap");
+            };
+            tap(node, 4096, first).expect("the first tap");
             // A node takes one only. Before macOS 27 a second one ends the process.
             if responds {
-                let second = RcBlock::new(|_: *mut AnyObject, _: *mut AnyObject| {});
-                let refused = tap(node, 4096, null_mut(), &second);
+                let refused = tap(node, 4096, |_, _| {});
                 assert!(refused.is_err_and(|why| !why.is_empty()));
             }
 
