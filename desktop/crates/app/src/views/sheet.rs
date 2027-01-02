@@ -534,8 +534,9 @@ pub(crate) fn quit_with(cx: &mut App, then: Rc<dyn Fn(&mut App)>) {
 /// (busy, asking something, or holding unsaved edits) comes forward and the
 /// answer is no, so the install waits for the user; otherwise the saves
 /// Quit waits for run first, and the answer is yes once they've landed (or
-/// after [`SAVES_BEFORE_QUIT`]).
-pub fn ready_for_installer(cx: &mut App) -> Task<bool> {
+/// after [`SAVES_BEFORE_QUIT`]). With unsaved edits in the workspace it is the
+/// user's, and `asks` runs as they are asked.
+pub fn ready_for_installer(asks: impl FnOnce() + 'static, cx: &mut App) -> Task<bool> {
     if let Some(sheet) = holding_sheet(cx) {
         let _ = sheet.update(cx, |_, window, cx| {
             conduit_components::chrome::activate(window, cx)
@@ -549,7 +550,13 @@ pub fn ready_for_installer(cx: &mut App) -> Task<bool> {
         let timer = cx.background_executor().timer(SAVES_BEFORE_QUIT);
         let _ = futures::future::select(futures::future::join_all(pending), Box::pin(timer)).await;
         // A sheet that opened while the saves ran holds the install too.
-        cx.update(|cx| holding_sheet(cx).is_none())
+        let may = cx.update(|cx| match holding_sheet(cx) {
+            Some(_) => Some(Task::ready(false)),
+            None => super::workspace::may_quit(cx),
+        });
+        let Some(may) = may else { return true };
+        asks();
+        may.await
     })
 }
 
@@ -1153,7 +1160,7 @@ mod tests {
         vcx.update(|window, cx| open(window, 400., cx, move |_, _| Probe(probe, question)))
             .expect("the sheet opens");
         vcx.run_until_parked();
-        let mut ready = vcx.update(|_, cx| ready_for_installer(cx));
+        let mut ready = vcx.update(|_, cx| ready_for_installer(|| {}, cx));
         vcx.run_until_parked();
         assert_eq!(futures::FutureExt::now_or_never(&mut ready), Some(false));
         assert!(vcx.update(|_, cx| is_open(cx)), "the sheet closed");
@@ -1183,7 +1190,7 @@ mod tests {
                 }))
             })
         });
-        let mut ready = vcx.update(|_, cx| ready_for_installer(cx));
+        let mut ready = vcx.update(|_, cx| ready_for_installer(|| {}, cx));
         vcx.run_until_parked();
         assert_eq!(ran.get(), 1, "the save didn't run");
         assert_eq!(

@@ -50,6 +50,8 @@ pub mod speech_engine;
 pub mod sso;
 pub mod system_look;
 #[cfg(target_os = "macos")]
+pub mod terminate;
+#[cfg(target_os = "macos")]
 pub mod tray;
 #[cfg(target_os = "macos")]
 pub mod updater;
