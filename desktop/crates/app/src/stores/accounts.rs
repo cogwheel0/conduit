@@ -271,6 +271,8 @@ pub struct AccountsStore {
     /// WebUI account, whether it is signed in, and the account in charge.
     session: u64,
     session_of: SessionOf,
+    /// Who types ([`super::unsaved::Typist`]).
+    pub(in crate::stores) who: super::unsaved::Who,
     /// The daemon's process the session is of.
     daemon: Option<u32>,
     _fetch: Option<Task<()>>,
@@ -339,6 +341,7 @@ impl AccountsStore {
             generation: 0,
             session: 0,
             session_of: SessionOf::default(),
+            who: Default::default(),
             daemon: None,
             _fetch: None,
             change_unread: false,
@@ -396,15 +399,6 @@ impl AccountsStore {
 
     pub fn accounts(&self) -> &[AccountSummary] {
         self.list.as_ref().map_or(&[], |l| l.accounts.as_slice())
-    }
-
-    /// Every saved account, LibreChat's and those that can't be read too.
-    pub fn count(&self) -> usize {
-        self.list.as_ref().map_or(0, |list| {
-            list.accounts.len()
-                + list.libre_chat_accounts.len()
-                + list.unread_libre_chat_accounts.len()
-        })
     }
 
     pub fn active(&self) -> Option<&AccountSummary> {

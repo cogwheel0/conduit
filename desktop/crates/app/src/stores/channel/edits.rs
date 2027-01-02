@@ -12,6 +12,16 @@ pub struct WaitingEdit {
     text: String,
 }
 
+impl WaitingEdit {
+    pub fn of(id: String, in_thread: bool, text: String) -> Self {
+        Self {
+            id,
+            in_thread,
+            text,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Edits {
     pub(super) waiting: Vec<WaitingEdit>,
@@ -74,13 +84,14 @@ impl ChannelStore {
         Some(self.edits.waiting.remove(at).text)
     }
 
-    /// An edit that is out of sight keeps its words as another takes its place.
-    pub(super) fn set_edit_aside(&mut self) {
+    /// An edit keeps its words as another is `begun`, and out of sight also as none is.
+    pub(super) fn set_edit_aside(&mut self, begun: bool) {
         let Some((id, in_thread, text)) = self.edit() else {
             return;
         };
-        if let Some(text) = text
-            && !self.shows(&id, in_thread)
+        let typed = |text: &String| self.message(&id).is_none_or(|m| m.content != *text);
+        if let Some(text) = text.filter(typed)
+            && (begun || !self.shows(&id, in_thread))
         {
             // Before what was refused of the same message, which is older.
             let waiting = &mut self.edits.waiting;
@@ -105,9 +116,49 @@ impl ChannelStore {
             return;
         };
         let next = self.edits.waiting.remove(at);
-        self.set_edit_aside();
+        self.set_edit_aside(true);
         self.editing = Some(next.id);
         self.editing_in_thread = next.in_thread;
         self.edit_draft = Some(next.text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::TestAppContext;
+
+    use super::super::tests::{details, message, open, page};
+    use super::*;
+    use crate::stores::rpc::fake::FakeDaemon;
+
+    /// Edit on a second message keeps what was typed in the first one's field: it opens
+    /// again once the second is done with. Cancel keeps nothing.
+    #[gpui_kit::test]
+    fn a_second_edit_keeps_the_words_of_the_first(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        daemon.returns::<methods::ChannelsOpen>(details("c1"));
+        daemon.returns::<methods::ChannelsMessages>(page(
+            vec![message("m2", 20, "moss"), message("m1", 10, "kelp")],
+            false,
+        ));
+        let (store, _) = open(&daemon, cx);
+        let edit = |s: &ChannelStore| s.edit().map(|(id, _, text)| (id, text));
+        let typed = Some(("m1".to_string(), Some("kelp, all of it".to_string())));
+        store.update(cx, |s, cx| {
+            s.start_editing(Some("m1".into()), false, cx);
+            s.edits("m1", "kelp, all of it".into());
+            s.start_editing(Some("m2".into()), false, cx);
+            assert_eq!(edit(s), Some(("m2".into(), None)));
+            s.start_editing(Some("m1".into()), false, cx);
+            assert_eq!(edit(s), typed, "Edit on the first again");
+
+            s.start_editing(Some("m2".into()), false, cx);
+            s.start_editing(None, false, cx);
+            s.open_waiting_edit();
+            assert_eq!(edit(s), typed, "the second cancelled");
+            s.start_editing(None, false, cx);
+            s.open_waiting_edit();
+            assert_eq!(edit(s), None, "the first cancelled");
+        });
     }
 }

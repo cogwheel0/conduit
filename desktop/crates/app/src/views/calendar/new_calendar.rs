@@ -19,11 +19,15 @@ use gpui_kit::{
 use super::{color_dot, format};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
+use crate::stores::unsaved::{self, Typist};
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
 /// The sheet's width.
 pub const WIDTH: f32 = 420.;
+
+/// Where its words are kept ([`unsaved::keep`]).
+const PLACE: &str = "new-calendar";
 
 pub fn open(stores: Stores, window: &mut Window, cx: &mut App) {
     sheet::open(window, WIDTH, cx, move |w, cx| {
@@ -59,6 +63,14 @@ impl NewCalendarSheet {
                 _ => {}
             },
         )];
+        let typist = Typist::now(stores.accounts.read(cx), cx);
+        if let Some([kept]) = unsaved::take(&typist, PLACE, cx).as_deref() {
+            name.update(cx, |s, cx| s.set_value(kept, window, cx));
+        }
+        subscriptions.push(sheet::keep_with_account(&stores, cx, |s: &Self, cx| {
+            (s.unsaved(cx) && !s.saving)
+                .then(|| (PLACE.into(), vec![s.name.read(cx).value().to_string()]))
+        }));
         // Made for the account it opened under, never the next one's.
         subscriptions.push(sheet::close_with_account(&stores, cx));
         name.update(cx, |s, cx| s.focus(window, cx));
@@ -157,10 +169,18 @@ impl SheetBody for NewCalendarSheet {
         )
     }
 
-    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.saving {
-            sheet::dismiss(cx);
+            sheet::leave(self.unsaved(cx) && sheet::quit_asks(cx), window, cx);
         }
+    }
+
+    fn busy(&self, _: &App) -> bool {
+        self.saving
+    }
+
+    fn unsaved(&self, cx: &App) -> bool {
+        !forms::text(&self.name, cx).trim().is_empty()
     }
 
     fn label(&self, cx: &App) -> SharedString {

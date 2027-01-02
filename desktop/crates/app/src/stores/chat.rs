@@ -69,6 +69,7 @@ use gpui_kit::{
 use super::areas::is_hermes_chat;
 use super::hermes_work::HermesWorkStore;
 use super::rpc::Rpc;
+use super::unsaved::{Typist, goes_with, is_gone, is_of};
 
 mod code_runs;
 pub use code_runs::{AccountMark, CodeBlockAt, CodeRun, RunOutput};
@@ -593,11 +594,14 @@ fn without_blank_edges(text: &str) -> &str {
 }
 
 /// The edits open in each chat, by chat id, kept while another chat is
-/// shown: a chat opened again gets them back. Dropped when another account
-/// takes charge ([`forget_held_edits`]).
+/// shown: a chat opened again gets them back. When another account takes charge
+/// they wait for theirs ([`held_edits_follow`]).
 #[derive(Default)]
 pub struct HeldEdits {
     edits: HashMap<String, Edits>,
+    /// Who types now, once known.
+    typist: Option<Typist>,
+    others: HashMap<Typist, HashMap<String, Edits>>,
     /// Bumped by each account change: a store made before it (one still
     /// open, or a save still out) holds nothing for the account now in
     /// charge.
@@ -615,6 +619,7 @@ pub struct Edits {
     answer_caret: Option<EditCaret>,
     question: Option<(String, String)>,
     parked_questions: HashMap<String, String>,
+    question_originals: HashMap<String, String>,
     question_carets: HashMap<String, EditCaret>,
 }
 
@@ -626,7 +631,82 @@ pub struct EditCaret {
     pub reversed: bool,
 }
 
-/// Another account is in charge: no chat's open edits carry over, and no
+impl Edits {
+    /// Whether any of its fields holds other words than it opened with.
+    fn is_typed(&self) -> bool {
+        let open = self.question.iter().map(|(key, text)| (key, text));
+        (self.answer_draft.is_some() && self.answer_draft != self.answer_original)
+            || (open.chain(&self.parked_questions))
+                .any(|(key, text)| self.question_originals.get(key) != Some(text))
+    }
+}
+
+/// `now` types from now on. Whether that is somebody else: the open edits of who typed before
+/// wait for them, and no store made before writes one back.
+pub fn held_edits_follow(now: Typist, cx: &mut App) -> bool {
+    let typist = cx.default_global::<HeldEdits>().typist.clone();
+    let is_gone = typist.is_some_and(|typist| is_gone(&typist, cx));
+    let held = cx.default_global::<HeldEdits>();
+    let another = held.typist.as_ref().is_some_and(|was| was.is_another(&now));
+    if another && let Some(was) = held.typist.take() {
+        let edits = std::mem::take(&mut held.edits);
+        if !edits.is_empty() && !is_gone {
+            held.others.insert(was, edits);
+        }
+        held.epoch += 1;
+    }
+    for (chat, edits) in held.others.remove(&now).unwrap_or_default() {
+        held.edits.entry(chat).or_insert(edits);
+    }
+    if another || held.typist.is_none() || now.person.is_some() {
+        held.typist = Some(now);
+    }
+    another
+}
+
+/// Whether an open edit holds words of `scope` that aren't saved, or of anybody's.
+pub fn holds_typed_edits(scope: Option<&str>, cx: &App) -> bool {
+    let Some(held) = cx.try_global::<HeldEdits>() else {
+        return false;
+    };
+    let now = held.typist.as_ref().and_then(|t| t.scope.as_deref());
+    let others = held.others.iter();
+    let mut all = others
+        .map(|(typist, edits)| (typist.scope.as_deref(), edits))
+        .chain([(now, &held.edits)]);
+    all.any(|(of, edits)| is_of(of, scope, cx) && edits.values().any(Edits::is_typed))
+}
+
+/// `account` was signed out of, or every one (None).
+pub fn forget_edits_of(account: Option<&str>, cx: &mut App) {
+    let held = cx.default_global::<HeldEdits>();
+    let goes = |typist: &Typist| goes_with(typist.scope.as_deref(), account);
+    held.others.retain(|typist, _| !goes(typist));
+    if held.typist.as_ref().is_some_and(goes) {
+        forget_held_edits(cx);
+    }
+}
+
+/// Who typed as `before` is known as `now`: what waits is theirs.
+pub fn name_edits_of(before: &Typist, now: &Typist, cx: &mut App) {
+    let others = &mut cx.default_global::<HeldEdits>().others;
+    if let Some(edits) = others.remove(before) {
+        others.entry(now.clone()).or_default().extend(edits);
+    }
+}
+
+/// Nobody gets back what `gone` typed.
+pub fn forget_edits_by(gone: &Typist, cx: &mut App) {
+    cx.default_global::<HeldEdits>().others.remove(gone);
+}
+
+/// Chats `gone` were deleted: nobody gets back to what is open in them.
+pub fn forget_edits_in(gone: &[String], cx: &mut App) {
+    let edits = &mut cx.default_global::<HeldEdits>().edits;
+    edits.retain(|chat, _| !gone.contains(chat));
+}
+
+/// The data the open edits are of is gone: none carries over, and no
 /// store made before writes one back.
 pub fn forget_held_edits(cx: &mut App) {
     let held = cx.default_global::<HeldEdits>();
@@ -1088,6 +1168,8 @@ pub struct ChatStore {
     /// by message: kept until Edit opens that message again or its edit
     /// ends. One message is edited at a time; these wait their turn.
     parked_questions: HashMap<String, String>,
+    /// What the field of each of those opened with.
+    question_originals: HashMap<String, String>,
     /// Where the cursor stands in the words of those, and of the open one.
     question_carets: HashMap<String, EditCaret>,
     /// A Save of the answer being edited is on its way: another waits.
@@ -1176,6 +1258,7 @@ impl ChatStore {
             store.answer_caret = held.answer_caret;
             store.question_edit = held.question;
             store.parked_questions = held.parked_questions;
+            store.question_originals = held.question_originals;
             store.question_carets = held.question_carets;
         }
         store.resubscribe(cx);
@@ -1250,6 +1333,7 @@ impl ChatStore {
             held_epoch: 0,
             question_edit: None,
             parked_questions: HashMap::new(),
+            question_originals: HashMap::new(),
             question_carets: HashMap::new(),
             saving_answer: false,
             answer_edit_round: 0,
@@ -3894,6 +3978,9 @@ impl ChatStore {
 
     /// Message `key`'s field holds `text`.
     pub fn set_question_edit(&mut self, key: &str, text: String, cx: &mut Context<Self>) {
+        if self.kept_question_edit(key).is_none() {
+            (self.question_originals).insert(key.to_string(), text.clone());
+        }
         // Another message's edit (left on a branch no longer shown, or it
         // would have kept this one from opening) keeps its words aside.
         if let Some((held, words)) = self.question_edit.take()
@@ -3935,6 +4022,7 @@ impl ChatStore {
         if open {
             self.question_edit = None;
         }
+        self.question_originals.remove(key);
         self.question_carets.remove(key);
         if open || parked {
             self.hold_edits(cx);
@@ -3952,6 +4040,7 @@ impl ChatStore {
             answer_caret: self.answer_caret.clone(),
             question: self.question_edit.clone(),
             parked_questions: self.parked_questions.clone(),
+            question_originals: self.question_originals.clone(),
             question_carets: self.question_carets.clone(),
         };
         let all = cx.default_global::<HeldEdits>();
@@ -3964,6 +4053,11 @@ impl ChatStore {
         } else {
             all.edits.insert(self.chat_id.clone(), held);
         }
+    }
+
+    #[cfg(test)]
+    pub fn hold_edits_for_test(&self, cx: &mut App) {
+        self.hold_edits(cx);
     }
 
     /// What the answer's field holds now, if it was typed in.

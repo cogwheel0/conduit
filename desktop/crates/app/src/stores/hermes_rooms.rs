@@ -30,6 +30,7 @@ use super::navigation::{AreaItem, NavigationEvent, Selection};
 use super::rpc::Rpc;
 use super::session::Route;
 use super::session::coming_back::Following;
+use super::unsaved::{Typist, goes_with, is_of};
 
 /// The window's bots and rooms, for views far from the stores (a reply in a
 /// Bot Chat draws its bot's face).
@@ -114,6 +115,10 @@ pub struct HermesRoomsStore {
     /// wait for the room while another shows (the user's own, so a
     /// reconnect drops none of them).
     drafts: HashMap<RoomKey, String>,
+    /// Who was signed in to each account last, once known.
+    people: HashMap<String, Typist>,
+    /// What a person typed who may have gone.
+    put_by: Option<(Typist, HashMap<RoomKey, String>)>,
     /// Rooms whose field takes back what couldn't be handed to the daemon: it is in
     /// [`Self::drafts`] by now.
     given_back: HashSet<RoomKey>,
@@ -163,7 +168,8 @@ impl HermesRoomsStore {
         self.rpc.clone()
     }
 
-    /// The account in charge: room drafts are its own.
+    /// The account in charge ([`AccountsStore::scope_key`](super::accounts::AccountsStore),
+    /// LibreChat's too): room drafts are its own.
     pub fn set_account(&mut self, account: Option<String>) {
         self.account = account;
     }
@@ -195,6 +201,45 @@ impl HermesRoomsStore {
         } else {
             self.drafts.insert(key.clone(), text.to_string());
         }
+    }
+
+    /// Whether words typed in a room wait, of account `scope` or of anybody.
+    pub fn has_drafts(&self, scope: Option<&str>, cx: &App) -> bool {
+        (self.drafts.keys()).any(|key| is_of(key.account.as_deref(), scope, cx))
+    }
+
+    /// `account` was signed out of, or every one.
+    pub fn forget_drafts(&mut self, account: Option<&str>) {
+        (self.drafts).retain(|key, _| !goes_with(key.account.as_deref(), account));
+        self.put_by = None;
+    }
+
+    /// What was typed in an account goes with it, or with the person: somebody else is signed
+    /// in to it.
+    pub fn follow_accounts(&mut self, now: &Typist, listed: &[String]) {
+        if let Some(account) = now.scope.clone() {
+            let was = self.people.insert(account.clone(), now.clone());
+            if was.as_ref().is_some_and(|was| was.is_another(now)) {
+                // Put by until it is known who came.
+                let its = |key: &RoomKey| key.account.as_ref() == Some(&account);
+                let gone: HashMap<_, _> = self.drafts.extract_if(|key, _| its(key)).collect();
+                if let Some(was) = was.filter(|was| was.person.is_some()) {
+                    self.put_by = Some((was, gone));
+                }
+            }
+            if now.person.is_some()
+                && let Some((_, theirs)) = self
+                    .put_by
+                    .take_if(|(by, _)| by.scope == now.scope)
+                    .filter(|(by, _)| by == now)
+            {
+                for (key, words) in theirs {
+                    self.drafts.entry(key).or_insert(words);
+                }
+            }
+        }
+        let listed = |account: &String| listed.contains(account);
+        (self.drafts).retain(|key, _| key.account.as_ref().is_none_or(listed));
     }
 
     /// `words` were never handed to the daemon: they go back to `key`'s field, before
@@ -998,7 +1043,8 @@ pub fn wire(stores: &Stores, cx: &mut App) {
             let Some(now) = following.borrow_mut().now(&s, cx) else {
                 return;
             };
-            let (account, changed) = (now.account, now.changed);
+            let changed = now.changed;
+            let account = s.accounts.read(cx).scope_in_session();
             s.hermes_rooms.update(cx, |h, _| h.set_account(account));
             if changed {
                 s.hermes_rooms.update(cx, |h, cx| h.reset(cx));

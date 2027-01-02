@@ -31,6 +31,7 @@ use gpui_kit::{
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
 use crate::stores::profile::{Details, Photo, Picture};
+use crate::stores::unsaved;
 use crate::views::forms::{self, field, form_group, form_row};
 
 use super::controls::{self, Choice, popup, value};
@@ -178,6 +179,12 @@ impl ProfilePane {
             security: None,
             variables: Default::default(),
         };
+        let weak = cx.entity().downgrade();
+        let holds = move |cx: &App| {
+            weak.upgrade()
+                .is_some_and(|pane| pane.read(cx).is_typed(cx))
+        };
+        unsaved::asks_in_charge("profile-page", &this.stores.accounts, holds, |_| (), cx);
         this.follow_saves(window, cx);
         this.refresh(window, cx);
         this.refresh_variables(window, cx);
@@ -303,6 +310,20 @@ impl ProfilePane {
             },
         )
         .detach();
+    }
+
+    /// Whether the details or the variables are others than the server has, and not on their
+    /// way.
+    fn is_typed(&self, cx: &App) -> bool {
+        let now = details(&self.typed(cx));
+        let details = self.profile.is_some()
+            && (self.held.iter().zip(&now)).any(|(held, now)| held.as_ref() != Some(now));
+        let kept = self
+            .variables
+            .kept
+            .as_ref()
+            .filter(|_| !self.variables.busy);
+        details || kept.is_some_and(|kept| *kept != self.typed_variables(cx))
     }
 
     /// What the details fields hold now.

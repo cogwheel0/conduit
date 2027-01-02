@@ -131,6 +131,10 @@ impl KeptBoxes {
             _shown: None,
         }
     }
+
+    pub fn channel_id(&self) -> &str {
+        &self.channel_id
+    }
 }
 
 fn in_box(composer: &Entity<ChatComposer>, cx: &App) -> DraftWords {

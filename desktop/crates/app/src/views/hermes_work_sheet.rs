@@ -204,6 +204,12 @@ impl BackgroundWorkSheet {
         cx.notify();
     }
 
+    #[cfg(test)]
+    pub fn writes(&mut self, words: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.steer
+            .update(cx, |i, cx| i.set_value(words, window, cx));
+    }
+
     fn finished(&self, cx: &App) -> bool {
         !self.listed(cx).is_some_and(|s| s.running)
     }
@@ -754,8 +760,16 @@ impl BackgroundWorkSheet {
 }
 
 impl SheetBody for BackgroundWorkSheet {
-    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.unsaved(cx) && sheet::quit_asks(cx) {
+            return sheet::leave(true, window, cx);
+        }
         self.close(cx);
+    }
+
+    /// Words to a helper that still works.
+    fn unsaved(&self, cx: &App) -> bool {
+        !self.clear_steer && !self.finished(cx) && !forms::text(&self.steer, cx).is_empty()
     }
 
     fn label(&self, cx: &App) -> SharedString {

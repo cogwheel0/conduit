@@ -64,6 +64,7 @@ use crate::stores::navigation::{NavigationStore, Selection};
 use crate::stores::router::RouterEvent;
 use crate::stores::session::SessionEvent;
 use crate::stores::toasts::Whose;
+use crate::stores::unsaved::Typist;
 use crate::views::approvals::ApprovalsView;
 use crate::views::chat::composer::{ChatComposer, ChatComposerEvent, Given, send_blocked_why};
 use crate::views::chat::last_code_block;
@@ -525,7 +526,11 @@ impl ChatPane {
                     this.composer_store.update(cx, |c, cx| c.save_owed(cx));
                     this.report_shown(cx);
                 }
-                if active != this.account {
+                if active == this.account {
+                    // Somebody else can have signed in to it.
+                    let typist = Typist::now(accounts.read(cx), cx);
+                    crate::stores::chat::held_edits_follow(typist, cx);
+                } else {
                     this.start_over_for(active, cx);
                 }
                 let accounts = this.stores.accounts.read(cx);
@@ -636,6 +641,7 @@ impl ChatPane {
             cx.subscribe(
                 &stores.chat_list,
                 |this, _, gone: &crate::stores::chat_list::ChatsDeleted, cx| {
+                    crate::stores::chat::forget_edits_in(&gone.0, cx);
                     this.composer_store.update(cx, |c, cx| {
                         for id in &gone.0 {
                             c.chat_deleted(id, cx);
@@ -778,6 +784,10 @@ impl ChatPane {
             }),
         ];
         let account = stores.accounts.read(cx).scope_key();
+        if stores.accounts.read(cx).known_scope().is_some() {
+            let typist = Typist::now(stores.accounts.read(cx), cx);
+            crate::stores::chat::held_edits_follow(typist, cx);
+        }
         let prompt_card = cx.new(|cx| crate::views::chat::prompt::PromptCard::new(window, cx));
         // The waiting messages and the question over the message box, too.
         let dock_focus = cx.focus_handle();
@@ -1590,7 +1600,10 @@ impl ChatPane {
         // answers for the new one.
         self.chat_on_screen = false;
         self.call_waits = None;
-        crate::stores::chat::forget_held_edits(cx);
+        let typist = Typist::now(self.stores.accounts.read(cx), cx);
+        if !crate::stores::chat::held_edits_follow(typist, cx) {
+            crate::stores::chat::forget_held_edits(cx);
+        }
         self.account = active;
         let accounts = UploadAccounts::now(self.stores.accounts.read(cx));
         let word = sign_in_word(self.stores.accounts.read(cx));

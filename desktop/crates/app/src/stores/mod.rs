@@ -81,6 +81,7 @@ pub mod tailscale;
 pub mod tasks;
 pub mod toasts;
 pub mod ui_requests;
+pub mod unsaved;
 pub mod whose;
 
 use conduit_protocol::{Event, NoParams, NoticeLevel, RefreshModels, events, methods};
@@ -199,6 +200,7 @@ impl Stores {
         );
         connection.update(cx, |c, _| c.set_rpc_for_test(rpc.clone()));
         let accounts = cx.new(|_| AccountsStore::new(rpc.clone()));
+        unsaved::follow(&accounts, cx);
         let session = {
             let (rpc, accounts) = (rpc.clone(), accounts.clone());
             cx.new(|cx| SessionStore::new(rpc, accounts, cx))
@@ -240,6 +242,7 @@ impl Stores {
     pub fn install(connection: Entity<ConnectionStore>, cx: &mut App) -> Self {
         let rpc = connection.read(cx).rpc();
         let accounts = cx.new(|_| AccountsStore::new(rpc.clone()));
+        unsaved::follow(&accounts, cx);
         let session = {
             let accounts = accounts.clone();
             let rpc = rpc.clone();

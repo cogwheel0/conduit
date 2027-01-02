@@ -16,6 +16,7 @@ use crate::shell::sheet::{SheetSpec, beep, present_sheet, question_up};
 use crate::stores::Stores;
 use crate::stores::accounts::AccountChange;
 use crate::stores::navigation::WorkspaceSection;
+use crate::stores::unsaved;
 use crate::views::sheet;
 
 /// Whose workspace it is, the user by email: another one can sign in to the same account.
@@ -174,9 +175,18 @@ impl WorkspacePane {
     }
 }
 
-/// Whether any edits are there that weren't saved: of `account`, or of anybody who is
-/// still among the accounts.
+/// Whether anything typed is there that wasn't saved, in the workspace or elsewhere: of
+/// `account`, or of anybody who is still among the accounts and in the sheet that is down.
 pub fn has_edits(account: Option<&str>, cx: &App) -> bool {
+    beside_a_sheet(account, cx) || account.is_none() && sheet::has_unsaved(cx)
+}
+
+/// [`has_edits`], but for a sheet that asks about its own.
+pub(crate) fn beside_a_sheet(account: Option<&str>, cx: &App) -> bool {
+    in_workspace(account, cx) || unsaved::any(account, cx)
+}
+
+fn in_workspace(account: Option<&str>, cx: &App) -> bool {
     let Some(kept) = cx.try_global::<Kept>() else {
         return false;
     };
@@ -223,12 +233,16 @@ pub async fn discards(window: AnyWindowHandle, account: Option<String>, cx: &mut
 pub(crate) fn lost_by(stores: &Stores, change: &AccountChange, cx: &App) -> Option<String> {
     let accounts = stores.accounts.read(cx);
     let active = accounts.active().map(|a| a.id.clone());
-    let left = match change {
-        AccountChange::Remove { account_id } => Some(account_id.clone()),
-        AccountChange::Switch { account_id } => active.filter(|active| active != account_id),
+    match change {
+        AccountChange::Remove { account_id } => {
+            Some(account_id.clone()).filter(|account| has_edits(Some(account), cx))
+        }
+        // What is typed elsewhere waits for its account.
+        AccountChange::Switch { account_id } => active
+            .filter(|active| active != account_id)
+            .filter(|account| in_workspace(Some(account), cx)),
         _ => None,
-    };
-    left.filter(|account| has_edits(Some(account), cx))
+    }
 }
 
 /// The edits of `account`, or of all, were discarded, and the change that was asked about
@@ -251,12 +265,8 @@ pub(crate) fn forget(account: Option<&str>, cx: &mut App) {
     });
 }
 
-/// Quits, once edits that aren't saved may go.
-pub fn quit(cx: &mut App) {
-    quit_with(cx, |cx| cx.quit());
-}
-
-pub(super) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
+/// Goes on with a Quit, once edits that aren't saved may go.
+pub(crate) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     let Some(may) = may_quit(cx) else {
         return then(cx);
     };
@@ -269,9 +279,14 @@ pub(super) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
 }
 
 /// Asks whether the app may quit, however that came about: on the sheet that is down, if
-/// one is. None where nothing unsaved would go. While a question stands, or a sheet with
-/// unsaved edits of its own, the answer is no at once.
+/// one is. None where nothing unsaved would go. While a question stands, or a sheet is at
+/// work, the answer is no at once.
 pub fn may_quit(cx: &mut App) -> Option<Task<bool>> {
+    // Saving, or asking something.
+    if sheet::holds_still(cx) {
+        beep(cx);
+        return Some(Task::ready(false));
+    }
     if !has_edits(None, cx) {
         return None;
     }
@@ -287,7 +302,7 @@ pub fn may_quit(cx: &mut App) -> Option<Task<bool>> {
             conduit_components::chrome::activate(window, cx)
         });
     }
-    if question_up(window, cx) || sheet::holds_quit(cx) {
+    if question_up(window, cx) {
         beep(cx);
         return Some(Task::ready(false));
     }
@@ -302,8 +317,8 @@ fn window_to_ask(cx: &mut App) -> Option<AnyWindowHandle> {
         crate::desktop::show_main(cx);
         return crate::windows::front_window(cx).or_else(|| cx.active_window());
     }
-    let pane = cx.try_global::<Kept>()?.pane.as_ref()?.upgrade();
-    pane.map(|pane| pane.read(cx).window)
+    let pane = (cx.try_global::<Kept>()).and_then(|kept| kept.pane.as_ref()?.upgrade());
+    (pane.map(|pane| pane.read(cx).window)).or_else(|| cx.active_window())
 }
 
 #[cfg(test)]

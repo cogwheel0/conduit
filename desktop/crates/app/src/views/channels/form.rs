@@ -22,10 +22,16 @@ use crate::l10n::ActiveL10n as _;
 use crate::stores::Stores;
 use crate::stores::navigation::{Area, AreaItem};
 use crate::stores::toasts::Retry;
+use crate::stores::unsaved::{self, Typist};
 use crate::views::forms;
 use crate::views::sheet::{self, SheetBody};
 
 pub const WIDTH: f32 = 460.;
+
+/// Where the words of `channel`'s form are kept ([`unsaved::keep`]), or a new one's.
+fn place(channel: Option<&ChannelSummary>) -> String {
+    channel.map_or("new-channel".into(), |c| format!("channel:{}", c.id))
+}
 
 /// New Channel… on `window`.
 pub fn open_new(stores: Stores, window: &mut Window, cx: &mut App) {
@@ -71,6 +77,11 @@ impl ChannelForm {
             let text = c.description.clone().unwrap_or_default();
             description.update(cx, |s, cx| s.set_value(&text, window, cx));
         }
+        let typist = Typist::now(stores.accounts.read(cx), cx);
+        if let Some([n, d]) = unsaved::take(&typist, &place(channel.as_ref()), cx).as_deref() {
+            name.update(cx, |s, cx| s.set_value(n, window, cx));
+            description.update(cx, |s, cx| s.set_value(d, window, cx));
+        }
         name.update(cx, |s, cx| s.focus(window, cx));
         let on_input = |this: &mut Self,
                         _: &Entity<InputState>,
@@ -88,6 +99,10 @@ impl ChannelForm {
         let subscriptions = vec![
             cx.subscribe_in(&name, window, on_input),
             cx.subscribe_in(&description, window, on_input),
+            sheet::keep_with_account(&stores, cx, |s: &Self, cx| {
+                let words = [&s.name, &s.description].map(|f| f.read(cx).value().to_string());
+                (s.unsaved(cx) && !s.saving).then(|| (place(s.channel.as_ref()), words.into()))
+            }),
             sheet::close_with_account(&stores, cx),
         ];
         Self {
@@ -101,6 +116,19 @@ impl ChannelForm {
             _subscriptions: subscriptions,
             _save: None,
         }
+    }
+
+    /// Whether the name, and the description, are others than they were.
+    fn changed(&self, cx: &App) -> [bool; 2] {
+        let was = self.channel.as_ref();
+        let name = was.map_or("", |c| c.name.trim());
+        let about = was
+            .and_then(|c| c.description.as_deref())
+            .unwrap_or_default();
+        [
+            forms::text(&self.name, cx) != name,
+            forms::text(&self.description, cx) != about.trim(),
+        ]
     }
 
     pub fn set_private(&mut self, private: bool, cx: &mut Context<Self>) {
@@ -256,10 +284,21 @@ fn open_filled_in(
 }
 
 impl SheetBody for ChannelForm {
-    fn cancel(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// A name is soon typed again; a description can be longer.
+    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.saving {
-            sheet::dismiss(cx);
+            let [name, description] = self.changed(cx);
+            let asks = description || name && sheet::quit_asks(cx);
+            sheet::leave(asks, window, cx);
         }
+    }
+
+    fn busy(&self, _: &App) -> bool {
+        self.saving
+    }
+
+    fn unsaved(&self, cx: &App) -> bool {
+        self.changed(cx).contains(&true)
     }
 
     fn label(&self, cx: &App) -> SharedString {
