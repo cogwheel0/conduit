@@ -5,6 +5,7 @@ part of 'chat_voice_mode_controller_test.dart';
 Future<_MuteCall> _startOneAnswerCall(
   String answer, {
   bool oneAnswer = true,
+  String? model,
 }) async {
   final input = _FakeVoiceInputService();
   final tts = _FakeTextToSpeechService()..holdCompletion = true;
@@ -18,7 +19,7 @@ Future<_MuteCall> _startOneAnswerCall(
     turns++;
     container.read(chatMessagesProvider.notifier)
       ..addMessage(_said('q$turns', 'user', text))
-      ..addMessage(_said('a$turns', 'assistant', answer));
+      ..addMessage(_said('a$turns', 'assistant', answer, model));
   });
   addTearDown(container.dispose);
   final controller = container.read(chatVoiceModeControllerProvider.notifier);
@@ -28,14 +29,43 @@ Future<_MuteCall> _startOneAnswerCall(
   return (container: container, input: input, tts: tts, controller: controller);
 }
 
-ChatMessage _said(String id, String role, String content) => ChatMessage(
+ChatMessage _said(
+  String id,
+  String role,
+  String content, [
+  String? model,
+]) => ChatMessage(
   id: id,
   role: role,
   content: content,
   timestamp: DateTime.utc(2026),
+  model: model,
 );
 
 void _oneAnswerTests() {
+  for (final (name, answer, model, over) in [
+    (
+      'goes on when Hermes asks in a line of its own',
+      '::confirm{title="Set a reminder"}',
+      '${kHermesModelIdPrefix}agent:default',
+      false,
+    ),
+    (
+      'ends when another backend writes such a line',
+      '::confirm{title="Set a reminder"}',
+      'demo-large',
+      true,
+    ),
+  ]) {
+    test('a call for one answer $name', () => onFakeTime(() async {
+      final call = await _startOneAnswerCall(answer, model: model);
+      call.tts.emitCompleted();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      check(call.state.isActive).equals(!over);
+      await _stopsAtOnce(call.controller);
+    }));
+  }
+
   for (final (name, answer, one, ending, over) in [
     ('ends once the answer was spoken', 'At six.', true, 'spoken', true),
     ('goes on where nobody asked for that', 'At six.', false, 'spoken', false),

@@ -89,7 +89,65 @@ final _cases = {
   '<think>I could ask ::confirm{title="Go?"}</think>Done.': null,
 };
 
+/// The answers a tap can give, null for a text that offers none; after a `!`,
+/// where a yes does harm.
+final _asked = {
+  _choice: 'Qwen 30B|Qwen 70B|Claude',
+  '::confirm{id="gw" title="Restart it?" danger="true"}': '!',
+  '::confirm{title="Go?" danger="false"}': '',
+  'Before.\n\n$_choice\n\nAfter.': 'Qwen 30B|Qwen 70B|Claude',
+  '$_choice\n::preview{file="tides.html"}\n::status{title="Waiting"}':
+      'Qwen 30B|Qwen 70B|Claude',
+  'Write `::confirm{title="Go?"}` or:\n::confirm{title="Now?"}': '',
+  '<think>::confirm{title="Go?"}</think>\n::confirm{title="Now?"}': '',
+  'No question.': null,
+  // Two questions, or one only a widget can ask.
+  '$_choice\n$_choice': null,
+  '$_choice\n::form{title="Deploy" q1="Where?"}': null,
+  '::multiselect{title="Which?" options="api|db"}\n::confirm{title="Go?"}':
+      null,
+  '::multiselect{title="Which?" options="api|db"}': null,
+  // It doesn't read as a question.
+  '::choice{title="Which?"}': null,
+  '::choice{title="Go?" options="Yes|No" min="2"}': null,
+  '`::confirm{title="Go?"}`': null,
+  '| a | ::confirm{title="Go?"} |\n|---|---|': null,
+  '''::note{text="Read ::confirm{title='Go?'}"}''': null,
+  '::confirm{title="Go': null,
+};
+
 void main() {
+  for (final MapEntry(key: text, value: answers) in _asked.entries) {
+    test('${answers == null ? 'offers nothing' : 'can be answered'}: $text', () {
+      final question = hermesLineQuestion(text);
+      check(
+        question == null
+            ? null
+            : '${question.danger ? '!' : ''}${question.options.join('|')}',
+      ).equals(answers);
+    });
+  }
+
+  test('an answer that ends with such a line asks, whatever it offers', () {
+    for (final (text, asks) in [
+      ('At six.\n\n::confirm{title="Go out then"}\n', true),
+      (_choice, true),
+      ('::multiselect{title="Which piers" options="North|South"}', true),
+      ('::form{title="Trip" q1="Which pier"}', true),
+      ('$_choice\n\nSay so if you need more.', false),
+      ('::preview{file="tides.html"}', false),
+      ('Write `::confirm{title="Go?"}`', false),
+      ('```\n::confirm{title="Go?"}\n```', false),
+      ('<think>::confirm{title="Go?"}</think>', false),
+      ('| Pier | Ask |\n|---|---|\n| North | ::confirm{title="Go?"}', false),
+      ('''::note{text="Read ::confirm{title='Go?'}''', false),
+      ('''Read "::note{a}" first.\n::confirm{title="Go?"}''', true),
+      ('At six.', false),
+    ]) {
+      check(because: text, endsWithHermesQuestion(text)).equals(asks);
+    }
+  });
+
   for (final MapEntry(key: text, value: read) in _cases.entries) {
     test(read == null ? 'stays: $text' : 'reads: $text', () {
       check(readableHermesLines(text)).equals(read ?? text);

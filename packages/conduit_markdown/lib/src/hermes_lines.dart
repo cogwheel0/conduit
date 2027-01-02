@@ -54,6 +54,9 @@ const _unseen = '\u200B';
 const _questions = {'choice', 'multiselect', 'confirm'};
 const _names = {..._questions, 'preview'};
 
+/// The lines that ask, with those this can't read.
+const _asking = {..._questions, 'form', 'ask'};
+
 /// [text], an answer of Hermes's, with the lines it writes for the widgets of
 /// its own desktop app (`::choice{title="…" options="A|B"}`) as Markdown to
 /// read: a question with its answers as a list, and the name of the file a
@@ -72,6 +75,84 @@ String readableHermesLines(String text, {bool streaming = false}) {
           ? _readable(part.source, open: streaming && index == parts.length - 1)
           : part.source,
   ].join();
+}
+
+/// A question Hermes asks with a `::choice` or a `::confirm`. Without [options],
+/// it is answered with a yes or a no; [danger], a yes does harm.
+typedef HermesLineQuestion = ({List<String> options, bool danger});
+
+/// The question [text], a finished answer of Hermes's, asks with one of its
+/// lines; null where it asks none, or more than one, or in a way that
+/// [readableHermesLines] leaves as it was written.
+HermesLineQuestion? hermesLineQuestion(String text) {
+  if (!text.contains('::')) return null;
+  HermesLineQuestion? question;
+  for (final part in answerParts(text)) {
+    if (part.kind != AnswerPartKind.text) continue;
+    final source = part.source;
+    final opens = _opensOf(source);
+    for (final line in opens) {
+      if (!_asking.contains(line[0]!.substring(2))) continue;
+      final match = _line.matchAsPrefix(source, line.start);
+      if (question != null ||
+          match == null ||
+          !_standsAlone(source, opens, match)) {
+        return null;
+      }
+      question = switch (_read(match[1]!, match[2]!)) {
+        final read? when match[1] == 'confirm' || read.options.isNotEmpty => (
+          options: read.options,
+          danger: read.danger,
+        ),
+        _ => null,
+      };
+      if (question == null || match[1] == 'multiselect') return null;
+    }
+  }
+  return question;
+}
+
+/// Whether [text], a finished answer of Hermes's, ends with a line that asks
+/// something, also one that [hermesLineQuestion] has no answers for.
+bool endsWithHermesQuestion(String text) {
+  if (!text.contains('::')) return false;
+  final last = answerParts(
+    text,
+  ).where((part) => part.source.trim().isNotEmpty).lastOrNull;
+  if (last == null || last.kind != AnswerPartKind.text) return false;
+  final source = last.source.trimRight();
+  final line = _line
+      .allMatches(source)
+      .where((match) => match.end == source.length)
+      .firstOrNull;
+  if (line == null || !_asking.contains(line[1])) return false;
+  final opens = _opensOf(source);
+  return opens.any((open) => open.start == line.start) &&
+      _standsAlone(source, opens, line);
+}
+
+/// Where the lines of [text] begin, but for those in code.
+List<RegExpMatch> _opensOf(String text) {
+  final opens = _opens.allMatches(text).toList();
+  final inCode = offsetsInCode(text, [for (final line in opens) line.start]);
+  return opens..removeWhere((line) => inCode.contains(line.start));
+}
+
+/// Whether [line] can ask: it is not in a table's row, nor in the words of another
+/// of the lines that begin at [opens].
+bool _standsAlone(String text, List<RegExpMatch> opens, Match line) =>
+    !_inTable(text, line) && !_insideAnother(text, opens, line.start);
+
+/// Whether the line of [text] that [match] is on is a table's row.
+bool _inTable(String text, Match match) {
+  final row = match.start == 0
+      ? 0
+      : text.lastIndexOf('\n', match.start - 1) + 1;
+  final next = text.indexOf('\n', match.end);
+  return text
+      .substring(row, next < 0 ? text.length : next)
+      .replaceAll(_line, '')
+      .contains('|');
 }
 
 String _readable(String text, {required bool open}) {
@@ -106,9 +187,7 @@ String _readable(String text, {required bool open}) {
         ? 0
         : text.lastIndexOf('\n', match.start - 1) + 1;
     if (row != seen) {
-      final next = text.indexOf('\n', match.end);
-      final line = text.substring(row, next < 0 ? text.length : next);
-      (seen, inTable) = (row, line.replaceAll(_line, '').contains('|'));
+      (seen, inTable) = (row, _inTable(text, match));
     }
     // In a table's row it would end the table, or its bars be more cells.
     if (inTable) continue;
@@ -232,8 +311,12 @@ int? _beginsLine(String text) {
   return possible ? text.length - match[0]!.length : null;
 }
 
-/// The lines a line's [name] and [body] read as, or null to leave it.
-List<String>? _words(String name, String body) {
+/// What a line's [name] and [body] say, or null to leave it. A `::preview` has
+/// the name of its file for a title.
+({String title, String description, List<String> options, bool danger})? _read(
+  String name,
+  String body,
+) {
   if (!_names.contains(name) || _blankLine.hasMatch(body)) return null;
   final attributes = <String, String>{};
   var at = 0;
@@ -249,23 +332,37 @@ List<String>? _words(String name, String body) {
     at = match.end;
   }
   // Neither says anything to a reader.
-  attributes
-    ..remove('id')
-    ..remove(name == 'preview' ? 'height' : 'danger');
-  if (name == 'preview') {
-    final file = attributes.remove('file')?.split(RegExp(r'[/\\]')).last ?? '';
-    if (file.isEmpty || attributes.isNotEmpty) return null;
-    return [file.contains('`') ? _plain(file) : '`$file`'];
-  }
-  final title = attributes.remove('title') ?? '';
-  final description = attributes.remove('description') ?? '';
-  final options = name == 'confirm'
+  attributes.remove('id');
+  final aside = attributes.remove(name == 'preview' ? 'height' : 'danger');
+  final title = name == 'preview'
+      ? attributes.remove('file')?.split(RegExp(r'[/\\]')).last ?? ''
+      : attributes.remove('title') ?? '';
+  final description = name == 'preview'
+      ? ''
+      : attributes.remove('description') ?? '';
+  final options = name == 'confirm' || name == 'preview'
       ? const <String>[]
       : [
           for (final option in (attributes.remove('options') ?? '').split('|'))
             if (_label(option) case final label when label.isNotEmpty) label,
         ];
   if (title.isEmpty || attributes.isNotEmpty) return null;
+  return (
+    title: title,
+    description: description,
+    options: options,
+    danger: name != 'preview' && aside?.toLowerCase() == 'true',
+  );
+}
+
+/// The lines a line's [name] and [body] read as, or null to leave it.
+List<String>? _words(String name, String body) {
+  final read = _read(name, body);
+  if (read == null) return null;
+  final (:title, :description, :options, danger: _) = read;
+  if (name == 'preview') {
+    return [title.contains('`') ? _plain(title) : '`$title`'];
+  }
   return [
     '**${_plain(title)}**',
     if (description.isNotEmpty) ...['', _plain(description)],

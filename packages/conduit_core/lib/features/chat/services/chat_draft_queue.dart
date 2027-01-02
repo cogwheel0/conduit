@@ -58,6 +58,7 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/providers/context_attachments_provider.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesActiveConnectionIdProvider;
 import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'

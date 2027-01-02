@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/providers/text_to_speech_provider.dart';
 import 'package:conduit/features/chat/widgets/assistant_message_widget.dart';
@@ -5,6 +7,8 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
+import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -86,6 +90,119 @@ void main() {
           .isEmpty();
     });
   }
+
+  testWidgets('a question is answered by one tap, and offers none once it is '
+      'answered', (tester) async {
+    final sent = <String>[];
+    var taken = Completer<bool>();
+    final waits = NotifierProvider<_Shows, bool>(_Shows.new);
+    late final ProviderContainer container;
+    Future<void> show({
+      String content = 'Tell me: $line',
+      bool last = true,
+      bool readOnly = false,
+      bool older = false,
+    }) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            textToSpeechControllerProvider.overrideWith(_Silent.new),
+            streamingHapticsEnabledProvider.overrideWithValue(false),
+            activeChatHasWaitingMessageProvider.overrideWith((ref) => ref.watch(waits)),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: AssistantMessageWidget(
+                key: ValueKey(content),
+                message: ChatMessage(
+                  id: 'tide',
+                  role: 'assistant',
+                  content: content,
+                  timestamp: DateTime.utc(2026),
+                  model: hermes,
+                  versions: [
+                    if (older)
+                      ChatMessageVersion(
+                        id: 'tide',
+                        content: content,
+                        timestamp: DateTime.utc(2026),
+                        model: hermes,
+                      ),
+                  ],
+                ),
+                showFollowUps: last,
+                readOnly: readOnly,
+                animateOnMount: false,
+                onFollowUpSelected: (words) {
+                  sent.add(words);
+                  return taken.future;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Finder button(String words) => find.widgetWithText(ConduitButton, words);
+    Future<void> tap(String words) async {
+      await tester.tap(button(words), warnIfMissed: false);
+      await tester.pump();
+    }
+
+    await show();
+    container = ProviderScope.containerOf(
+      tester.element(find.byType(AssistantMessageWidget)),
+    );
+    container.read(waits.notifier).set(false);
+    await tester.pump(const Duration(seconds: 1));
+    await tap('High');
+    await tap('High');
+    await tap('Low');
+    check(sent).deepEquals(['High']);
+
+    // The chat didn't take it: it can be tapped again.
+    taken.complete(false);
+    await tester.pump();
+    taken = Completer<bool>();
+    await tap('Low');
+    check(sent).deepEquals(['High', 'Low']);
+    taken.complete(true);
+    await tester.pump();
+    await tap('High');
+    check(sent).deepEquals(['High', 'Low']);
+
+    // A message that waits to be sent answers it, too.
+    container.read(waits.notifier).set(true);
+    await tester.pump(const Duration(seconds: 1));
+    check(button('High').evaluate()).isEmpty();
+    container.read(waits.notifier).set(false);
+    await tester.pump(const Duration(seconds: 1));
+    check(button('High').evaluate()).length.equals(1);
+
+    await show(last: false);
+    check(button('High').evaluate()).isEmpty();
+    await show(readOnly: true);
+    check(button('High').evaluate()).isEmpty();
+
+    await show(older: true);
+    check(button('High').evaluate()).length.equals(1);
+    await tester.tap(find.bySemanticsLabel('Prev'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    check(button('High').evaluate()).isEmpty();
+
+    await show(content: '::confirm{title="Go out?" danger="true"}');
+    check(
+      tester.widget<ConduitButton>(button('Yes')).isDestructive,
+    ).isTrue();
+    check(tester.widget<ConduitButton>(button('No')).isDestructive).isFalse();
+  });
 
   testWidgets('a thought goes where Hermes hides it, and is back once it shows '
       'it', (tester) async {

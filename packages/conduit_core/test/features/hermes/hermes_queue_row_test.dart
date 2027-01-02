@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart'
+    show activeChatHasWaitingMessageProvider;
 import 'package:conduit_core/features/hermes/models/hermes_queued_turn.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_chat_queue_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -51,7 +53,10 @@ final class _Chat {
           };
     service = desktopGatewayService(gateway, StoredTranscript([]));
     app = ProviderContainer(
-      overrides: [hermesApiServiceProvider.overrideWithValue(service)],
+      overrides: [
+        hermesApiServiceProvider.overrideWithValue(service),
+        hermesOpenChatQueueIdProvider.overrideWithValue('stored-1'),
+      ],
     );
     addTearDown(app.dispose);
     app.listen(hermesChatQueueProvider('stored-1'), (_, turns) {
@@ -127,6 +132,21 @@ void main() {
       check(because: 'event first: $eventFirst', chat.shown)
           .deepEquals(['', _tides]);
     }
+  });
+
+  test('a message that waits at the gateway waits in the open chat', () async {
+    final chat = _Chat()..pending = [_waiting('adm-2', _tides)];
+    final waits = <bool>[];
+    chat.app.listen(
+      activeChatHasWaitingMessageProvider,
+      (_, now) => waits.add(now),
+      fireImmediately: true,
+    );
+    await pumpEventQueue();
+    check(waits).deepEquals([false, true]);
+    chat.tells([], seq: 2);
+    await pumpEventQueue();
+    check(waits).deepEquals([false, true, false]);
   });
 
   test('what waits stays shown as the socket drops and another opens', () async {

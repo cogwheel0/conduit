@@ -10,7 +10,11 @@ import 'package:conduit_core/services/semantic_message_builder.dart'
 import 'package:conduit_core/utils/sensitive_value_utils.dart';
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show fencedCodeBlocks, fencedCodeLines, readableHermesLines;
+    show
+        endsWithHermesQuestion,
+        fencedCodeBlocks,
+        fencedCodeLines,
+        readableHermesLines;
 
 /// Metadata key of what a Hermes agent thought on the way to its answer: a
 /// list of `{at, text}`, [at] being the place in the message's own text.
@@ -288,11 +292,20 @@ String answerWordsAlone(
   required String? chatId,
   required String? model,
   bool streaming = false,
-}) => _isOfHermes(chatId, model)
+}) => isAnswerOfHermes(chatId, model)
     ? readableHermesLines(text, streaming: streaming)
     : text;
 
-bool _isOfHermes(String? chatId, String? model) =>
+/// Whether an answer, as its backend wrote it, ends with a question that Hermes
+/// wrote for its own app's widgets.
+bool endsWithQuestionOfHermes(
+  String text, {
+  required String? chatId,
+  required String? model,
+}) => isAnswerOfHermes(chatId, model) && endsWithHermesQuestion(text);
+
+/// Whether an answer by [model] in chat [chatId] is Hermes's.
+bool isAnswerOfHermes(String? chatId, String? model) =>
     (chatId?.startsWith(kHermesSessionConversationIdPrefix) ?? false) ||
     (model?.startsWith(kHermesModelIdPrefix) ?? false);
 
@@ -311,7 +324,7 @@ String answerWithThoughts(
   bool streaming = false,
 }) {
   final thoughts = hermesThoughtsOf(metadata);
-  if (!shown || thoughts.isEmpty || !_isOfHermes(chatId, model)) {
+  if (!shown || thoughts.isEmpty || !isAnswerOfHermes(chatId, model)) {
     return answerWordsAlone(
       text,
       chatId: chatId,
