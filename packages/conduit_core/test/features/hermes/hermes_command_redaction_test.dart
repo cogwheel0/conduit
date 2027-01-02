@@ -463,6 +463,132 @@ void main() {
         "TOKEN='synth;A' x; x --token 'synth;A'",
         "TOKEN='$_hidden' x; x --token '$_hidden'",
       ),
+      // All of a value goes that several quotes are in, and they stay.
+      (
+        "bash -c TOKEN=synthA'synthB;ls'",
+        "bash -c TOKEN=$_hidden'$_hidden;ls'",
+      ),
+      (
+        r"bash -c TOKEN=synthA'\''synthB;ls'",
+        r"bash -c TOKEN=[REDACTED]'\''[REDACTED];ls'",
+      ),
+      (
+        "ssh web x --token=\"synthA\"'synthB;ls'",
+        "ssh web x --token=\"$_hidden\"'$_hidden;ls'",
+      ),
+      (
+        r'''bash -c TOKEN='synthA'"$T;ls"''',
+        r'''bash -c TOKEN='[REDACTED]'"$T;ls"''',
+      ),
+      // What is said goes nowhere.
+      ("echo DEPLOY_TOKEN='synthA ls'", "echo DEPLOY_TOKEN='$_hidden'"),
+      ("echo password='synthA ls'", 'echo password: $_hidden'),
+      (
+        "printf %s TOKEN='synthA;ls' && ls || echo no",
+        "printf %s TOKEN='$_hidden' && ls || echo no",
+      ),
+      // It can go into a shell, now or later.
+      for (final after in const [
+        ' > a.sh; sh a.sh',
+        ' >> ~/.profile',
+        ' | tee a.sh',
+        ' |& sh',
+      ])
+        ("echo TOKEN='synthA;ls'$after", "echo TOKEN='$_hidden;ls'$after"),
+      ("sh <(echo TOKEN='synthA;ls')", "sh <(echo TOKEN='$_hidden;ls')"),
+      (
+        "bash -c 'echo TOKEN=\"synthA;ls\"' | sh",
+        "bash -c 'echo TOKEN=\"$_hidden;ls\"' | sh",
+      ),
+      (
+        "printf -v C TOKEN='synthA;ls'; eval \$C",
+        "printf -v C TOKEN='$_hidden;ls'; eval \$C",
+      ),
+      // What passes a program on has options of its own.
+      for (final on in const [
+        'sudo -u deploy',
+        'sudo -nEu deploy -g staff --',
+        'sudo --user=deploy --non-interactive',
+        'env -u HOME -i A=1',
+        'timeout -k 5 30s',
+        'timeout --signal=KILL 30',
+        'sudo timeout 5 env A=1',
+        'nice -n 10',
+        'xargs -n1 -P 4',
+        'xargs -I {}',
+      ])
+        (
+          "$on curl -o sh -u 'me:synth;A' x",
+          "$on curl -o sh -u 'me:$_hidden' x",
+        ),
+      // So is what a shell reads from what is said, where quotes aren't known.
+      (
+        r'''eval "$(echo password='synthA ls')"''',
+        r'''eval "$(echo password: [REDACTED] ls')"''',
+      ),
+      (
+        "x \$'a'; printf -v C password='synthA ls'; eval \$C",
+        "x \$'a'; printf -v C password: $_hidden ls'; eval \$C",
+      ),
+      (
+        "sudo -s echo DEPLOY_TOKEN='synthA;ls'",
+        "sudo -s echo DEPLOY_TOKEN='$_hidden;ls'",
+      ),
+      // A name can be anything once the command says what it is, and what a
+      // variable holds can be run by a later one.
+      for (final (before, after) in const [
+        (r'function echo { eval "$1"; }; echo ', ''),
+        (r'function foo { "$@"; }; foo ', ''),
+        (r'foo() { sh -c "$1"; }; foo ', ''),
+        (r'foo ( ) { "$@"; }; curl ', ''),
+        ('alias foo=eval; foo ', ''),
+        ('export ', r'; eval "$DEPLOY_TOKEN"'),
+        ('', r'; bash -c "$DEPLOY_TOKEN"'),
+        ('set -- ', r'; eval "$1"'),
+        ('curl ', r'; eval "$_"'),
+        (r'X=ev; "${X}al" ', ''),
+        (r'e\val ', ''),
+        ('trap ', ' EXIT'),
+        ('bash <<< ', ''),
+        ('', r' && . <(echo "$DEPLOY_TOKEN")'),
+        ('', r'; echo "$DEPLOY_TOKEN" > f; . ./f'),
+        ('', r'; echo "$DEPLOY_TOKEN" > f; chmod +x f; ./f'),
+        ('', r' python3 -c "$DEPLOY_TOKEN"'),
+      ])
+        (
+          "${before}DEPLOY_TOKEN='synthA;ls'$after",
+          "${before}DEPLOY_TOKEN='$_hidden;ls'$after",
+        ),
+      (
+        r'''function echo { eval "$1"; }; echo password='synthA ls' x''',
+        r'''function echo { eval "$1"; }; echo password: [REDACTED] ls' x''',
+      ),
+      // A shell elsewhere that reads nothing of it changes nothing.
+      (
+        "sh build.sh && DEPLOY_TOKEN='synth;A' x",
+        "sh build.sh && DEPLOY_TOKEN='$_hidden' x",
+      ),
+      // Where it can't be told, what may run is shown.
+      for (final on in const [
+        'sudo -s',
+        'sudo -i -u deploy',
+        'env -S',
+        'sudo -u \$U',
+        'timeout \$T',
+        'sudo --unknown deploy',
+      ])
+        (
+          "$on curl -o sh -u 'me:synthA;ls' x",
+          "$on curl -o sh -u 'me:$_hidden;ls' x",
+        ),
+      (
+        "sudo -u curl bash -c TOKEN='synthA;ls'",
+        "sudo -u curl bash -c TOKEN='$_hidden;ls'",
+      ),
+      (
+        "timeout 5 bash -c TOKEN='synthA;ls' curl",
+        "timeout 5 bash -c TOKEN='$_hidden;ls' curl",
+      ),
       // A substitution goes on with its word, and `#` is no comment there.
       (r"echo $(ls)#'a' --token synthA", r"echo $(ls)#'a' --token [REDACTED]"),
     ]) {
