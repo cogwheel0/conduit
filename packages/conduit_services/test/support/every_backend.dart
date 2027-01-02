@@ -24,7 +24,9 @@ import 'package:conduit_core/providers/primary_account_switcher.dart';
 import 'package:conduit_core/testing.dart' show FakeLibreChatResponse;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:riverpod/riverpod.dart';
+import 'package:stream_channel/stream_channel.dart';
 import 'package:test/test.dart';
 
 import 'core.dart';
@@ -90,6 +92,17 @@ final class EveryBackend {
 
   /// The Mac's.
   late ProtocolServices services;
+  RpcSession? _session;
+  json_rpc.Peer? _window;
+
+  /// What a window of the Mac's asks of the daemon.
+  Future<Map<String, dynamic>> ask(String method, Object params) async =>
+      ((await _window!.sendRequest(
+                method,
+                jsonDecode(jsonEncode(params)),
+              ))
+              as Map)
+          .cast<String, dynamic>();
   late NotifierProvider<ConversationSelectionController, ConversationSelectionState>
   selection;
   ProviderContainer get app => runtime.container;
@@ -138,6 +151,9 @@ final class EveryBackend {
                 },
               )
               ..models = ['model-${it.name}', 'shared-model']
+              ..permissions = {
+                'chat': {'controls': true, 'system_prompt': true, 'params': true},
+              }
               ..tools = [
                 for (final n in [1, 2])
                   {'id': 'tool-${it.name}-$n', 'name': 'Tool $n', 'meta': const {}},
@@ -273,6 +289,32 @@ final class EveryBackend {
         ports: ProtocolHostPorts(window: runtime.window),
       );
       services.attach(app);
+      final pipe = StreamChannelController<String>(sync: true);
+      _session = RpcSession(
+        sessionId: 'window',
+        channel: pipe.local,
+        system: SystemService(
+          paths: testDaemonPaths,
+          platform: 'macos',
+          daemonVersion: '0.0.0-test',
+          requestStop: (_) {},
+        ),
+        events: events,
+        services: () => services.core,
+      );
+      unawaited(_session!.listen());
+      _window = json_rpc.Peer(pipe.foreign);
+      unawaited(_window!.listen());
+      await ask(
+        ConduitMethods.systemHandshake,
+        HandshakeRequest(
+          protocolVersion: kConduitProtocolVersion,
+          clientName: 'test',
+          clientVersion: '0.0.0',
+          windowKind: WindowKind.headless,
+          locale: 'en',
+        ),
+      );
       turns = services.turns;
       accounts = services.accounts;
       libre = services.libreChat;
@@ -293,6 +335,7 @@ final class EveryBackend {
 
   Future<void> stopApp() async {
     if (mac) {
+      await _window?.close();
       await services.closeTransports();
       await services.dispose();
     } else {
@@ -463,6 +506,23 @@ final class EveryBackend {
   Future<void> begin(WalkChat chat) async {
     await switchTo(chat.backend);
     final model = await listed(models[chat.backend]!);
+    if (mac) {
+      final sent = await ask(
+        ConduitMethods.turnsSend,
+        SendTurn(
+          text: '${chat.mark} q0',
+          model: model.id,
+          picked: model.id,
+          chatParams: owuis.containsKey(chat.backend)
+              ? {'system': chat.rules}
+              : null,
+        ),
+      );
+      await syncAtRest(runtime);
+      await quiet(sent['chatId'] as String);
+      chat.last = await turns.readChat(sent['chatId'] as String);
+      return;
+    }
     startNewChat(app);
     chooseModelByHand(app, model);
     app
@@ -513,6 +573,13 @@ final class EveryBackend {
       );
     } finally {
       navigation.finishOpen(cancelToken);
+    }
+  }
+
+  /// Once the Mac writes no answer in chat [id] any more.
+  Future<void> quiet(String id) async {
+    for (var n = 0; n < 300 && turns.isRunning(id); n++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     }
   }
 
