@@ -86,6 +86,66 @@ void _profileEditors() {
       check(tester.takeException()).isNull();
     });
 
+    testWidgets(
+      'a name is on the page at the press; refused, its editor has it '
+      'again until that is left',
+      (tester) async {
+        final rig = await open(tester);
+        rig.pages.register([
+          buildNativeLoadingDetail(
+            l10n: _l10n,
+            id: NativeSheetRoutes.profile,
+            title: '',
+          ),
+        ]);
+        Object? name() => rig
+            .rows(NativeSheetRoutes.profile)
+            .singleWhere((row) => row.id == 'profile-name')
+            .subtitle;
+        final gate = rig.profile.saveGate = Completer<void>();
+        await rename(tester, 'Grace');
+        await tester.tap(find.text(_l10n.save));
+        await tester.pumpAndSettle();
+        check(name()).equals('Grace');
+
+        // The server is not read again yet.
+        final read = rig.profile.readGate = Completer<void>();
+        gate.completeError(StateError('offline'));
+        await tester.pumpAndSettle();
+        check(find.text(_l10n.artifactSaveFailed).evaluate()).length.equals(1);
+        check(name()).equals('Ada');
+        read.complete();
+        await tester.pumpAndSettle();
+        check(name()).equals('Ada');
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pumpAndSettle();
+
+        // Saved as it stands there, it is sent once more.
+        rig.profile.saveGate = Completer<void>()
+          ..future.ignore()
+          ..completeError(StateError('offline'));
+        await tester.tap(find.text('Name'));
+        await tester.pumpAndSettle();
+        await save(tester);
+        check(rig.profile.savedNames).deepEquals(['Grace', 'Grace']);
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pumpAndSettle();
+
+        Future<String> typed() async {
+          await tester.tap(find.text('Name'));
+          await tester.pumpAndSettle();
+          final field = tester.widget<EditableText>(find.byType(EditableText));
+          final text = field.controller.text;
+          await tester.tap(find.text(_l10n.cancel));
+          await tester.pumpAndSettle();
+          return text;
+        }
+
+        check(await typed()).equals('Grace');
+        check(await typed()).equals('Ada');
+      },
+    );
+
     testWidgets("a save that lands after another account took over is not "
         "put on that account's page", (tester) async {
       final rig = await open(tester);

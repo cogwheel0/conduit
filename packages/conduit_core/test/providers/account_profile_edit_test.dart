@@ -99,6 +99,64 @@ void main() {
     check(profile.withEdits(held).bio).equals('Old');
   });
 
+  test('a refused field is as before at once, though the server is still being '
+      'read for the next one', () async {
+    final server = _Account();
+    final container = signedIn(server);
+    final held = (await container.read(accountProfileProvider.future))!;
+    final profile = container.read(accountProfileProvider.notifier);
+    server.refuses = true;
+    final before = server.gate = Completer<void>();
+    final name = profile.edit(const AccountProfileChange(name: 'Ada B.'));
+    final bio = profile.edit(const AccountProfileChange(bio: 'New'));
+    await server.readBegan.future;
+    final reading = server.gate = Completer<void>();
+    before.complete();
+    await check(name).throws<StateError>();
+    final shown = profile.withEdits(held);
+    check((shown.name, shown.bio)).equals(('Ada', 'New'));
+    server.refuses = false;
+    reading.complete();
+    await bio;
+    check(server.fields['bio']).equals('New');
+  });
+
+  test('what was typed and refused is kept field by field, until that is asked '
+      'for once more, and for nobody else', () async {
+    final server = _Account()..refuses = true;
+    final container = signedIn(server);
+    await container.read(accountProfileProvider.future);
+    final profile = container.read(accountProfileProvider.notifier);
+    (String?, String?, String?, String?) refused() {
+      final it = profile.refused;
+      return (it?.name, it?.bio, it?.gender, it?.profileImageUrl);
+    }
+
+    await check(
+      profile.edit(
+        const AccountProfileChange(bio: 'Herons', profileImageUrl: 'data:a'),
+      ),
+    ).throws<StateError>();
+    check(refused()).equals((null, 'Herons', null, null));
+    final first = profile.edit(
+      const AccountProfileChange(name: 'Ada B.', gender: 'x'),
+    );
+    // Asked for once more before it is answered: the newer word counts.
+    final second = profile.edit(const AccountProfileChange(name: 'Ada C.'));
+    await check(first).throws<StateError>();
+    check(refused()).equals((null, 'Herons', 'x', null));
+    await check(second).throws<StateError>();
+    check(refused()).equals(('Ada C.', 'Herons', 'x', null));
+
+    profile.letGo(const AccountProfileChange(gender: ''));
+    server.refuses = false;
+    await profile.edit(const AccountProfileChange(bio: 'Herons'));
+    check(refused()).equals(('Ada C.', null, null, null));
+    token = 'second-sign-in';
+    container.invalidate(authTokenProvider3);
+    check(profile.refused).isNull();
+  });
+
   for (final anew in [false, true]) {
     test(
       'nothing is written once ${anew ? 'the same user signed in anew' //

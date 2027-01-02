@@ -67,6 +67,11 @@ private struct NativeSheetProfile {
     let gender: String
     let dateOfBirth: String?
     let savedProfileImageUrl: String?
+    /// What was typed in an editor and the server refused: it starts from that.
+    var refusedName: String?
+    var refusedBio: String?
+    var refusedGender: String?
+    var refusedDateOfBirth: String?
 }
 
 private extension NativeSheetProfile {
@@ -84,7 +89,11 @@ private extension NativeSheetProfile {
             bio: (profilePayload["bio"] as? String) ?? "",
             gender: (profilePayload["gender"] as? String) ?? "",
             dateOfBirth: profilePayload["dateOfBirth"] as? String,
-            savedProfileImageUrl: profilePayload["profileImageUrl"] as? String
+            savedProfileImageUrl: profilePayload["profileImageUrl"] as? String,
+            refusedName: profilePayload["refusedName"] as? String,
+            refusedBio: profilePayload["refusedBio"] as? String,
+            refusedGender: profilePayload["refusedGender"] as? String,
+            refusedDateOfBirth: profilePayload["refusedDateOfBirth"] as? String
         )
     }
 }
@@ -3724,7 +3733,7 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
         )
 
         let row = inputContainer(caption: copy.nameLabel, field: textField)
-        textField.text = profile.displayName
+        textField.text = profile.refusedName ?? profile.displayName
         textField.placeholder = copy.nameLabel
         textField.returnKeyType = .done
         textField.addAction(UIAction { [weak self] _ in self?.saveTapped() }, for: .primaryActionTriggered)
@@ -3795,7 +3804,7 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
         caption.textColor = NativeSheetTheme.shared.secondaryForeground
         caption.adjustsFontForContentSizeCategory = true
 
-        textView.text = profile.bio
+        textView.text = profile.refusedBio ?? profile.bio
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.backgroundColor = NativeSheetTheme.shared.surface
@@ -3847,7 +3856,8 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
         self.profile = profile
         self.copy = copy
         self.onCommit = onCommit
-        self.birthIso = profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.birthIso = (profile.refusedDateOfBirth ?? profile.dateOfBirth)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         super.init(nibName: nil, bundle: nil)
         applyGenderSelectionFromProfile()
     }
@@ -3916,7 +3926,8 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
     }
 
     private func applyGenderSelectionFromProfile() {
-        let gender = profile.gender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gender = (profile.refusedGender ?? profile.gender)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if gender.isEmpty {
             selectedGenderKey = ""
             customGenderField.text = ""

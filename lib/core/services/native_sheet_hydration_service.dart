@@ -253,7 +253,7 @@ class NativeSheetHydrationService {
   void rememberProfileRoot(
     NativeProfileRootAccount? account, {
     NativeProfileSheetPages? pages,
-    Future<void> Function({bool read})? showProfile,
+    Future<void> Function({bool read, bool quiet})? showProfile,
   }) {
     _hermes ??= followHermes(_ref.container, refreshProfileRoot);
     _profileRoot = NativeProfileRoot(
@@ -276,7 +276,7 @@ class NativeSheetHydrationService {
     bool mine() =>
         identical(_profileRoot, root) && profiles.session == session;
     void show({required bool read}) {
-      if (mine()) unawaited(root?.showProfile?.call(read: read));
+      if (mine()) unawaited(root?.showProfile?.call(read: read, quiet: true));
     }
 
     final edit = profiles.edit(change);
@@ -291,8 +291,10 @@ class NativeSheetHydrationService {
         error: error,
         stackTrace: stackTrace,
       );
-      // The next edit reads the server itself.
-      show(read: !profiles.saving);
+      // At once: reading the server again can take long. The next edit reads it
+      // itself.
+      show(read: false);
+      if (!profiles.saving) show(read: true);
       return profiles.session != session;
     }
     show(read: false);

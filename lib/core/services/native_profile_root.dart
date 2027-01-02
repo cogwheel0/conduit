@@ -58,7 +58,7 @@ final class NativeProfileRoot {
 
   /// Puts the profile the app holds, with the edits on their way, on its page
   /// and in the editors; with `read`, once it was read from the server again.
-  final Future<void> Function({bool read})? showProfile;
+  final Future<void> Function({bool read, bool quiet})? showProfile;
   final Object? api;
   final String? userId;
 }

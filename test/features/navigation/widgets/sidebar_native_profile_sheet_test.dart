@@ -99,6 +99,9 @@ class _Profiles extends AccountProfile {
       (ref.read(currentUserProvider2)?.id, null, null);
 
   @override
+  AccountProfileChange? refused;
+
+  @override
   bool get saving => _onTheirWay.isNotEmpty;
 
   @override
@@ -114,6 +117,9 @@ class _Profiles extends AccountProfile {
           await (takes?.call(change) ?? (throw StateError('refused')));
       hold(saved);
       return saved;
+    } catch (_) {
+      refused = change;
+      rethrow;
     } finally {
       _onTheirWay.remove(change);
     }
@@ -891,11 +897,16 @@ void main() {
     harness.profiles.takes = null;
     await writes('Lost');
     expect(find.text(l10n.artifactSaveFailed), findsOneWidget);
+    // The one before, while the server is still being read again.
+    check(about()).equals('Counts herons.');
+    check(harness.profileUpdates.last['bio']).equals('Counts herons.');
     harness.profiles.pending!.complete(_profile(bio: 'From elsewhere'));
     await tester.pump();
     await tester.pump();
     check(harness.profileUpdates.last['bio']).equals('From elsewhere');
     check(about()).equals('From elsewhere');
+    // Its editor has the words that were typed.
+    check(harness.profileUpdates.last['refusedBio']).equals('Lost');
 
     // Before the server answers, an editor opened again starts from it.
     final answer = Completer<AccountMetadata>();

@@ -799,8 +799,8 @@ final class NativeSettingsSheet {
             openedIn: l10n,
             onState: (state) => profileState = state,
           );
-      Future<void> showProfile({bool read = true}) async {
-        if (!read) return refreshProfile(read: false);
+      Future<void> showProfile({bool read = true, bool quiet = false}) async {
+        if (!read || quiet) return refreshProfile(read: read);
         profileState = NativeProfilePageState.loading;
         await NativeSheetBridge.instance.applyDetailPatch(
           detailId: NativeSheetRoutes.profile,
@@ -1070,6 +1070,9 @@ final class NativeSettingsSheet {
       gender: accountProfile?.gender,
       dateOfBirth: accountProfile?.dateOfBirth,
       profileImageUrl: accountProfile?.profileImageUrl,
+      refused: accountProfile == null
+          ? null
+          : ref.read(accountProfileProvider.notifier).refused,
     );
   }
 
