@@ -18,6 +18,52 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
   /// them yet: they wait in storage, following their chat.
   static const String recoveredChatScope = 'chatRecovered';
 
+  /// Where the open edits of messages are, for the box whose draft is
+  /// [scope]/[chatId]: apart from that draft, and gone with it. Null where none
+  /// are kept.
+  static ({String scope, String chatId})? _editsOf(
+    String scope,
+    String chatId,
+  ) => switch (scope.split(':').first) {
+    'chat' || 'hermes' => (scope: '$scope:edits', chatId: chatId),
+    'channel' => (scope: scope, chatId: 'edits'),
+    _ => null,
+  };
+
+  /// The open edits of the chat or channel whose draft is [scope]/[chatId], as
+  /// [saveEdits] was given them.
+  Future<String?> readEdits(String scope, String chatId) =>
+      attachedDatabase.transaction(() async {
+        final resolved = await resolveChatId(scope, chatId);
+        final place = _editsOf(scope, resolved);
+        if (place == null) return null;
+        return (await _readExact(place.scope, place.chatId))?.content;
+      });
+
+  /// Nothing of a chat that is gone.
+  Future<void> saveEdits({
+    required String scope,
+    required String chatId,
+    required String content,
+    required int updatedAt,
+  }) => attachedDatabase.transaction(() async {
+    final resolved = await resolveChatId(scope, chatId);
+    final place = _editsOf(scope, resolved);
+    if (place == null) return;
+    if (content.isEmpty || await chatGone(scope, resolved)) {
+      await _deleteExact(place.scope, place.chatId);
+      return;
+    }
+    await into(composerDrafts).insertOnConflictUpdate(
+      ComposerDraftsCompanion.insert(
+        scope: place.scope,
+        chatId: place.chatId,
+        content: content,
+        updatedAt: updatedAt,
+      ),
+    );
+  });
+
   /// Keeps [words] for chat [chatId]'s draft, below any kept before; a chat
   /// gone or deleted takes none ([StateError]).
   Future<void> appendRecovered(String chatId, String words) =>
@@ -66,6 +112,15 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
       updatedAt: updatedAt,
     );
     await _deleteExact(scope, chatId);
+  }
+
+  Future<void> _moveExact(String scope, String from, String to) async {
+    final row = await _readExact(scope, from);
+    if (row == null || from == to) return;
+    await into(
+      composerDrafts,
+    ).insertOnConflictUpdate(row.toCompanion(true).copyWith(chatId: Value(to)));
+    await _deleteExact(scope, from);
   }
 
   Future<void> _deleteExact(String scope, String chatId) => (delete(
@@ -292,6 +347,10 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
     )).go();
     await attachedDatabase.discardSentWords(scope, resolved);
     if (scope == 'chat') await _deleteExact(recoveredChatScope, resolved);
+    if (_editsOf(scope, resolved) case final edits?
+        when edits.scope != scope) {
+      await _deleteExact(edits.scope, edits.chatId);
+    }
   });
 
   /// Runs inside the owning remap's transaction. Keep the newest input if
@@ -318,6 +377,9 @@ class ComposerDraftsDao extends DatabaseAccessor<AppDatabase>
         );
         await _deleteExact(recoveredChatScope, localId);
       }
+    }
+    if (_editsOf(scope, localId) case final edits? when edits.scope != scope) {
+      await _moveExact(edits.scope, localId, serverId);
     }
     final source = await _readExact(scope, localId);
     if (source == null) return;

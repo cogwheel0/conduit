@@ -926,7 +926,7 @@ impl<V: SheetBody> Render for SheetHost<V> {
         .size_full();
         let body = self.body.clone();
         let cancel_body = self.body.clone();
-        let (esc_body, stop_body) = (self.body.clone(), self.body.clone());
+        let esc_body = self.body.clone();
         let choice_body = self.body.clone();
         div()
             .id("sheet")
@@ -936,15 +936,11 @@ impl<V: SheetBody> Render for SheetHost<V> {
             .aria_label(label)
             .key_context("ConduitSheet")
             .track_focus(&self.focus)
-            // Esc: a field's Escape, and the app's (Stop Generating, bound
-            // with no context and answered app-wide), would take the key
-            // first; the capture phase reaches the sheet before either.
+            // Esc: a field's Escape would take the key first; the capture
+            // phase reaches the sheet before it. Stop Generating, which Esc
+            // is bound to as well, is the main window's: nobody takes it here.
             .capture_action(move |_: &gpui_kit::component::input::Escape, window, cx| {
                 esc_body.update(cx, |b, cx| b.cancel(window, cx));
-                cx.stop_propagation();
-            })
-            .capture_action(move |_: &crate::actions::StopGenerating, window, cx| {
-                stop_body.update(cx, |b, cx| b.cancel(window, cx));
                 cx.stop_propagation();
             })
             .size_full()
@@ -1243,24 +1239,24 @@ mod tests {
         (cancels, sheet)
     }
 
-    /// Esc cancels a sheet, its field focused or nothing, though the app's
-    /// Esc (Stop Generating, bound with no context and answered app-wide)
-    /// would take the key first.
+    /// Esc cancels a sheet, its field focused or nothing, though it is Stop
+    /// Generating's key (bound with no context); the menu's Stop Generating
+    /// doesn't.
     #[gpui_kit::test]
     fn esc_cancels_a_sheet_over_the_apps_esc(cx: &mut gpui_kit::TestAppContext) {
         let (_daemon, _stores, vcx) = bench::bench(cx);
-        let stops = Rc::new(Cell::new(0));
-        let seen = stops.clone();
         vcx.update(|_, cx| {
             cx.bind_keys([gpui_kit::KeyBinding::new(
                 "escape",
                 crate::actions::StopGenerating,
                 None,
             )]);
-            cx.on_action(move |_: &crate::actions::StopGenerating, _| seen.set(seen.get() + 1));
         });
         for field in [true, false] {
             let (cancels, sheet) = open_closer(vcx, field);
+            vcx.cx
+                .dispatch_action(sheet, crate::actions::StopGenerating);
+            assert_eq!(cancels.get(), 0, "field {field}: the menu's Stop");
             vcx.cx.simulate_keystrokes(sheet, "escape");
             vcx.run_until_parked();
             assert_eq!(
@@ -1270,11 +1266,15 @@ mod tests {
             );
             assert!(!vcx.update(|_, cx| is_open(cx)), "field {field}");
         }
-        assert_eq!(
-            stops.get(),
-            0,
-            "Esc reached Stop Generating behind the sheet"
-        );
+    }
+
+    /// Nor does the menu bar offer anything of the window under it.
+    #[gpui_kit::test]
+    fn the_menu_bar_offers_nothing_for_a_sheet(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, _stores, vcx) = bench::bench(cx);
+        let (_cancels, sheet) = open_closer(vcx, false);
+        let offered = crate::menus::tests::offered_in(sheet, &mut vcx.cx);
+        assert!(offered.is_empty(), "{offered:?}");
     }
 
     /// A control that goes while it has focus (a footer button turned off

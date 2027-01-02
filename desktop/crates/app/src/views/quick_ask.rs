@@ -96,6 +96,7 @@ pub struct QuickAskView {
     pub composer: Entity<ChatComposer>,
     pub chat: Option<QuickChat>,
     requests: requests::Requests,
+    esc_key: super::esc_key::EscKey,
     /// The panel is on screen ([`Self::set_shown`]).
     shown: bool,
     /// The platform shows the panel's window: not while the app is hidden
@@ -304,6 +305,7 @@ impl QuickAskView {
             settings,
             composer_store,
             composer,
+            esc_key: super::esc_key::EscKey::new(cx),
             chat: None,
             requests,
             shown: false,

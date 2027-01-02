@@ -21,6 +21,7 @@ use std::{
 pub(crate) struct TestWindowState {
     pub(crate) bounds: Bounds<Pixels>,
     pub(crate) handle: AnyWindowHandle,
+    pub(crate) is_panel: bool,
     display: Rc<dyn PlatformDisplay>,
     pub(crate) title: Option<String>,
     pub(crate) edited: bool,
@@ -96,6 +97,7 @@ impl TestWindow {
         };
         Self(Rc::new(Mutex::new(TestWindowState {
             bounds: params.bounds,
+            is_panel: params.kind == crate::WindowKind::PopUp,
             display,
             platform,
             handle,

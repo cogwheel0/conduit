@@ -68,6 +68,7 @@
 "native.send" = "Senden";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "Keine Ergebnisse";
+"native.sheet.pinned" = "Angeheftet";
 "native.sheet.searches" = "Suchanfragen";
 "native.sheet.sources" = "Quellen";
 "native.unablePresentDropdown" = "Natives Dropdown kann nicht angezeigt werden";

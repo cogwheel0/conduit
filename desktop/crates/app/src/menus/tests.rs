@@ -45,6 +45,77 @@ fn disabled(menu: &Menu, name: &str) -> bool {
         .unwrap_or_else(|| panic!("no {name}"))
 }
 
+/// What does the same from every window, as the app itself takes it. One that only the
+/// main window can do doesn't belong here: that window takes it, and it is greyed in
+/// the others.
+const FROM_ANYWHERE: [&str; 20] = [
+    "About",
+    "CheckForUpdates",
+    "OpenSettings",
+    "OpenAdminPanel",
+    "Hide",
+    "HideOthers",
+    "ShowAll",
+    "Quit",
+    // These bring the main window forward.
+    "NewChat",
+    "NewTemporaryChat",
+    "NewNote",
+    "OpenPalette",
+    "CloseWindow",
+    "ToggleFullScreen",
+    "Minimize",
+    "Zoom",
+    "ToggleQuickAsk",
+    "BringAllToFront",
+    "OpenHelp",
+    "ShowShortcuts",
+];
+
+/// What the menu bar offers beside those with `window` in front, all it can hold shown.
+/// Not Edit's own items, which are the field's.
+pub(crate) fn offered_in(
+    window: gpui_kit::AnyWindowHandle,
+    cx: &mut gpui_kit::TestAppContext,
+) -> Vec<String> {
+    cx.update(|cx| {
+        crate::register_actions(cx);
+        let _ = window.update(cx, |_, window, _| window.activate_window());
+    });
+    cx.run_until_parked();
+    let state = MenuState {
+        areas: vec![Area::Hermes, Area::Notes],
+        admin_panel: true,
+        dictation: true,
+        side_pane: Some(SidePaneToggle::Nothing),
+        hermes_context: true,
+        hermes_checkpoints: true,
+        compact: true,
+        ..open_chat(Some("work"))
+    };
+    fn items(menu: Menu, all: &mut Vec<(String, Box<dyn gpui_kit::Action>)>) {
+        for item in menu.items {
+            match item {
+                MenuItem::Action { name, action, .. } => all.push((name.to_string(), action)),
+                MenuItem::Submenu(menu) => items(menu, all),
+                MenuItem::Separator | MenuItem::SystemMenu(_) => {}
+            }
+        }
+    }
+    let mut all = vec![];
+    for menu in build_menus(&L10n::new("en"), &state) {
+        items(menu, &mut all);
+    }
+    cx.update(|cx| {
+        all.retain(|(_, action)| {
+            let name = action.name().rsplit("::").next().unwrap_or_default();
+            let edits = ["Undo", "Redo", "Cut", "Copy", "Paste", "SelectAll"].contains(&name);
+            !edits && !FROM_ANYWHERE.contains(&name) && cx.is_action_available(action.as_ref())
+        })
+    });
+    all.into_iter().map(|(title, _)| title).collect()
+}
+
 /// View holds Hermes's list filters, ticked as they are, while Hermes
 /// is set up; nothing of them otherwise.
 #[test]

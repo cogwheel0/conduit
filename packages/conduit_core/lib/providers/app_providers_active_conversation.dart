@@ -361,10 +361,11 @@ Future<bool> _settleOrphanedDirectAnswers(
 @riverpod
 Future<Conversation> loadConversation(Ref ref, String conversationId) {
   final keepAliveLink = ref.keepAlive();
-  return _loadConversation(
-    ref,
-    conversationId,
-  ).whenComplete(keepAliveLink.close);
+  return _loadConversation(ref, conversationId).whenComplete(() {
+    // Riverpod disposes by the provider, not by the load: closed for one that is gone,
+    // the link would take the chat from those who listen to the next.
+    if (ref.mounted) keepAliveLink.close();
+  });
 }
 
 /// The first answer of [loadConversationProvider]: the chat, or why it could

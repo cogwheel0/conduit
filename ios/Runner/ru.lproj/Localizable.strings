@@ -68,6 +68,7 @@
 "native.send" = "Отправить";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "Нет результатов";
+"native.sheet.pinned" = "Закреплено";
 "native.sheet.searches" = "Поисковые запросы";
 "native.sheet.sources" = "Источники";
 "native.unablePresentDropdown" = "Не удалось показать системное меню";

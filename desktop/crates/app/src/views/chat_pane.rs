@@ -5060,20 +5060,57 @@ fn with_pane_now(cx: &mut App, f: impl FnOnce(&mut ChatPane, &mut Window, &mut C
     });
 }
 
-/// The chat shortcuts, on the app so they work wherever focus is. Not the
-/// Chat menu's items that grey out (Ask Conduit, Read Aloud, Stop Speaking,
-/// Start Voice Call, Chat Settings… and Tool Settings…): a handler here
-/// would keep them enabled, so the windows take them while they act
-/// ([`crate::views::main_window`], [`crate::menus::app_commands`]).
+/// The Chat menu's commands for the chat shown, and View › Show or Hide Sidebar, on the
+/// root of the main window: nobody takes them in another window, so the menu bar greys
+/// them there, and their keys are left to that window. (Stop Generating, Ask Conduit,
+/// Read Aloud and the others that come and go are taken there as well:
+/// [`crate::views::main_window`], [`crate::menus::app_commands`].)
+pub fn window_commands<E: InteractiveElement>(root: E) -> E {
+    root.on_action(|_: &FocusComposer, _, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)))
+        .on_action(|_: &FocusModelPicker, _, cx| {
+            with_pane(cx, |p, w, cx| p.open_model_picker(w, cx))
+        })
+        .on_action(|_: &CopyLastResponse, _, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)))
+        .on_action(|_: &CopyLastCodeBlock, _, cx| {
+            with_pane(cx, |p, _, cx| p.copy_last_code_block(cx))
+        })
+        .on_action(|_: &crate::actions::Dictate, _, cx| {
+            let press = hold::press();
+            if let hold::Press::Down(by) = press {
+                hold::goes_down(by, cx);
+            }
+            with_pane(cx, move |p, w, cx| {
+                let call = p.stores.call.clone();
+                if !hold::press_shortcut(&call, press, w, cx) {
+                    p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
+                }
+            })
+        })
+        .on_action(|_: &crate::actions::ExpandEditor, _, cx| {
+            with_pane(cx, |p, w, cx| {
+                p.composer.update(cx, |c, cx| {
+                    let on = !c.expanded;
+                    c.set_expanded(on, w, cx)
+                })
+            })
+        })
+        .on_action(|_: &ToggleSidebar, _, cx| {
+            if let Some(layout) = cx.try_global::<AppState>().map(|s| s.layout.clone()) {
+                layout.update(cx, |l, cx| l.toggle_sidebar(cx));
+            }
+        })
+}
+
+/// What the main window's own menus and buttons send, on the app: they reach the chat
+/// wherever the keyboard is. Nothing here belongs in the menu bar, which would offer it in
+/// every window.
 pub fn register_actions(cx: &mut App) {
+    crate::menus::quiet_keys::register(cx);
     cx.on_action(|a: &new_chat_folder::FileNewChat, cx| {
         let folder = a.folder_id.clone();
         with_pane(cx, |p, _, cx| p.file_new_chat_in(folder, cx))
     });
-    cx.on_action(|_: &FocusComposer, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)));
-    cx.on_action(|_: &FocusModelPicker, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
     cx.on_action(|_: &ChooseModel, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
-    cx.on_action(|_: &StopGenerating, cx| with_pane(cx, |p, _, cx| p.stop(cx)));
     cx.on_action(|_: &crate::actions::ShowCall, cx| {
         crate::open_main_window(cx);
         cx.defer(|cx| with_pane_now(cx, |p, _, cx| p.show_call(cx)));
@@ -5083,36 +5120,14 @@ pub fn register_actions(cx: &mut App) {
             call.update(cx, |c, cx| c.end(cx));
         }
     });
-    cx.on_action(|_: &CopyLastResponse, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)));
     cx.on_action(|_: &crate::actions::OpenComputer, cx| {
         with_pane(cx, |p, _, cx| p.open_computer(cx))
     });
     cx.on_action(|_: &crate::actions::ToggleTemporaryChat, cx| {
         with_pane(cx, |p, _, cx| p.toggle_temporary(cx))
     });
-    cx.on_action(|_: &CopyLastCodeBlock, cx| with_pane(cx, |p, _, cx| p.copy_last_code_block(cx)));
     cx.on_action(|_: &crate::actions::CopySelection, cx| {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
-    });
-    cx.on_action(|_: &crate::actions::Dictate, cx| {
-        let press = hold::press();
-        if let hold::Press::Down(by) = press {
-            hold::goes_down(by, cx);
-        }
-        with_pane(cx, move |p, w, cx| {
-            let call = p.stores.call.clone();
-            if !hold::press_shortcut(&call, press, w, cx) {
-                p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
-            }
-        })
-    });
-    cx.on_action(|_: &crate::actions::ExpandEditor, cx| {
-        with_pane(cx, |p, w, cx| {
-            p.composer.update(cx, |c, cx| {
-                let on = !c.expanded;
-                c.set_expanded(on, w, cx)
-            })
-        })
     });
 }
 

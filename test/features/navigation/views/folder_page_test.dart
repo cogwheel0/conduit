@@ -2824,15 +2824,11 @@ void main() {
         () => db.foldersDao.replaceServerFolders([project(permission: 'read')]),
       );
       await tester.tap(key('folder-project-save'));
-      // The save reads the grant before it is refused.
-      for (
-        var i = 0;
-        i < 20 && key('folder-project-failure').evaluate().isEmpty;
-        i++
-      ) {
-        await _databaseIdle(tester, db);
-        await tester.pump();
-      }
+      final folders = container.read(foldersProvider.notifier) as _TestFolders;
+      await expectLater(
+        pumpDatabaseOperation(tester, () => folders.saving!),
+        throwsA(isA<FolderProjectWriteException>()),
+      );
       await tester.pumpAndSettle();
       for (final part in ['folder-project-failure', 'folder-project-save']) {
         expect(key(part).hitTestable(), findsOneWidget, reason: part);
@@ -3205,6 +3201,24 @@ class _TestFolders extends Folders {
 
   @override
   Future<List<Folder>> build() async => folders;
+
+  /// The save asked for last.
+  Future<void>? saving;
+
+  @override
+  Future<void> saveProjectDefaults(
+    FolderProjectOwner owner,
+    String folderId, {
+    List<Object?>? files,
+    List<Object?>? modelIds,
+    String? systemPrompt,
+  }) => saving = super.saveProjectDefaults(
+    owner,
+    folderId,
+    files: files,
+    modelIds: modelIds,
+    systemPrompt: systemPrompt,
+  );
 }
 
 class _TestToolsList extends ToolsList {

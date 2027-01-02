@@ -19,11 +19,11 @@ bool _isTaken(ProviderContainer container, Folder folder, _FolderEdit edit) =>
       null => false,
     };
 
-/// Edit Folder, from [_page]. Its form goes with Save, so the page can be gone by the
-/// time the server refuses: it is told of over whatever is shown then, to the account
-/// that asked.
-final class _FolderEditing {
-  _FolderEditing(this._page, this._folder);
+/// A change of [_folder] asked for on [_page]. Its form goes with Save, so the page can
+/// be gone by the time the server refuses: it is told of over whatever is shown then, to
+/// the account that asked.
+abstract base class _FolderChange {
+  _FolderChange(this._page, this._folder);
 
   final _FolderPageState _page;
   final Folder _folder;
@@ -39,11 +39,130 @@ final class _FolderEditing {
   BuildContext? get _context =>
       NavigationService.context ?? (_page.mounted ? _page.context : null);
 
+  Folder get _listed =>
+      _container
+          .read(foldersProvider)
+          .asData
+          ?.value
+          .where((folder) => folder.id == _folder.id)
+          .firstOrNull ??
+      _folder;
+
+  /// The page knows that the form [shown] is over it, also as its notice opens it.
+  Future<R> _covering<R>(Future<R> shown) =>
+      _page.mounted ? _page.covering(shown) : shown;
+
+  /// The notice of a refusal, whose [action] opens the form as it was filled in.
+  void _sayRefused(
+    String Function(AppLocalizations l10n) why, {
+    required String Function(AppLocalizations l10n) action,
+    required Future<void> Function() again,
+  }) {
+    final context = _context;
+    if (context == null || !context.mounted || !_isMeant) return;
+    final l10n = AppLocalizations.of(context)!;
+    AdaptiveSnackBar.show(
+      context,
+      message: why(l10n),
+      type: AdaptiveSnackBarType.error,
+      duration: const Duration(seconds: 8),
+      action: action(l10n),
+      onActionPressed: () => unawaited(again()),
+      whileMeant: () => _isMeant,
+    );
+  }
+}
+
+/// A folder's System Prompt in the iPhone's own sheet.
+final class _NativeFolderPrompt extends _FolderChange {
+  _NativeFolderPrompt(super.page, super.folder);
+
+  /// Whether the sheet was there to be used. [typed]: what was filled in before.
+  Future<bool> open([String? typed]) async {
+    if (!NativeSheetBridge.instance.isAvailable) return false;
+    if (!_isMeant) return true;
+    final l10n = AppLocalizations.of(_context!)!;
+    final api = _container.read(apiServiceProvider);
+    var latest = _listed;
+    if (api != null) {
+      try {
+        final detail = await api.getFolderById(_folder.id);
+        if (detail != null) latest = Folder.fromJson(detail);
+      } catch (_) {}
+    }
+    const field = 'folder-system-prompt-value';
+    final NativeSheetActionResult? result;
+    try {
+      final sheet = NativeSheetBridge.instance.presentSheet(
+        root: NativeSheetDetailConfig(
+          id: 'folder-system-prompt-sheet',
+          title: l10n.folderSystemPromptTitle(latest.name),
+          subtitle: l10n.folderSystemPromptEditorDescription,
+          confirmActionId: 'save-folder-system-prompt',
+          items: [
+            NativeSheetItemConfig(
+              id: field,
+              title: l10n.systemPrompt,
+              subtitle: l10n.enterSystemPrompt,
+              sfSymbol: 'text.bubble',
+              kind: NativeSheetItemKind.multilineTextField,
+              value: typed ?? _extractFolderSystemPrompt(latest),
+              placeholder: l10n.enterSystemPrompt,
+            ),
+          ],
+        ),
+        rethrowErrors: true,
+      );
+      result = await _covering(sheet);
+    } catch (_) {
+      return false;
+    }
+    if (result?.actionId == 'save-folder-system-prompt') {
+      await _save(latest, api, (result?.values[field] as String? ?? '').trim());
+    }
+    return true;
+  }
+
+  Future<void> _save(Folder latest, ApiService? api, String prompt) async {
+    if (!_isMeant) return;
+    final data = {...?latest.data, 'system_prompt': prompt};
+    void refused(String Function(AppLocalizations l10n) why) => _sayRefused(
+      why,
+      action: (l10n) => l10n.systemPrompt,
+      again: () => open(prompt),
+    );
+    if (api == null) return refused((l10n) => l10n.unableToConnectServer);
+    try {
+      await api.updateFolder(latest.id, data: data);
+    } catch (error) {
+      return refused(
+        (l10n) => failedOrNotReached(l10n, error, l10n.errorMessage),
+      );
+    }
+    var updated = latest.copyWith(data: data, updatedAt: DateTime.now());
+    try {
+      final detail = await api.getFolderById(latest.id);
+      if (detail != null) updated = Folder.fromJson(detail);
+    } catch (_) {
+      // It is saved all the same.
+    }
+    if (!_isMeant) return;
+    _container.read(foldersProvider.notifier).upsertFolderFromRemote(updated);
+    final context = _page.mounted ? _page.context : null;
+    if (context == null || !context.mounted) return;
+    UiUtils.showMessage(context, AppLocalizations.of(context)!.saved);
+  }
+}
+
+/// Edit Folder.
+final class _FolderEditing extends _FolderChange {
+  _FolderEditing(super.page, super.folder);
+
   /// [typed]: what was chosen before.
   Future<void> open([_FolderEdit? typed]) async {
     if (!_isMeant) return;
     final form = _form(typed);
-    final edit = await (_page.mounted ? _page.covering(form) : form);
+    final edit = await _covering(form);
     if (edit != null) await _save(edit);
   }
 
@@ -58,34 +177,18 @@ final class _FolderEditing {
       if (context == null || !context.mounted) return;
       UiUtils.showMessage(context, AppLocalizations.of(context)!.saved);
     } catch (error) {
-      final context = _context;
-      if (context == null || !context.mounted || !_isMeant) return;
-      final l10n = AppLocalizations.of(context)!;
-      AdaptiveSnackBar.show(
-        context,
-        message: folderFailedOrNotReached(
+      _sayRefused(
+        (l10n) => folderFailedOrNotReached(
           l10n,
           error,
           l10n.errorMessage,
           name: edit.name ?? _listed.name,
         ),
-        type: AdaptiveSnackBarType.error,
-        duration: const Duration(seconds: 8),
-        action: l10n.editFolder,
-        onActionPressed: () => unawaited(open(edit)),
-        whileMeant: () => _isMeant,
+        action: (l10n) => l10n.editFolder,
+        again: () => open(edit),
       );
     }
   }
-
-  Folder get _listed =>
-      _container
-          .read(foldersProvider)
-          .asData
-          ?.value
-          .where((folder) => folder.id == _folder.id)
-          .firstOrNull ??
-      _folder;
 
   /// What was changed, with nothing sent yet; null where it was left.
   Future<_FolderEdit?> _form(_FolderEdit? typed) async {

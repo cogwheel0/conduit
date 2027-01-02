@@ -16,6 +16,7 @@ import 'package:conduit_core/features/chat/attachments/other_model_files.dart';
 import 'package:conduit_core/features/chat/services/chat_send_route.dart'
     show chatSendTakesContext;
 import 'package:conduit_core/features/chat/composer/sent_messages.dart';
+import 'package:conduit_core/features/chat/providers/open_edits.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_turn_gate.dart';
 import 'package:conduit_core/features/chat/utils/file_utils.dart';
@@ -140,17 +141,19 @@ Future<ChatMessageDeleteOutcome> deleteChatMessageGroup(
   dynamic ref,
   List<String> messageIds, {
   bool Function()? isStillCurrent,
-}) {
-  if (messageIds.isEmpty) {
-    return Future.value(ChatMessageDeleteOutcome.nothingToDelete);
-  }
+}) async {
+  if (messageIds.isEmpty) return ChatMessageDeleteOutcome.nothingToDelete;
   if (putAwayUndecidedReply(ref, messageIds.first)) {
-    return Future.value(ChatMessageDeleteOutcome.deleted);
+    return ChatMessageDeleteOutcome.deleted;
   }
-  return (ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds).holding(
+  final forgetEdits = forgetsEditsOf(ref, messageIds);
+  final holds = ref.read(chatTurnHoldsProvider.notifier) as ChatTurnHolds;
+  final outcome = await holds.holding(
     (ref.read(activeConversationProvider) as Conversation?)?.id,
     () => _deleteChatMessageGroup(ref, messageIds, isStillCurrent),
   );
+  if (outcome == ChatMessageDeleteOutcome.deleted) forgetEdits();
+  return outcome;
 }
 
 Future<ChatMessageDeleteOutcome> _deleteChatMessageGroup(

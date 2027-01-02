@@ -662,10 +662,6 @@ pub struct SettingsView {
     focus: FocusHandle,
     /// The sidebar's search field: what it holds filters the categories.
     pub search: Entity<InputState>,
-    /// The key being dispatched is Esc itself (set before its bindings
-    /// run): only then is Stop Generating, which the app binds Esc to, the
-    /// window's Esc; from the Chat menu or a rebound shortcut it isn't.
-    esc_key: Rc<std::cell::Cell<bool>>,
     /// About's developer details (core, protocol, folders) are shown.
     /// Add Account's sheet, while it is down.
     pub add_sheet: Option<AddSheet>,
@@ -734,20 +730,6 @@ impl SettingsView {
         window.focus(&focus, cx);
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(cx.l10n().desktop_search()));
-        // As the sidebar's search does: an interceptor runs before every
-        // binding, so it can tell Esc from Stop Generating's other ways in.
-        let esc_key = Rc::new(std::cell::Cell::new(false));
-        subscriptions.push(cx.intercept_keystrokes({
-            let esc_key = esc_key.clone();
-            move |ev, _, cx| {
-                if ev.keystroke.key == "escape" && !ev.keystroke.modifiers.modified() {
-                    esc_key.set(true);
-                    // Until this key's dispatch is over.
-                    let esc_key = esc_key.clone();
-                    cx.defer(move |_| esc_key.set(false));
-                }
-            }
-        }));
         subscriptions.push(cx.subscribe_in(
             &search,
             window,
@@ -782,7 +764,6 @@ impl SettingsView {
             scroll: Default::default(),
             focus,
             search,
-            esc_key,
             add_sheet: None,
             _add_sheet: None,
             #[cfg(target_os = "macos")]
@@ -3244,23 +3225,16 @@ impl Render for SettingsView {
             }))
             // ⌘[ (Go › Back) and Esc leave a deep page for its parent; Esc
             // in the search field empties it first.
-            .on_action(cx.listener(|this, _: &crate::actions::GoBack, _, cx| {
-                if this.go_back(cx) {
-                    this.switched = None;
-                }
-            }))
-            // Esc: the app binds it to Stop Generating, which takes the key
-            // before any key-down listener (and before a field's own
-            // Escape), so it is taken here as that action. In the search
-            // field it empties it; on a deep page it goes back; otherwise it
-            // goes on as before.
-            .capture_action(
-                cx.listener(|this, _: &crate::actions::StopGenerating, window, cx| {
-                    if this.esc_key.get() && this.escape(window, cx) {
-                        cx.stop_propagation();
+            .when(self.tab.parent().is_some(), |d| {
+                d.on_action(cx.listener(|this, _: &crate::actions::GoBack, _, cx| {
+                    if this.go_back(cx) {
+                        this.switched = None;
                     }
-                }),
-            )
+                }))
+            })
+            // Esc in the search field empties it; on a deep page it goes back;
+            // otherwise it goes on as before. A field's own Escape would take it
+            // first, and is taken here instead.
             .capture_action(cx.listener(
                 |this, _: &gpui_kit::component::input::Escape, window, cx| {
                     if this.escape(window, cx) {
@@ -3268,8 +3242,8 @@ impl Render for SettingsView {
                     }
                 },
             ))
-            // Esc bound to nothing (Stop Generating rebound elsewhere)
-            // reaches the window as a plain key.
+            // Without a field it is a plain key: it is bound to Stop Generating,
+            // which nobody takes here.
             .on_key_down(
                 cx.listener(|this, ev: &gpui_kit::KeyDownEvent, window, cx| {
                     if ev.keystroke.key == "escape"
@@ -4135,6 +4109,8 @@ mod language_tests {
 
 #[cfg(test)]
 mod redesign_tests {
+    mod quiet_keys;
+
     mod page_scroll;
 
     use super::*;
@@ -4525,8 +4501,22 @@ mod redesign_tests {
                 gpui_kit::KeyBinding::new("escape", crate::actions::StopGenerating, None),
                 gpui_kit::KeyBinding::new("cmd-.", crate::actions::StopGenerating, None),
             ]);
-            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
         });
+    }
+
+    /// The menu bar offers what works here, and nothing of the chat behind.
+    #[gpui_kit::test]
+    fn the_menu_bar_offers_only_what_works_in_settings(cx: &mut TestAppContext) {
+        for (tab, back) in [(Tab::Connections, false), (Tab::Direct, true)] {
+            let (_view, vcx) = open(tab, cx);
+            let window = vcx.update(|window, _| window.window_handle());
+            let mut expected = vec!["Zoom In", "Zoom Out"];
+            if back {
+                expected.push("Back");
+            }
+            let offered = crate::menus::tests::offered_in(window, &mut vcx.cx);
+            assert_eq!(offered, expected, "{tab:?}");
+        }
     }
 
     /// Stop Generating from the Chat menu or a rebound shortcut is not Esc:
@@ -4831,7 +4821,6 @@ mod redesign_tests {
                 crate::actions::StopGenerating,
                 None,
             )]);
-            cx.on_action(|_: &crate::actions::StopGenerating, _| {});
         });
         let (view, vcx) = open(Tab::Direct, cx);
         vcx.simulate_keystrokes("escape");
