@@ -33,7 +33,8 @@ abstract class DraftRef with _$DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored, but for [DraftSave.mentions], which go with the text.
+/// as it is stored, but for [DraftSave.mentions]
+/// and [DraftSave.answers], which go with the text.
 @freezed
 abstract class DraftSave with _$DraftSave {
   const factory DraftSave({
@@ -72,8 +73,8 @@ abstract class DraftSave with _$DraftSave {
     String? channelId,
     String? threadId,
 
-    /// The message that [text] answers in a channel: null beside a text clears what
-    /// was stored.
+    /// The message that [text] answers in a channel. As with [mentions], null beside
+    /// a text clears what was stored, and without one it is not looked at.
     DraftAnswerDto? answers,
   }) = _DraftSave;
 

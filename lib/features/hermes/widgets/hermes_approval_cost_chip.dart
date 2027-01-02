@@ -128,8 +128,6 @@ class _Chip extends StatelessWidget {
             Flexible(
               child: Text(
                 text,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: AppTypography.labelSmallStyle.copyWith(
                   color: color,
                   fontWeight: FontWeight.w600,

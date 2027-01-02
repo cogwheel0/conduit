@@ -64,7 +64,9 @@ pub struct QuickChat {
 mod not_read;
 mod render;
 mod requests;
+mod selection;
 mod send_here;
+mod shown;
 
 /// What the Quick Ask window asks the shell to do.
 #[derive(Clone, Debug)]
@@ -95,6 +97,7 @@ pub struct QuickAskView {
     pub composer: Entity<ChatComposer>,
     pub chat: Option<QuickChat>,
     requests: requests::Requests,
+    esc_key: super::esc_key::EscKey,
     /// The panel is on screen ([`Self::set_shown`]).
     shown: bool,
     /// The platform shows the panel's window: not while the app is hidden
@@ -303,6 +306,7 @@ impl QuickAskView {
             settings,
             composer_store,
             composer,
+            esc_key: super::esc_key::EscKey::new(cx),
             chat: None,
             requests,
             shown: false,
@@ -368,22 +372,6 @@ impl QuickAskView {
     pub fn say(&mut self, words: String, cx: &mut Context<Self>) {
         self.notice = Some(words);
         cx.notify();
-    }
-
-    /// The panel comes on screen, or goes: going, it leaves its chat, which
-    /// is read up to now; coming back, its chat is shown again.
-    pub fn set_shown(&mut self, shown: bool, cx: &mut Context<Self>) {
-        if !shown {
-            self.leave_chat(cx);
-        } else if !self.shown
-            && let Some(id) = self.chat_id(cx)
-        {
-            self.stores
-                .chat_list
-                .update(cx, |c, cx| c.mark_read(&id, cx));
-        }
-        self.shown = shown;
-        self.report_shown(cx);
     }
 
     /// Tells the daemon which chat the panel shows on screen, when that
@@ -893,7 +881,7 @@ impl QuickAskView {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).has_popup() {
+        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).takes_esc() {
             cx.emit(QuickAskEvent::Hide);
             cx.stop_propagation();
         }
@@ -914,22 +902,22 @@ impl QuickAskView {
         let r = t.roles;
         let scrolled = self.scrolled(cx);
         if let Some(transcript) = self.shown_transcript() {
-            // Clipped: once the answer outgrows the panel, the list keeps
-            // its end in view and would otherwise paint older rows under
-            // the header. Its edges fade by the window's mask on GPUI's
-            // layer, into the panel's real surface: the bottom always (over
-            // the composer), the top once the answer has scrolled under the
-            // header, over a longer 28 pt so a line cut there is a trace.
+            // Clipped, or the list would paint older rows under the header.
+            // Its edges fade by the window's mask on GPUI's layer, into the
+            // panel's real surface: the bottom always, the top once scrolled, over
+            // 28 pt so a line cut there is a trace. Not under a menu: it would fade.
             #[cfg(target_os = "macos")]
             let edges = {
                 let chrome = self.chrome.clone();
                 let top_fade = if scrolled { SCROLLED_TOP_FADE } else { 0. };
+                let composer = self.composer.clone();
                 gpui_kit::canvas(
                     |_, _, _| {},
-                    move |b, _, _, _| {
+                    move |b, _, _, cx| {
+                        let fades = !composer.read(cx).popup_drawn();
                         if let Some(chrome) = chrome.borrow_mut().as_mut() {
                             chrome.sync_fade(
-                                Some((f32::from(b.top()), f32::from(b.bottom()))),
+                                fades.then(|| (f32::from(b.top()), f32::from(b.bottom()))),
                                 top_fade,
                                 Transcript::EDGE_FADE,
                             );
@@ -1470,6 +1458,7 @@ mod tests {
     mod not_read;
     mod notices;
     mod requests;
+    mod selection;
     mod sent_once;
     mod usual_folder;
 

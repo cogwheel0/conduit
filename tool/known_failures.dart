@@ -16,7 +16,7 @@
 //   unloaded a shard of tool/run_test_shards.dart did not load, so its files'
 //            tests did not run and cannot be compared
 //
-// It reads the `test-results-*` artifacts that CI's push runs on main upload
+// It reads the `test-results-*` artifacts that CI's runs on main upload
 // (the last ten runs that have them) through `gh`, and keeps them in
 // $XDG_CACHE_HOME/conduit/test-results (~/.cache/conduit/test-results).
 // Run it from the repository root.
@@ -327,8 +327,8 @@ Future<({List<MainRun> runs, int unreadable})> fetchMainRuns() async {
   final newest = runIds.keys.take(runsCounted).toList();
   if (newest.isEmpty) {
     throw const NoData(
-      'No main run has uploaded test results yet (CI uploads them from pushes '
-      'to main).',
+      'No main run has uploaded test results yet (CI tests main every two '
+      'hours, when something was merged).',
     );
   }
 

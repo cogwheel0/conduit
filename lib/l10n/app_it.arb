@@ -2038,6 +2038,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Il messaggio a cui rispondi è stato eliminato",
   "replyingToUser": "Risposta a {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -2292,10 +2293,6 @@
   "slidingSidebarDescription": "Mostra Note, Terminale e Canali sopra le tue chat invece che come schede e, su un telefono, lascia visibile parte della chat.",
   "settingsPrivacy": "Privacy",
   "settingsData": "Dati e connessione",
-  "settingsAccessibility": "Accessibilità",
-  "settingsReduceMotion": "Riduci movimento",
-  "settingsAnimationSpeed": "Velocità delle animazioni",
-  "settingsHighContrast": "Contrasto elevato",
   "settingsTransportSignIn": "Accedi a Open WebUI per cambiare la modalità di connessione.",
   "settingsAppearance": "Aspetto",
   "settingsAppearanceSubtitle": "Tema, tavolozza colori e lingua",
@@ -6027,6 +6024,7 @@
   "nativeChatPageSelectText": "Seleziona testo",
   "nativeChatPageFormula": "Formula",
   "nativeChatPageDiagram": "Diagramma",
+  "pluginDrawingNotShown": "Un plugin ha creato un disegno qui. Conduit non può mostrarlo.",
   "contextCompacted": "Contesto compattato",
   "compactingContext": "Compattazione del contesto…",
   "contextCompactionFailed": "Compattazione del contesto non riuscita",

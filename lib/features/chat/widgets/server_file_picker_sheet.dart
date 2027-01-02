@@ -195,6 +195,7 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                         return Center(
                           child: Text(
                             l10n.noItemsToDisplay,
+                            textAlign: TextAlign.center,
                             style: AppTypography.bodySmallStyle.copyWith(
                               color: theme.textSecondary,
                             ),
@@ -227,10 +228,15 @@ class _ServerFilePickerSheetState extends ConsumerState<ServerFilePickerSheet> {
                       );
                     },
                     loading: () => const _Loading(),
-                    error: (error, _) => ErrorStateWidget(
-                      message: l10n.failedToLoadFiles,
-                      error: error,
-                      onRetry: _retry,
+                    error: (error, _) => Center(
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: ErrorStateWidget(
+                          message: l10n.failedToLoadFiles,
+                          error: error,
+                          onRetry: _retry,
+                        ),
+                      ),
                     ),
                   ),
                 ),

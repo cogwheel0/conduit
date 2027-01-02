@@ -2,37 +2,34 @@
 //! window, after the sidebar's search has taken its Esc and before a running
 //! answer's Stop; another key bound to Stop Generating goes past it.
 
-use std::{cell::Cell, rc::Rc};
-
 use gpui_kit::{FocusHandle, KeyBinding};
 
 use super::*;
 use crate::actions::StopGenerating;
 use crate::views::main_window::MainWindow;
 use crate::views::main_window::chat_menu_tests::{bench, chats};
+use crate::views::main_window::note_stop_tests::{chat_stops, read_aloud};
 
 /// The main window on a chat whose realtime socket has been down long
 /// enough for Live Updates to show, its popover open; Esc and ⌘. stand for
-/// Stop Generating, which counts its presses.
+/// Stop Generating, with an answer read aloud to stop.
 fn opened(
     cx: &mut TestAppContext,
 ) -> (
     Stores,
     Entity<MainWindow>,
-    Rc<Cell<usize>>,
+    FakeDaemon,
     &mut VisualTestContext,
 ) {
     let daemon = chats();
     let (stores, main, vcx) = bench(&daemon, cx);
-    let stops = Rc::new(Cell::new(0));
     vcx.cx.update(|cx| {
         cx.bind_keys([
             KeyBinding::new("escape", StopGenerating, None),
             KeyBinding::new("cmd-.", StopGenerating, None),
         ]);
-        let stops = stops.clone();
-        cx.on_action(move |_: &StopGenerating, _| stops.set(stops.get() + 1));
     });
+    read_aloud(&daemon, &stores, vcx);
     stores.navigation.update(vcx, |n, cx| n.open("chat-a", cx));
     stores.app_settings.update(vcx, |s, cx| {
         s.health = Some(
@@ -49,7 +46,7 @@ fn opened(
     });
     vcx.run_until_parked();
     assert!(open(&main, vcx), "Live Updates did not open");
-    (stores, main, stops, vcx)
+    (stores, main, daemon, vcx)
 }
 
 fn pane(main: &Entity<MainWindow>, vcx: &mut VisualTestContext) -> Entity<ChatPane> {
@@ -103,7 +100,7 @@ fn escape_from_the_sidebar_closes_live_updates(cx: &mut TestAppContext) {
 /// without Live Updates, which stays open for a later Esc.
 #[gpui_kit::test]
 fn the_sidebar_search_takes_escape_before_live_updates(cx: &mut TestAppContext) {
-    let (stores, main, stops, vcx) = opened(cx);
+    let (stores, main, daemon, vcx) = opened(cx);
     let sidebar = main.read_with(vcx, |m, _| m.sidebar.clone());
     sidebar.update_in(vcx, |s, window, cx| {
         s.focus_search(window, cx);
@@ -119,27 +116,35 @@ fn the_sidebar_search_takes_escape_before_live_updates(cx: &mut TestAppContext) 
         open(&main, vcx),
         "Esc closed Live Updates before the search"
     );
-    assert_eq!(stops.get(), 0, "Esc in the search stopped the answer");
+    assert_eq!(
+        chat_stops(&daemon),
+        0,
+        "Esc in the search stopped the answer"
+    );
 }
 
 /// With an answer running: the first Esc closes Live Updates and stops
 /// nothing; the next stops the answer.
 #[gpui_kit::test]
 fn escape_closes_live_updates_before_it_stops_an_answer(cx: &mut TestAppContext) {
-    let (_, main, stops, vcx) = opened(cx);
+    let (_, main, daemon, vcx) = opened(cx);
     press("escape", vcx);
     assert!(!open(&main, vcx), "Esc left Live Updates open");
-    assert_eq!(stops.get(), 0, "the first Esc stopped the answer");
+    assert_eq!(chat_stops(&daemon), 0, "the first Esc stopped the answer");
     press("escape", vcx);
-    assert_eq!(stops.get(), 1, "the second Esc did not stop the answer");
+    assert_eq!(
+        chat_stops(&daemon),
+        1,
+        "the second Esc did not stop the answer"
+    );
 }
 
 /// Another key bound to Stop Generating stops the answer on its first press
 /// and leaves Live Updates open.
 #[gpui_kit::test]
 fn a_rebound_stop_generating_goes_past_live_updates(cx: &mut TestAppContext) {
-    let (_, main, stops, vcx) = opened(cx);
+    let (_, main, daemon, vcx) = opened(cx);
     press("cmd-.", vcx);
-    assert_eq!(stops.get(), 1, "⌘. did not stop the answer");
+    assert_eq!(chat_stops(&daemon), 1, "⌘. did not stop the answer");
     assert!(open(&main, vcx), "⌘. closed Live Updates");
 }

@@ -12,6 +12,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
@@ -96,7 +97,24 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
   CalendarAgenda get _notifier => ref.read(calendarAgendaProvider.notifier);
 
   @override
-  bool get holdsOpen => _busy || _name.text.trim().isNotEmpty;
+  bool get holdsOpen => _busy || _filledIn;
+
+  /// Whether a new calendar has a name, or a colour chosen for it.
+  bool get _filledIn =>
+      _name.text.trim().isNotEmpty || _color != _calendarColors.first.hex;
+
+  void _clearForm() {
+    _name.clear();
+    _color = _calendarColors.first.hex;
+    _creating = _nameMissing = false;
+  }
+
+  /// A calendar that is there, in place of the one being made.
+  Future<void> _pick(String id) async {
+    if (_busy) return;
+    if (_filledIn && !await confirmDiscardChanges(context)) return;
+    if (mounted) Navigator.of(context).pop(id);
+  }
 
   @override
   void dispose() {
@@ -140,8 +158,7 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
       );
       if (!mounted) return;
       ConduitHaptics.success();
-      _name.clear();
-      setState(() => _creating = false);
+      setState(_clearForm);
       // A calendar made while picking is the one the user wanted.
       if (widget.picking && _notifier.isCurrentOwner(widget.owner)) {
         Navigator.of(context).pop(created.id);
@@ -198,10 +215,12 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
     final visible = data == null ? const <String>{} : _visible(data);
     final creating = _creating || calendars.isEmpty;
 
-    return CalendarSheetFrame(
+    final sheet = CalendarSheetFrame(
       title: widget.picking
           ? l10n.calendarPickTitle
           : l10n.calendarCalendarsTitle,
+      onClose: () => Navigator.of(context).maybePop(),
+      holdDismiss: holdsOpen,
       footer: _error == null
           ? null
           : OwnFirstText(
@@ -212,7 +231,8 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
               // the actions; the whole text is still read out.
               maxLines: 3,
             ),
-      child: ListView(
+      body: (controller) => ListView(
+        controller: controller,
         shrinkWrap: true,
         children: [
           if (calendars.isEmpty)
@@ -268,6 +288,11 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
         ],
       ),
     );
+    return DiscardChangesScope(
+      dirty: _filledIn,
+      busy: _busy,
+      child: sheet,
+    );
   }
 
   List<String> _badges(
@@ -297,7 +322,7 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
       title: calendar.name,
       subtitle: badges.isEmpty ? null : badges.join(' · '),
       selected: calendar.id == widget.selectedId,
-      onTap: () => Navigator.of(context).pop(calendar.id),
+      onTap: () => _pick(calendar.id),
     );
   }
 
@@ -469,11 +494,7 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
                   isCompact: true,
                   onPressed: _busy
                       ? null
-                      : () => setState(() {
-                          _creating = false;
-                          _nameMissing = false;
-                          _name.clear();
-                        }),
+                      : () => setState(_clearForm),
                 ),
               ],
               ConduitButton(

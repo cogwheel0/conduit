@@ -79,7 +79,8 @@ void main() {
       'the full Dart test suites',
       'Web-safe packages (conduit_markdown compiled to JS and run)',
       'Desktop daemon (macOS build and smoke test)',
-      'Desktop daemon (Windows and Linux build and smoke test)',
+      'Desktop daemon (Windows build and smoke test)',
+      'Dart packages (conduitd built and started on Linux)',
       // conduitd is built from conduit_markdown, and the bundle carries it.
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
@@ -307,7 +308,8 @@ void main() {
       'the full Dart test suites',
       'Android native tests and the foss build',
       'Desktop daemon (macOS build and smoke test)',
-      'Desktop daemon (Windows and Linux build and smoke test)',
+      'Desktop daemon (Windows build and smoke test)',
+      'Dart packages (conduitd built and started on Linux)',
       'Desktop workflow (cargo tests, builds and the generated code)',
     ]);
   });

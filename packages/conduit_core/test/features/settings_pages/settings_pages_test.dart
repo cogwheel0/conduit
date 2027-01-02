@@ -376,50 +376,6 @@ void main() {
     },
   );
 
-  test(
-    'Accessibility rejects wrong, disabled and out-of-range slider edits',
-    () async {
-      final c = containerWith();
-      final pages = c.read(settingsPagesProvider);
-      Future<void> speed(double speed) => pages.act(
-        'accessibility',
-        'animation-speed',
-        SettingsValue.number(speed),
-      );
-      await speed(1.5);
-      await speed(double.nan);
-      await speed(3);
-      await speed(0.2);
-      await pages.act(
-        'accessibility',
-        'animation-speed',
-        const SettingsValue.flag(true),
-      );
-      await pages.act(
-        'accessibility',
-        'reduce-motion',
-        const SettingsValue.flag(true),
-      );
-      await speed(1);
-      final row = c
-          .read(settingsPageProvider(_page('accessibility')))!
-          .sections
-          .single
-          .rows
-          .firstWhere((r) => r.id == 'animation-speed');
-      expect(row.disabled, isTrue);
-      expect(row.value, const SettingsValue.number(1.5));
-      expect(await SettingsService.getAnimationSpeed(), 1.5);
-      await pages.act(
-        'accessibility',
-        'reduce-motion',
-        const SettingsValue.flag(false),
-      );
-      await speed(0.5);
-      expect(await SettingsService.getAnimationSpeed(), 0.5);
-    },
-  );
-
   test('Appearance uses stored phone modes and updates both previews with the palette', () async {
     await PreferencesStore.put(PreferenceKeys.themeMode, 'ThemeMode.dark');
     final c = containerWith();

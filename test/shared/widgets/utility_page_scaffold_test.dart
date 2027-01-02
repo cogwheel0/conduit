@@ -7,12 +7,49 @@ import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(PlatformUiCapabilities.resetDebugOverrides);
+
+  for (final largeTitle in [false, true]) {
+    testWidgets('the title stays within the bar at the largest text '
+        '(large title: $largeTitle)', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat)
+              .copyWith(platform: TargetPlatform.iOS),
+          home: Material(
+            child: UtilityPageScaffold.auth(
+              title: 'Agpy',
+              largeTitle: largeTitle,
+              body: const SizedBox(height: 2000),
+            ),
+          ),
+        ),
+      );
+      if (largeTitle) {
+        await tester.drag(find.byType(ListView), const Offset(0, -400));
+      }
+      await tester.pumpAndSettle();
+      final bar = find.byType(ConduitAdaptiveCupertinoNavigationBar);
+      final title = tester.renderObject<RenderParagraph>(
+        find.descendant(of: bar, matching: find.text('Agpy')),
+      );
+      expect(title.textSize.height, lessThanOrEqualTo(title.size.height));
+      final at = MatrixUtils.transformRect(
+        title.getTransformTo(null),
+        Offset.zero & title.size,
+      );
+      expect(tester.getRect(bar).expandToInclude(at), tester.getRect(bar));
+    });
+  }
 
   testWidgets('iOS utility routes reuse the shared Conduit navigation bar', (
     tester,

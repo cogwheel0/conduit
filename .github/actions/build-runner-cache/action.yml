@@ -1,6 +1,6 @@
 name: build_runner cache
 description: >-
-  Restores (or saves on pushes to main) build_runner's AOT snapshot, asset
+  Restores (or saves in the runs on main) build_runner's AOT snapshot, asset
   graphs, and git-ignored generated outputs owned by build_runner so
   `dart run build_runner build` runs incrementally. Keyed on Dart SDK,
   builder configuration, and ISO week (bounded to weekly rotation per

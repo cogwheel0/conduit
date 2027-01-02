@@ -14,6 +14,7 @@ import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/server_config.dart';
@@ -421,6 +422,101 @@ void main() {
       expect(find.widgetWithText(TextField, words), findsOneWidget);
     });
   }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets("Edit in a message's menu takes the keyboard, at the end of the "
+        'words', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      const page = ChannelPage(channelId: 'c1');
+      await _open(tester, page, post: _post);
+      for (final inBox in [false, true]) {
+        if (inBox) {
+          await tester.showKeyboard(find.byType(EditableText).last);
+          await tester.pump();
+        }
+        final press = await tester.startGesture(
+          tester.getCenter(
+            find.textContaining('Low tide at six', findRichText: true).first,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        await press.up();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        final field = tester.widget<TextField>(
+          find.widgetWithText(TextField, 'Low tide at six'),
+        );
+        expect(field.focusNode!.hasPrimaryFocus, isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+        expect(
+          field.controller!.selection,
+          const TextSelection.collapsed(offset: 'Low tide at six'.length),
+        );
+        await tester.tap(find.byIcon(Icons.close).first);
+        await tester.pumpAndSettle();
+      }
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('an edit keeps its words when another is begun, and when the page '
+      'is left', (tester) async {
+    Finder field(String words) => find.widgetWithText(TextField, words);
+    const page = ChannelPage(channelId: 'c1');
+    final (server, _) = await _open(tester, page, post: _post);
+    Future<void> go(String place) async {
+      NavigationService.router.go(place);
+      await tester.pumpAndSettle();
+    }
+
+    await _onMessage(tester, 'High tide at noon', 'Edit');
+    await tester.pumpAndSettle();
+    await _onMessage(tester, 'Low tide at six', 'Edit');
+    await tester.pumpAndSettle();
+    // Nothing was typed in the first.
+    expect(field('High tide at noon'), findsNothing);
+    await tester.enterText(field('Low tide at six'), 'Low tide, a story');
+    await tester.pump();
+    await _onMessage(tester, 'High tide at noon', 'Edit');
+    await tester.pumpAndSettle();
+    expect(field('Low tide, a story'), findsOneWidget);
+    // The keyboard goes along: what is typed next is the second one's.
+    tester.testTextInput.enterText('High tide at one');
+    await tester.pump();
+    expect(field('Low tide, a story'), findsOneWidget);
+    expect(field('High tide at one'), findsOneWidget);
+
+    await go(Routes.chat);
+    expect(find.byType(ChannelPage), findsNothing);
+    await go('/channel/c1');
+    expect(field('Low tide, a story'), findsOneWidget);
+    expect(field('High tide at one'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isFalse);
+
+    // Refused once the page is left, it is there again as well.
+    server.failing = '/m1/update';
+    await tester.tap(field('Low tide, a story'));
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(field('Low tide, a story'), findsNothing);
+    await go(Routes.chat);
+    await tester.pump(const Duration(seconds: 3));
+    server.failing = null;
+    await go('/channel/c1');
+    expect(field('Low tide, a story'), findsOneWidget);
+
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byIcon(Icons.close).first);
+      await tester.pumpAndSettle();
+    }
+    await go(Routes.chat);
+    expect(find.byType(ChannelPage), findsNothing);
+    await go('/channel/c1');
+    expect(find.byIcon(Icons.close), findsNothing);
+  });
 
   testWidgets("a thread beside its channel shows its first message's changes, "
       'and goes with it', (tester) async {

@@ -713,6 +713,8 @@ Future<void> _runLibreChatTurn(
     ...savedSources,
     ...parseOpenWebUISourceList(citations.sources),
   ];
+  // Its files, too.
+  var savedFiles = const <Map<String, dynamic>>[];
   List<StructuredOutputBlock> blocksOf(
     List<Map<String, dynamic>> parts, [
     LibreChatCitations? citations,
@@ -771,6 +773,7 @@ Future<void> _runLibreChatTurn(
     // the placeholder goes.
     final live = run.assistant!;
     savedSources = existing.sources;
+    savedFiles = existing.files ?? const [];
     final answered = holdsAnswer(blocksOf(lastParts ?? const []));
     if (!answered) lastParts = null;
     // A pause told first (a resumed run replays it before its progress) is
@@ -817,6 +820,14 @@ Future<void> _runLibreChatTurn(
     )) {
       updateAssistant((message) => message.copyWith(sources: sources));
     }
+    final files = LibreChatMessageMapper.filesMade(
+      savedFiles,
+      attachments: update.attachments,
+      parts: update.parts,
+    );
+    if (!const DeepCollectionEquality().equals(files, run.assistant!.files)) {
+      updateAssistant((message) => message.copyWith(files: files));
+    }
     final projection = projector.project(blocks);
     switch (projection) {
       case StructuredOutputStreamingAppend(content: final fragment):
@@ -853,6 +864,11 @@ Future<void> _runLibreChatTurn(
         ? null
         : LibreChatMessageMapper.outputItems(parts, citations: citations);
     final sources = parts == null ? null : sourcesOf(citations);
+    final files = LibreChatMessageMapper.filesMade(
+      savedFiles,
+      attachments: attachments,
+      parts: parts ?? const [],
+    );
     if (endedItems != null) {
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
@@ -879,6 +895,7 @@ Future<void> _runLibreChatTurn(
       content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       sources: sources ?? run.assistant!.sources,
+      files: files ?? run.assistant!.files,
       isStreaming: false,
       error: error ?? run.assistant!.error,
     );
@@ -892,6 +909,7 @@ Future<void> _runLibreChatTurn(
         (message) => over(message).copyWith(
           output: endedItems ?? message.output,
           sources: sources ?? message.sources,
+          files: files ?? message.files,
           error: error ?? message.error,
         ),
       );
@@ -971,8 +989,7 @@ Future<void> _runLibreChatTurn(
           materialize();
           // A pause streamed after Stop is not the user's to answer.
           if (run._stopRequested) break;
-          run.pendingAction = action;
-          registry._publishAwaiting();
+          registry._waitsOn(run, action);
           updateAssistant(
             (message) => message.copyWith(
               metadata: <String, dynamic>{
@@ -985,8 +1002,7 @@ Future<void> _runLibreChatTurn(
           // Answered elsewhere while the stream was away: its card goes,
           // and the reply carries on.
           if (run.pendingAction == null) break;
-          run.pendingAction = null;
-          registry._publishAwaiting();
+          registry._waitsOn(run, null);
           if (run.assistant != null) updateAssistant(_withoutPendingAction);
         case LibreChatTurnReach(:final reached):
           held.reached = reached;

@@ -2038,6 +2038,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "你正在回覆的訊息已被刪除",
   "replyingToUser": "正在回覆 {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -2292,10 +2293,6 @@
   "slidingSidebarDescription": "將筆記、終端機和頻道顯示在您的聊天列表上方，而不是作為分頁；在手機上還會讓部分聊天保持可見。",
   "settingsPrivacy": "隱私權",
   "settingsData": "資料與連線",
-  "settingsAccessibility": "輔助使用",
-  "settingsReduceMotion": "減少動態效果",
-  "settingsAnimationSpeed": "動畫速度",
-  "settingsHighContrast": "高對比度",
   "settingsTransportSignIn": "請登入 Open WebUI 以更改連線模式。",
   "settingsAppearance": "外觀",
   "settingsAppearanceSubtitle": "主題、調色盤和語言",
@@ -6027,6 +6024,7 @@
   "nativeChatPageSelectText": "選取文字",
   "nativeChatPageFormula": "公式",
   "nativeChatPageDiagram": "圖表",
+  "pluginDrawingNotShown": "外掛在此處產生了圖形，Conduit 無法顯示。",
   "contextCompacted": "上下文已壓縮",
   "compactingContext": "正在壓縮上下文…",
   "contextCompactionFailed": "壓縮上下文失敗",

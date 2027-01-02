@@ -3264,6 +3264,12 @@ pub enum MessageBlockKind {
     /// without one). Hosts word each state themselves.
     #[serde(rename = "compaction")]
     Compaction,
+    /// A drawing that Open WebUI's plugin "Inline Visualizer" has in the answer's
+    /// text, in its place among the content: only the web client can draw it. It
+    /// has no fields; hosts say so in words of their own, and link to the chat's
+    /// page where it has one.
+    #[serde(rename = "pluginDrawing")]
+    PluginDrawing,
     /// The artifacts the answer made or changed with Open WebUI's
     /// `manage_artifact` tool, which its server keeps
     /// (`MessageBlockDto.madeArtifacts`): one chip each, which opens its page
@@ -8049,6 +8055,12 @@ pub struct ComposerOptions {
     /// server, and a direct model never reaches it.
     #[serde(default)]
     pub mcp_tools: Vec<ToolSummary>,
+    /// What a message to this model can't have beside `mcpTools`: `webSearch`, where
+    /// its provider does the search, and `imageGeneration`. While one of these is on, the
+    /// servers that were turned on rest: they show as off, with why, and don't go with a
+    /// message. They stay chosen. Turning one on turns these off.
+    #[serde(default)]
+    pub mcp_rests_beside: Vec<String>,
     /// Open WebUI's toggle filters (the server's `toggle` functions), as
     /// mobile's + panel lists them under Filters.
     #[serde(default)]
@@ -8208,6 +8220,7 @@ impl Default for ComposerOptions {
             image_generation: Default::default(),
             tools: Default::default(),
             mcp_tools: Default::default(),
+            mcp_rests_beside: Default::default(),
             filters: Default::default(),
             filter_defaults: Default::default(),
             code_interpreter: Default::default(),
@@ -10257,9 +10270,14 @@ pub struct FolderChangeRefused {
 #[serde(rename_all = "camelCase")]
 pub struct FolderDraftModel {
     pub folder_id: String,
-    /// Available slots in order. Use the first or the account default if empty.
+    /// Available slots in order; the first is the chat's. Empty while no model of the
+    /// account is known: the chat then has none, whatever is selected elsewhere.
     #[serde(default)]
     pub model_ids: Vec<String>,
+    /// The folder has no model of its own: `modelIds` is the account's, which changes
+    /// with the Default Model and the selection. Ask again on `models.changed`.
+    #[serde(default)]
+    pub from_account: bool,
     /// The folder saved models, but the server offers none of them.
     #[serde(default)]
     pub missing: bool,
@@ -16186,7 +16204,9 @@ pub struct NotePin {
 
 /// Params for `notes.generateTitle` and `notes.enhance`: the note as it is
 /// in the editor, which may be ahead of what is saved, and the model to
-/// ask -- by default the one selected for chats.
+/// ask. Without one, or with one that isn't the note's server's: the model
+/// chosen for chats where it is that server's, else the one new chats start
+/// on, else the server's first.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteAi {
@@ -16865,7 +16885,8 @@ pub struct DraftRef {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored, but for `DraftSave.mentions`, which go with the text.
+/// as it is stored, but for `DraftSave.mentions`
+/// and `DraftSave.answers`, which go with the text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftSave {
@@ -16906,8 +16927,8 @@ pub struct DraftSave {
     pub channel_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<String>,
-    /// The message that `text` answers in a channel: null beside a text clears what
-    /// was stored.
+    /// The message that `text` answers in a channel. As with `mentions`, null beside
+    /// a text clears what was stored, and without one it is not looked at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answers: Option<DraftAnswerDto>,
 }
@@ -35944,7 +35965,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x32dfa6199788, // dto ComparisonSlotDto
     0xee378a06f07e, // dto ComposerInsertText
     0xa0ae96eac036, // dto ComposerMentionDto
-    0x685987307ac5, // dto ComposerOptions
+    0x9d9c53b8f173, // dto ComposerOptions
     0x2aa5940f0419, // dto ComposerOptionsQuery
     0xdd7e81171b16, // dto ComposerSearch
     0x619b50c1d6cb, // dto ComposerTemporary
@@ -36016,7 +36037,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3d6ec48380ff, // dto FolderChangeRefused
     0x4e5b21ccc10c, // dto FolderContents
     0xf8f1a2799393, // dto FolderCreated
-    0x7236f9272cc0, // dto FolderDraftModel
+    0x4ae08ec01084, // dto FolderDraftModel
     0xdd1748e26130, // dto FolderIconChoice
     0xd4e5eb26aa3d, // dto FolderKnowledgeItem
     0x2897f52167ce, // dto FolderModelChoice
@@ -36688,7 +36709,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0x4a88437894a8, // enum MessageBlockKind
+    0xcb77dfdbd2f6, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel

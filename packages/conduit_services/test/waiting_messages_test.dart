@@ -18,6 +18,7 @@ import 'support/fake_owui_auth_server.dart';
 import 'support/core.dart';
 import 'support/online.dart';
 import 'support/step_clock.dart';
+import 'support/until.dart';
 import 'support/window.dart';
 
 /// Messages sent one after the other while the server was away, in a chat it
@@ -102,19 +103,8 @@ void main() {
 
   /// Completes once [ok] holds: checked now, and after each event the
   /// daemon sends, with the clock moving meanwhile.
-  Future<void> until(bool Function() ok) {
-    if (ok()) return Future<void>.value();
-    final done = Completer<void>();
-    late final void Function() untap;
-    untap = events.tap((_, _, _) {
-      if (done.isCompleted || !ok()) return;
-      // The check can publish an event itself, whose tap completed [done].
-      if (done.isCompleted) return;
-      done.complete();
-      scheduleMicrotask(untap);
-    });
-    return clock.during(done.future);
-  }
+  Future<void> until(bool Function() ok) =>
+      clock.during(untilPublished(events, ok));
 
   for (final compare in [false, true]) {
     test('the files of ${compare ? 'a compared message' : 'one'} sent while '

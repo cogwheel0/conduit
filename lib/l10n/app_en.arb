@@ -98,22 +98,6 @@
   "@settingsData": {
     "description": "Title of the data and connection preferences page."
   },
-  "settingsAccessibility": "Accessibility",
-  "@settingsAccessibility": {
-    "description": "Title of the accessibility preferences page."
-  },
-  "settingsReduceMotion": "Reduce Motion",
-  "@settingsReduceMotion": {
-    "description": "Switch for reducing motion in the interface."
-  },
-  "settingsAnimationSpeed": "Animation Speed",
-  "@settingsAnimationSpeed": {
-    "description": "Slider for the animation speed multiplier."
-  },
-  "settingsHighContrast": "High Contrast",
-  "@settingsHighContrast": {
-    "description": "Switch for increasing contrast in the interface."
-  },
   "settingsTransportSignIn": "Sign in to Open WebUI to change the connection mode.",
   "@settingsTransportSignIn": {
     "description": "Explains why socket transport settings are unavailable without an Open WebUI account."
@@ -5357,6 +5341,10 @@
   "editPhoto": "Edit Photo",
   "@editPhoto": {
     "description": "Action to edit the profile photo."
+  },
+  "replyMessageDeleted": "The message you're replying to was deleted",
+  "@replyMessageDeleted": {
+    "description": "Shown above a channel's message box in place of 'Replying to ...' once the message being answered was deleted. What is written is then sent as an ordinary message."
   },
   "replyingToUser": "Replying to {name}",
   "@replyingToUser": {
@@ -14749,6 +14737,10 @@
   "nativeChatPageDiagram": "Diagram",
   "@nativeChatPageDiagram": {
     "description": "Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it."
+  },
+  "pluginDrawingNotShown": "A plugin made a drawing here. Conduit can't show it.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
   },
   "contextCompacted": "Context compacted",
   "@contextCompacted": {

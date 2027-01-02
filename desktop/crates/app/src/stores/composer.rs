@@ -61,6 +61,7 @@ mod kept_model;
 mod kind;
 mod lasting;
 mod left_behind;
+mod mcp_rest;
 mod model_lines;
 mod new_chat;
 pub mod new_chat_model;
@@ -75,9 +76,10 @@ mod skills_left_out;
 mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
-pub use draft_words::DraftWords;
+pub use draft_words::{DraftWords, wire_text};
 pub use event::ComposerEvent;
 pub use lasting::{Copies, NoCopy};
+pub use mcp_rest::McpRest;
 pub use model_lines::{match_models, model_description, picker_row_line};
 pub use new_chat::Turn;
 pub use no_model::{Composed, NoModel};
@@ -2431,7 +2433,8 @@ impl ComposerStore {
     }
 
     pub fn toggle_tool(&mut self, id: &str, cx: &mut Context<Self>) {
-        if !self.sign_in_to_tool(id, cx) && !self.tool_ids.remove(id) {
+        if !self.wakes_mcp_server(id) && !self.sign_in_to_tool(id, cx) && !self.tool_ids.remove(id)
+        {
             self.tool_ids.insert(id.to_string());
         }
         cx.notify();
@@ -4639,6 +4642,7 @@ impl ComposerStore {
             web_search: self.web_search,
             image_generation: self.image_generation,
             code_interpreter: self.code_interpreter,
+            // The service leaves out what rests, by the model that answers.
             tool_ids: self.tool_ids.iter().cloned().collect(),
         }
     }
@@ -4659,6 +4663,7 @@ impl ComposerStore {
             folder_id: self.new_chats_folder(),
             picked: self.picked_here(),
             chat_params: self.new_chat_params(),
+            // The service leaves out what rests, by the model that answers.
             tool_ids: self.tool_ids.iter().cloned().collect(),
             filter_ids: self.filter_ids.iter().cloned().collect(),
             knowledge: self.knowledge.clone(),

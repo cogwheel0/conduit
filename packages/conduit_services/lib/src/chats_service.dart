@@ -171,7 +171,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
     show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show anyDetailsBlocks, withoutBlocks;
+    show anyDetailsBlocks, spokenAroundPluginDrawings, withoutBlocks;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -1953,7 +1953,7 @@ final class ChatsService {
               preview: _preview(
                 row.role == 'user'
                     ? shownQuestionText(row.content)
-                    : row.content,
+                    : spokenAroundPluginDrawings(row.content),
               ),
               // Stored as Open WebUI sends it, in seconds.
               timestampMs: row.createdAt * 1000,
@@ -3353,16 +3353,22 @@ final class ChatsService {
         answeredBy != null ||
         hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
     final latestWritten = messages.lastOrNull?.content;
+    messages = shownAnswers(messages, _container.read(apiServiceProvider));
+    final botTitle =
+        hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title;
+    // An answer of a page may begin, or go on, in another part of the window.
+    final places = _answerPlaces(within ?? messages, botTitle: botTitle);
+    final rowById = answersAsShown({
+      for (final row in [...?within, ...messages]) row.id: row,
+    }, places);
     messages = [
-      for (final message in shownAnswers(
-        messages,
-        _container.read(apiServiceProvider),
-      ))
-        withThoughts(message, chatId, shown: shown),
+      for (final message in messages)
+        withThoughts(rowById[message.id]!, chatId, shown: shown),
     ];
     final byId = <String, core.ChatMessage>{
       for (final message in messages) message.id: message,
     };
+    final answerRows = {...rowById, ...byId};
     final catalog = _catalog();
     final models = {for (final model in catalog) model.id: model};
     final citations = ConversationCitations(messages);
@@ -3437,8 +3443,7 @@ final class ChatsService {
       models: catalog,
       abilities: abilities,
       lookup: _lookup(catalog),
-      botTitle:
-          hermes?.bot?.title ?? chatHermesBotPresentation(conversation)?.title,
+      botTitle: botTitle,
       answeredBy: answeredBy,
       readOnly: readOnly || (hermes?.readOnly ?? false),
       temporary: temporary,
@@ -3449,15 +3454,6 @@ final class ChatsService {
       latestWritten: latestWritten,
       chatModel: conversation?.model,
     );
-    final places = _answerPlaces(
-      messages,
-      botTitle: answers.botTitle,
-      within: within,
-    );
-    // An answer of a page may begin in another part of the window.
-    final rowById = within == null
-        ? byId
-        : {for (final row in within) row.id: row, ...byId};
     final ranOut = await _container
         .read(openWebUiRanOutQuestionsProvider.notifier)
         .known(chatId);
@@ -3466,6 +3462,10 @@ final class ChatsService {
       now: DateTime.now(),
       followsUnloadedRows: olderUnloaded,
     );
+    final inSteps = {
+      for (final ids in places.parts.values)
+        if (ids.length > 1) ...ids,
+    };
     final read = <ChatMessageDto>[
       for (var i = 0; i < messages.length; i++)
         _message(
@@ -3475,6 +3475,7 @@ final class ChatsService {
             for (final id in places.parts[messages[i].id] ?? const <String>[])
               ...?rowById[id]?.statusHistory,
           ],
+          isStep: inSteps.contains(messages[i].id),
           hermesIsHere: hermesIsHere,
           index: i,
           answers: answers,
@@ -3486,7 +3487,7 @@ final class ChatsService {
           written: written,
           ranOut: ranOut,
           answerParts: places.parts[messages[i].id],
-          wholeText: wholeAnswerText(rowById, places.parts[messages[i].id]),
+          wholeText: wholeAnswerText(answerRows, places.parts[messages[i].id]),
           regenerateFrom: places.from[messages[i].id],
           timeLine: times[messages[i].id],
           carriedHere: carriedByMessage[i],
@@ -3514,7 +3515,6 @@ final class ChatsService {
   AnswerPlaces _answerPlaces(
     List<core.ChatMessage> messages, {
     required String? botTitle,
-    List<core.ChatMessage>? within,
   }) {
     final catalog = _catalog();
     return answerPlacesOf(
@@ -3522,7 +3522,6 @@ final class ChatsService {
       models: catalog,
       lookup: _lookup(catalog),
       botTitle: botTitle,
-      within: within,
     );
   }
 

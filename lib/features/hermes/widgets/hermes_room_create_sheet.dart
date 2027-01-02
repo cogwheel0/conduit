@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_room_projection.dar
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import 'hermes_room_avatars.dart';
@@ -198,8 +199,8 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
-    // The sheet can be dismissed while Hermes creates the room; the list
-    // still learns of it.
+    // Nothing closes the sheet by then, but it can go with its page: the list
+    // still learns of the room.
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _creating = true;
@@ -265,7 +266,7 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
     }
     final full = _picked.length >= kMaxHermesRoomSeats;
 
-    return Column(
+    final form = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -355,6 +356,12 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
           ),
         ),
       ],
+    );
+    final filled = _name.text.trim().isNotEmpty || _picked.isNotEmpty;
+    return DiscardChangesScope(
+      dirty: filled,
+      busy: _creating,
+      child: SheetDismissGuard(guarded: filled, child: form),
     );
   }
 }

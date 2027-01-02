@@ -68,6 +68,7 @@
 "native.send" = "发送";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "无结果";
+"native.sheet.pinned" = "已置顶";
 "native.sheet.searches" = "搜索";
 "native.sheet.sources" = "来源";
 "native.unablePresentDropdown" = "无法显示原生下拉菜单";

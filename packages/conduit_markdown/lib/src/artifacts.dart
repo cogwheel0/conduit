@@ -9,6 +9,7 @@ library;
 
 import 'code_tags.dart' show codeAsWritten;
 import 'markup_blocks.dart';
+import 'plugin_drawings.dart';
 
 /// What an artifact is.
 enum ArtifactKind {
@@ -57,7 +58,9 @@ List<MarkupBlock> _element(String tag) => [
 /// The artifacts of an answer whose stored text is [content], in the order
 /// the web's Artifacts panel lists them.
 ///
-/// * Reasoning and other `<details>` sections are left out first
+/// * A plugin's drawing is none of them: its source is left out before all else,
+///   and with one that has no end, or none yet, all that follows.
+/// * Reasoning and other `<details>` sections are left out then
 ///   (`removeAllDetails`), so code a model only thought about is never a
 ///   page.
 /// * Fenced blocks, closed ones only: each `html` block starts a page, and
@@ -71,7 +74,9 @@ List<MarkupBlock> _element(String tag) => [
 /// A block still being written has no closing fence, so a streaming answer's
 /// artifacts change only as a block completes.
 List<Artifact> answerArtifacts(String content) {
-  final text = _removeAllDetails(content);
+  final text = _removeAllDetails(
+    withoutPluginDrawings(content, cutOff: true),
+  );
   if (text.trim().isEmpty) return const <Artifact>[];
   final (blocks, groups) = _codeBlockContents(text);
   if (groups.isNotEmpty) {

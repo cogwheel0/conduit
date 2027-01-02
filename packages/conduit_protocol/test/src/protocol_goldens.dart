@@ -7257,6 +7257,10 @@ const Map<String, String> protocolGoldens = <String, String>{
       "signedIn": false
     }
   ],
+  "mcpRestsBeside": [
+    "webSearch",
+    "imageGeneration"
+  ],
   "filters": [
     {
       "id": "tidy",
@@ -8277,6 +8281,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -8329,6 +8334,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -11669,6 +11675,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "fake-model",
     "other-model"
   ],
+  "fromAccount": false,
   "missing": false,
   "compare": true,
   "comparisonFallback": true
@@ -11678,6 +11685,7 @@ const Map<String, String> protocolGoldens = <String, String>{
 {
   "folderId": "folder-1",
   "modelIds": [],
+  "fromAccount": false,
   "missing": true,
   "compare": false,
   "comparisonFallback": false
@@ -15269,6 +15277,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15305,6 +15314,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15347,6 +15357,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15388,6 +15399,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15428,6 +15440,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,
@@ -15467,6 +15480,7 @@ const Map<String, String> protocolGoldens = <String, String>{
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,

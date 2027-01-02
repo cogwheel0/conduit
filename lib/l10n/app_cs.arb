@@ -4316,6 +4316,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Zpráva, na kterou odpovídáte, byla smazána",
   "replyingToUser": "Odpovídáte uživateli {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -4441,10 +4442,6 @@
   "slidingSidebarDescription": "Zobrazuje Poznámky, Terminál a Kanály nad vašimi chaty místo karet a na telefonu nechává část chatu viditelnou.",
   "settingsPrivacy": "Soukromí",
   "settingsData": "Data a připojení",
-  "settingsAccessibility": "Zpřístupnění",
-  "settingsReduceMotion": "Omezit pohyb",
-  "settingsAnimationSpeed": "Rychlost animací",
-  "settingsHighContrast": "Vysoký kontrast",
   "settingsTransportSignIn": "Chcete-li změnit režim připojení, přihlaste se do Open WebUI.",
   "settingsAppearance": "Vzhled",
   "settingsAppearanceSubtitle": "Motiv, paleta barev a jazyk",
@@ -8176,6 +8173,7 @@
   "nativeChatPageSelectText": "Vybrat text",
   "nativeChatPageFormula": "Vzorec",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Plugin zde vytvořil kresbu. Conduit ji nedokáže zobrazit.",
   "contextCompacted": "Kontext zhuštěn",
   "compactingContext": "Zhušťuji kontext…",
   "contextCompactionFailed": "Zhuštění kontextu se nezdařilo",

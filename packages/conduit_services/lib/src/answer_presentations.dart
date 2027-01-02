@@ -31,9 +31,8 @@ import 'package:riverpod/riverpod.dart' show ProviderContainer;
 /// The parts each answer's action row acts on, by the part owning the row,
 /// as the core groups a transcript's rows ([transcriptRowLayouts]) for the
 /// phone: several messages of one answer (a Hermes turn, an Open WebUI reply
-/// split by a row its server wrote) have one row, on the last. [within] is
-/// the whole open window when [messages] is a page of it, so an answer that
-/// runs on past the page's edge keeps its row where the window shows it.
+/// split by a row its server wrote) have one row, on the last. A page of a window is placed in
+/// the whole window, where its answers can run on.
 ///
 /// With them, where each answer written again starts (`regenerateFrom`), for
 /// those that don't start at themselves.
@@ -42,15 +41,13 @@ typedef AnswerPlaces = ({
   Map<String, String> from,
 });
 
-/// The [AnswerPlaces] of [messages].
+/// The [AnswerPlaces] of [rows].
 AnswerPlaces answerPlacesOf(
-  List<ChatMessage> messages, {
+  List<ChatMessage> rows, {
   required List<Model> models,
   required Map<String, Model>? lookup,
   required String? botTitle,
-  List<ChatMessage>? within,
 }) {
-  final rows = within ?? messages;
   final layouts = transcriptRowLayouts(
     rows,
     displayModelNames: [
@@ -63,30 +60,43 @@ AnswerPlaces answerPlacesOf(
         ).displayName,
     ],
   );
-  final asked = {for (final m in messages) m.id};
   return (
     parts: {
       for (var i = 0; i < rows.length; i++)
-        if (layouts[i].showActionBar && asked.contains(rows[i].id))
+        if (layouts[i].showActionBar)
           rows[i].id: [for (final at in layouts[i].groupIndices) rows[at].id],
     },
     from: {
       for (var i = 0; i < rows.length; i++)
-        if (layouts[i].writtenAgainFrom case final from?
-            when from != i && asked.contains(rows[i].id))
+        if (layouts[i].writtenAgainFrom case final from? when from != i)
           rows[i].id: rows[from].id,
     },
   );
 }
 
+/// [rows], by id, each part of an answer as its row shows it
+/// ([answerPartsAsShown]): a Hermes answer has its tools and thoughts where they
+/// stood while it was written.
+Map<String, ChatMessage> answersAsShown(
+  Map<String, ChatMessage> rows,
+  AnswerPlaces places,
+) => {
+  ...rows,
+  for (final ids in places.parts.values)
+    if (ids.length > 1)
+      for (final part in answerPartsAsShown([for (final id in ids) ?rows[id]]))
+        part.id: part,
+};
+
 /// The messages of a window an older [page] joined that are not in it, though
 /// their [places] name a part of the page: their answers run on past the
-/// page's edge, so they go again with it.
+/// page's edge, so they go again with it, every part: what one shows can have
+/// gone to a part of the page ([answersAsShown]).
 Set<String> answersAcross(List<ChatMessage> page, AnswerPlaces places) {
   final paged = {for (final m in page) m.id};
   return {
-    for (final MapEntry(key: owner, value: ids) in places.parts.entries)
-      if (!paged.contains(owner) && ids.any(paged.contains)) owner,
+    for (final ids in places.parts.values)
+      if (ids.any(paged.contains)) ...ids.where((id) => !paged.contains(id)),
     for (final MapEntry(key: answer, value: from) in places.from.entries)
       if (!paged.contains(answer) && paged.contains(from)) answer,
   };

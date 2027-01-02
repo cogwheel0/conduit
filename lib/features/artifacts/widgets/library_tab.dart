@@ -43,6 +43,7 @@ class LibraryTab extends ConsumerWidget {
               AdaptiveSegment(value: true, label: Text(l10n.artifacts)),
             ],
             value: artifacts,
+            semanticLabel: l10n.sidebarLibraryTab,
             onChanged: (artifacts) => ref
                 .read(libraryChoiceProvider.notifier)
                 .choose(artifacts: artifacts),

@@ -201,7 +201,12 @@ class _Store extends Fake implements ComposerDraftStore {
   }) => save(scope, chatId, content(rows[chatId] ?? ''));
 
   @override
-  Future<void> save(String scope, String chatId, String content) async {
+  Future<void> save(
+    String scope,
+    String chatId,
+    String content, {
+    Object? along,
+  }) async {
     rows[chatId] = content;
   }
 

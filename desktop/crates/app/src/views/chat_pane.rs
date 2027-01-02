@@ -127,6 +127,7 @@ pub struct ChatPane {
     playback: AutoPlayback,
     layout: Entity<LayoutStore>,
     approvals: Entity<ApprovalsView>,
+    card_room: card_room::CardRoom,
     /// Open WebUI's question or approval in the open chat.
     pub prompt_card: Entity<crate::views::chat::prompt::PromptCard>,
     /// The open chat's task checklist shows every task.
@@ -272,6 +273,7 @@ pub struct ChatPane {
     _subscriptions: Vec<Subscription>,
 }
 
+pub mod card_room;
 mod daemon_files;
 mod draft_copies;
 pub mod earlier;
@@ -285,6 +287,8 @@ pub mod send_refusal;
 mod unsent;
 
 pub use daemon_files::{daemon_uploader, follow_daemon_http};
+
+use card_room::Part;
 
 /// What [`ChatPane::settings_offer`] holds.
 #[derive(Clone, Debug, PartialEq)]
@@ -797,6 +801,7 @@ impl ChatPane {
             playback: AutoPlayback::default(),
             layout,
             approvals,
+            card_room: Default::default(),
             prompt_card,
             tasks_open: false,
             side_tasks_scroll: gpui_kit::ScrollHandle::new(),
@@ -5014,8 +5019,18 @@ impl ChatPane {
                 .children(tasks)
                 .children(queue)
                 .children(speech)
-                .child(self.approvals.clone())
-                .when(self.chat.is_some(), |d| d.child(self.prompt_card.clone()))
+                .child(
+                    div()
+                        .relative()
+                        .child(self.card_room.probe(Part::Request, &cx.entity()))
+                        .child(self.approvals.clone()),
+                )
+                .child(
+                    div()
+                        .relative()
+                        .child(self.card_room.probe(Part::Question, &cx.entity()))
+                        .when(self.chat.is_some(), |d| d.child(self.prompt_card.clone())),
+                )
                 .children(capsule)
                 .children(agent.map(|offer| div().pb(px(8.)).child(offer)))
                 .into_any_element(),
@@ -5060,20 +5075,57 @@ fn with_pane_now(cx: &mut App, f: impl FnOnce(&mut ChatPane, &mut Window, &mut C
     });
 }
 
-/// The chat shortcuts, on the app so they work wherever focus is. Not the
-/// Chat menu's items that grey out (Ask Conduit, Read Aloud, Stop Speaking,
-/// Start Voice Call, Chat Settings… and Tool Settings…): a handler here
-/// would keep them enabled, so the windows take them while they act
-/// ([`crate::views::main_window`], [`crate::menus::app_commands`]).
+/// The Chat menu's commands for the chat shown, and View › Show or Hide Sidebar, on the
+/// root of the main window: nobody takes them in another window, so the menu bar greys
+/// them there, and their keys are left to that window. (Stop Generating, Ask Conduit,
+/// Read Aloud and the others that come and go are taken there as well:
+/// [`crate::views::main_window`], [`crate::menus::app_commands`].)
+pub fn window_commands<E: InteractiveElement>(root: E) -> E {
+    root.on_action(|_: &FocusComposer, _, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)))
+        .on_action(|_: &FocusModelPicker, _, cx| {
+            with_pane(cx, |p, w, cx| p.open_model_picker(w, cx))
+        })
+        .on_action(|_: &CopyLastResponse, _, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)))
+        .on_action(|_: &CopyLastCodeBlock, _, cx| {
+            with_pane(cx, |p, _, cx| p.copy_last_code_block(cx))
+        })
+        .on_action(|_: &crate::actions::Dictate, _, cx| {
+            let press = hold::press();
+            if let hold::Press::Down(by) = press {
+                hold::goes_down(by, cx);
+            }
+            with_pane(cx, move |p, w, cx| {
+                let call = p.stores.call.clone();
+                if !hold::press_shortcut(&call, press, w, cx) {
+                    p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
+                }
+            })
+        })
+        .on_action(|_: &crate::actions::ExpandEditor, _, cx| {
+            with_pane(cx, |p, w, cx| {
+                p.composer.update(cx, |c, cx| {
+                    let on = !c.expanded;
+                    c.set_expanded(on, w, cx)
+                })
+            })
+        })
+        .on_action(|_: &ToggleSidebar, _, cx| {
+            if let Some(layout) = cx.try_global::<AppState>().map(|s| s.layout.clone()) {
+                layout.update(cx, |l, cx| l.toggle_sidebar(cx));
+            }
+        })
+}
+
+/// What the main window's own menus and buttons send, on the app: they reach the chat
+/// wherever the keyboard is. Nothing here belongs in the menu bar, which would offer it in
+/// every window.
 pub fn register_actions(cx: &mut App) {
+    crate::menus::quiet_keys::register(cx);
     cx.on_action(|a: &new_chat_folder::FileNewChat, cx| {
         let folder = a.folder_id.clone();
         with_pane(cx, |p, _, cx| p.file_new_chat_in(folder, cx))
     });
-    cx.on_action(|_: &FocusComposer, cx| with_pane(cx, |p, w, cx| p.focus_composer(w, cx)));
-    cx.on_action(|_: &FocusModelPicker, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
     cx.on_action(|_: &ChooseModel, cx| with_pane(cx, |p, w, cx| p.open_model_picker(w, cx)));
-    cx.on_action(|_: &StopGenerating, cx| with_pane(cx, |p, _, cx| p.stop(cx)));
     cx.on_action(|_: &crate::actions::ShowCall, cx| {
         crate::open_main_window(cx);
         cx.defer(|cx| with_pane_now(cx, |p, _, cx| p.show_call(cx)));
@@ -5083,36 +5135,14 @@ pub fn register_actions(cx: &mut App) {
             call.update(cx, |c, cx| c.end(cx));
         }
     });
-    cx.on_action(|_: &CopyLastResponse, cx| with_pane(cx, |p, _, cx| p.copy_last_response(cx)));
     cx.on_action(|_: &crate::actions::OpenComputer, cx| {
         with_pane(cx, |p, _, cx| p.open_computer(cx))
     });
     cx.on_action(|_: &crate::actions::ToggleTemporaryChat, cx| {
         with_pane(cx, |p, _, cx| p.toggle_temporary(cx))
     });
-    cx.on_action(|_: &CopyLastCodeBlock, cx| with_pane(cx, |p, _, cx| p.copy_last_code_block(cx)));
     cx.on_action(|_: &crate::actions::CopySelection, cx| {
         with_pane(cx, |p, _, cx| p.copy_selection(cx))
-    });
-    cx.on_action(|_: &crate::actions::Dictate, cx| {
-        let press = hold::press();
-        if let hold::Press::Down(by) = press {
-            hold::goes_down(by, cx);
-        }
-        with_pane(cx, move |p, w, cx| {
-            let call = p.stores.call.clone();
-            if !hold::press_shortcut(&call, press, w, cx) {
-                p.composer.update(cx, |c, cx| c.dictate_key(press, w, cx))
-            }
-        })
-    });
-    cx.on_action(|_: &crate::actions::ExpandEditor, cx| {
-        with_pane(cx, |p, w, cx| {
-            p.composer.update(cx, |c, cx| {
-                let on = !c.expanded;
-                c.set_expanded(on, w, cx)
-            })
-        })
     });
 }
 
@@ -5506,7 +5536,10 @@ impl Render for ChatPane {
         );
         let picker = self
             .composer
-            .update(cx, |c, cx| c.picker_view(&t, window, cx))
+            .update(cx, |c, cx| {
+                let room = f32::from(window.viewport_size().height) - picker_y;
+                c.picker_view(room, &t, window, cx)
+            })
             .map(|p| {
                 div()
                     .absolute()
@@ -5524,6 +5557,9 @@ impl Render for ChatPane {
             .map(IntoElement::into_any_element);
         // The voice call in this chat, open: its strip where the composer is.
         let place = self.composer_place(cx);
+        let card_room = (self.card_room).most(transcript_top_inset(header_height, self.find_open));
+        self.approvals.update(cx, |a, _| a.room = card_room);
+        self.prompt_card.update(cx, |p, _| p.room = card_room);
         let docked = self.docked(place, window, cx);
         // The message box gave way (a call opened, the chat's details came
         // back read-only) while it had the keyboard: off the drawn tree,
@@ -5592,15 +5628,19 @@ impl Render for ChatPane {
                 )
                 .children(self.new_chat_folder_row(column, window, cx))
                 .child(
-                    div().track_focus(&self.dock_focus).child(composer_dock(
-                        toasts,
-                        docked,
-                        call_strip
-                            .take()
-                            .unwrap_or_else(|| self.composer.clone().into_any_element()),
-                        column,
-                        None,
-                    )),
+                    div()
+                        .relative()
+                        .track_focus(&self.dock_focus)
+                        .child(self.card_room.probe(Part::Dock, &cx.entity()))
+                        .child(composer_dock(
+                            toasts,
+                            docked,
+                            call_strip
+                                .take()
+                                .unwrap_or_else(|| self.composer.clone().into_any_element()),
+                            column,
+                            None,
+                        )),
                 )
                 .into_any_element(),
             Some(transcript) => div()
@@ -5640,6 +5680,7 @@ impl Render for ChatPane {
                         .right_0()
                         .bottom_0()
                         .children(room_probe)
+                        .child(self.card_room.probe(Part::Dock, &cx.entity()))
                         .child(composer_dock(
                             toasts,
                             docked,
@@ -5702,6 +5743,7 @@ impl Render for ChatPane {
             .size_full()
             .flex()
             .flex_col()
+            .child(self.card_room.probe(Part::Pane, &cx.entity()))
             .child(body)
             // Over the transcript (drawn after it, so it takes its own
             // clicks and paints over what scrolls under it), but first in
@@ -6514,6 +6556,7 @@ mod tests {
 
     mod pane {
         mod answer_buttons;
+        mod approval_room;
         mod auto_playback;
         mod behind_the_box;
         mod came_back;

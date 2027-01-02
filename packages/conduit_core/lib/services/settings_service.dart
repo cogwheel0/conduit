@@ -11,7 +11,6 @@ import '../persistence/preferences_store.dart';
 
 import 'package:conduit_core/features/chat/server_speech/direct_voice_provider_settings.dart';
 import 'package:conduit_core/features/web_search/models/web_search_preferences.dart';
-import 'package:conduit_core/models/animation_settings.dart';
 import 'package:conduit_ddgs/conduit_ddgs.dart' show SafeSearch;
 
 import 'tts_speed.dart';
@@ -58,11 +57,8 @@ class SettingsService {
   static const int minVoiceSilenceDurationMs = 300;
   static const int defaultVoiceSilenceDurationMs = 2000;
   static const int maxVoiceSilenceDurationMs = 5000;
-  static const String _reduceMotionKey = PreferenceKeys.reduceMotion;
-  static const String _animationSpeedKey = PreferenceKeys.animationSpeed;
   static const String _disableHapticsWhileStreamingKey =
       PreferenceKeys.disableHapticsWhileStreaming;
-  static const String _highContrastKey = PreferenceKeys.highContrast;
   static const String _darkModeKey = PreferenceKeys.darkMode;
   static const String _defaultModelKey = PreferenceKeys.defaultModel;
   static const String _openRouterImageGenerationModelKey =
@@ -129,29 +125,6 @@ class SettingsService {
       await settleDeviceSettingsCopy(accountId, clearing: [key]);
     }
     await PreferencesStore.putOrKeep(scoped, value);
-  }
-
-  /// Get reduced motion preference
-  static Future<bool> getReduceMotion() {
-    final value = _getPreference<bool>(_reduceMotionKey);
-    return Future.value(value ?? false);
-  }
-
-  /// Set reduced motion preference
-  static Future<void> setReduceMotion(bool value) {
-    return _putPreference(_reduceMotionKey, value);
-  }
-
-  /// Get animation speed multiplier (0.5 - 2.0)
-  static Future<double> getAnimationSpeed() {
-    final value = _getPreference<num>(_animationSpeedKey);
-    return Future.value((value?.toDouble() ?? 1.0).clamp(0.5, 2.0));
-  }
-
-  /// Set animation speed multiplier
-  static Future<void> setAnimationSpeed(double value) {
-    final sanitized = value.clamp(0.5, 2.0).toDouble();
-    return _putPreference(_animationSpeedKey, sanitized);
   }
 
   /// Get streaming haptics suppression preference.
@@ -266,17 +239,6 @@ class SettingsService {
     return _putPreference(_notificationCalendarEnabledKey, value);
   }
 
-  /// Get high contrast preference
-  static Future<bool> getHighContrast() {
-    final value = _getPreference<bool>(_highContrastKey);
-    return Future.value(value ?? false);
-  }
-
-  /// Set high contrast preference
-  static Future<void> setHighContrast(bool value) {
-    return _putPreference(_highContrastKey, value);
-  }
-
   /// Whether the optional sliding sidebar replaces the tabbed layout.
   static Future<bool> getSlidingSidebarEnabled() {
     return Future.value(
@@ -342,11 +304,8 @@ class SettingsService {
     if (!PreferencesStore.isReady) return;
     // The layout has its own setter so stale bulk snapshots cannot undo it.
     final updates = <String, Object?>{
-      _reduceMotionKey: settings.reduceMotion,
-      _animationSpeedKey: settings.animationSpeed,
       _disableHapticsWhileStreamingKey: settings.disableHapticsWhileStreaming,
       PreferenceKeys.citationShowTitles: settings.citationShowTitles,
-      _highContrastKey: settings.highContrast,
       _darkModeKey: settings.darkMode,
       _voiceHoldToTalkKey: settings.voiceHoldToTalk,
       PreferenceKeys.assistantCallEndsAfterAnswer:
@@ -799,16 +758,12 @@ class SettingsService {
     List<String>? getStringList(String key) =>
         PreferencesStore.getStringList(scopedPreferenceReadKey(key));
     return AppSettings(
-      reduceMotion: get<bool>(_reduceMotionKey) ?? false,
-      animationSpeed:
-          get<num>(_animationSpeedKey)?.toDouble() ?? 1.0,
       disableHapticsWhileStreaming:
           get<bool>(_disableHapticsWhileStreamingKey) ?? false,
       citationShowTitles:
           get<bool>(PreferenceKeys.citationShowTitles) ??
           false,
       citationBackground: get<bool>(PreferenceKeys.citationBackground) ?? true,
-      highContrast: get<bool>(_highContrastKey) ?? false,
       computerEnabled: get<bool>(PreferenceKeys.computerEnabled) ?? true,
       showComposerNotesButton:
           get<bool>(PreferenceKeys.showComposerNotesButton) ?? true,
@@ -972,13 +927,10 @@ const defaultInlineMessageActions = ['copy', 'tts', 'regenerate'];
 
 /// Data class for app settings
 class AppSettings {
-  final bool reduceMotion;
-  final double animationSpeed;
   final bool disableHapticsWhileStreaming;
   final bool citationShowTitles;
   /// Whether inline citations use the filled Sources badge surface.
   final bool citationBackground;
-  final bool highContrast;
   final bool computerEnabled;
   final bool showComposerNotesButton;
 
@@ -1060,12 +1012,9 @@ class AppSettings {
   /// chats, or `null` when none is chosen.
   final DirectVoiceProviderSettings? directVoiceProvider;
   const AppSettings({
-    this.reduceMotion = false,
-    this.animationSpeed = 1.0,
     this.disableHapticsWhileStreaming = false,
     this.citationShowTitles = false,
     this.citationBackground = true,
-    this.highContrast = false,
     this.computerEnabled = true,
     this.showComposerNotesButton = true,
     this.showModelNameInComposer = false,
@@ -1121,12 +1070,9 @@ class AppSettings {
   });
 
   AppSettings copyWith({
-    bool? reduceMotion,
-    double? animationSpeed,
     bool? disableHapticsWhileStreaming,
     bool? citationShowTitles,
     bool? citationBackground,
-    bool? highContrast,
     bool? computerEnabled,
     bool? showComposerNotesButton,
     bool? showModelNameInComposer,
@@ -1181,13 +1127,10 @@ class AppSettings {
     Object? directVoiceProvider = const _DefaultValue(),
   }) {
     return AppSettings(
-      reduceMotion: reduceMotion ?? this.reduceMotion,
-      animationSpeed: animationSpeed ?? this.animationSpeed,
       disableHapticsWhileStreaming:
           disableHapticsWhileStreaming ?? this.disableHapticsWhileStreaming,
       citationShowTitles: citationShowTitles ?? this.citationShowTitles,
       citationBackground: citationBackground ?? this.citationBackground,
-      highContrast: highContrast ?? this.highContrast,
       computerEnabled: computerEnabled ?? this.computerEnabled,
       showComposerNotesButton:
           showComposerNotesButton ?? this.showComposerNotesButton,
@@ -1288,12 +1231,9 @@ class AppSettings {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is AppSettings &&
-        other.reduceMotion == reduceMotion &&
-        other.animationSpeed == animationSpeed &&
         other.disableHapticsWhileStreaming == disableHapticsWhileStreaming &&
         other.citationShowTitles == citationShowTitles &&
         other.citationBackground == citationBackground &&
-        other.highContrast == highContrast &&
         other.computerEnabled == computerEnabled &&
         other.showComposerNotesButton == showComposerNotesButton &&
         other.showModelNameInComposer == showModelNameInComposer &&
@@ -1354,12 +1294,9 @@ class AppSettings {
   @override
   int get hashCode {
     return Object.hashAll([
-      reduceMotion,
-      animationSpeed,
       disableHapticsWhileStreaming,
       citationShowTitles,
       citationBackground,
-      highContrast,
       computerEnabled,
       showComposerNotesButton,
       showModelNameInComposer,
@@ -1472,20 +1409,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
     }
   }
 
-  Future<void> setReduceMotion(bool value) async {
-    await _show(
-      (s) => s.copyWith(reduceMotion: value),
-      SettingsService.setReduceMotion(value),
-    );
-  }
-
-  Future<void> setAnimationSpeed(double value) async {
-    await _show(
-      (s) => s.copyWith(animationSpeed: value),
-      SettingsService.setAnimationSpeed(value),
-    );
-  }
-
   Future<void> setDisableHapticsWhileStreaming(bool value) async {
     await _show(
       (s) => s.copyWith(disableHapticsWhileStreaming: value),
@@ -1591,13 +1514,6 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
       (s) => s.copyWith(hermesGroupByProject: was),
     );
     state = state.copyWith(hermesGroupByProject: value);
-  }
-
-  Future<void> setHighContrast(bool value) async {
-    await _show(
-      (s) => s.copyWith(highContrast: value),
-      SettingsService.setHighContrast(value),
-    );
   }
 
   Future<void> setSlidingSidebarEnabled(bool value) async {
@@ -2002,15 +1918,4 @@ class AppSettingsNotifier extends _$AppSettingsNotifier
 final streamingHapticsEnabledProvider = Provider<bool>((ref) {
   final settings = ref.watch(appSettingsProvider);
   return !settings.disableHapticsWhileStreaming;
-});
-
-/// Provider for effective animation settings
-final effectiveAnimationSettingsProvider = Provider<AnimationSettings>((ref) {
-  final appSettings = ref.watch(appSettingsProvider);
-
-  return AnimationSettings(
-    reduceMotion: appSettings.reduceMotion,
-    performance: AnimationPerformance.adaptive,
-    animationSpeed: appSettings.animationSpeed,
-  );
 });

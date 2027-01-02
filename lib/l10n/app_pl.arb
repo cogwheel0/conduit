@@ -83,10 +83,6 @@
   "slidingSidebarDescription": "Pokazuje Notatki, Terminal i Kanały nad listą czatów zamiast jako karty, a na telefonie zostawia część czatu na widoku.",
   "settingsPrivacy": "Prywatność",
   "settingsData": "Dane i połączenie",
-  "settingsAccessibility": "Dostępność",
-  "settingsReduceMotion": "Ogranicz ruch",
-  "settingsAnimationSpeed": "Szybkość animacji",
-  "settingsHighContrast": "Wysoki kontrast",
   "settingsTransportSignIn": "Zaloguj się do Open WebUI, aby zmienić tryb połączenia.",
   "settingsAppearance": "Wygląd",
   "@settingsAppearance": {
@@ -4870,6 +4866,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Wiadomość, na którą odpowiadasz, została usunięta",
   "replyingToUser": "Odpowiadasz użytkownikowi {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -11428,6 +11425,10 @@
   "nativeChatPageSelectText": "Zaznacz tekst",
   "nativeChatPageFormula": "Wzór",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Wtyczka utworzyła tu rysunek. Conduit nie może go wyświetlić.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
+  },
   "contextCompacted": "Kontekst skompaktowany",
   "compactingContext": "Kompaktowanie kontekstu…",
   "contextCompactionFailed": "Nie udało się skompaktować kontekstu",

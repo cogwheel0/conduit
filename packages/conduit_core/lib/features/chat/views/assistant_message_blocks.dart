@@ -184,8 +184,8 @@ final class AssistantEmbed {
 /// [raw] (Open WebUI's `embeds`: a list of sources and MCP App objects, or
 /// that list as JSON text, as a tool call's `embeds` attribute holds it)
 /// read into what the mobile app shows, in order. An address that names no
-/// host and an entry with nothing to show are left out. [argsText] goes
-/// with each HTML embed.
+/// host, an entry with nothing to show and [isPluginDrawingPage] are left out.
+/// [argsText] goes with each HTML embed.
 List<AssistantEmbed> assistantEmbeds(Object? raw, {String argsText = ''}) {
   var value = raw;
   for (var depth = 0; depth < 2 && value is String; depth++) {
@@ -199,6 +199,7 @@ List<AssistantEmbed> assistantEmbeds(Object? raw, {String argsText = ''}) {
   }
   final embeds = <AssistantEmbed>[];
   for (final embed in normalizeEmbedList(value)) {
+    if (isPluginDrawingPage(embed)) continue;
     if (isMcpAppEmbed(embed)) {
       if (OpenWebUiMcpApp.tryParse(embed) case final app?) {
         embeds.add(AssistantEmbed.mcpApp(app));
@@ -352,6 +353,12 @@ final class AssistantCompactionBlock extends AssistantBlock {
 
   final OutputCompactionStage stage;
   final String summary;
+}
+
+/// A drawing Open WebUI's plugin "Inline Visualizer" has in the answer's text, in
+/// its place there ([drawnAroundPluginDrawings]). Only the web client can draw it.
+final class AssistantPluginDrawingBlock extends AssistantBlock {
+  const AssistantPluginDrawingBlock();
 }
 
 /// The error banner under the content.
@@ -641,37 +648,17 @@ List<AssistantBlock> _assemble({
       live?._headBlocks(split, sourceNumbers, streaming: streaming) ??
           split.headBlocks(streaming: streaming, sourceNumbers: sourceNumbers),
     );
-    final text = assistantDisplayContent(tail);
-    if (text.trim().isNotEmpty) {
-      final markdown = live != null
-          ? live.blocks(
-              text,
-              sourceNumbers: sourceNumbers,
-              streaming: streaming,
-            )
-          : plainMarkdownContentBlocks(
-              text,
-              streaming: streaming,
-              sourceNumbers: sourceNumbers,
-            );
-      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
-    }
-  } else {
-    final text = assistantDisplayContent(content);
-    if (text.trim().isNotEmpty) {
-      final markdown = live != null
-          ? live.blocks(
-              text,
-              sourceNumbers: sourceNumbers,
-              streaming: streaming,
-            )
-          : plainMarkdownContentBlocks(
-              text,
-              streaming: streaming,
-              sourceNumbers: sourceNumbers,
-            );
-      blocks.addAll(markdown.map(AssistantMarkdownBlock.new));
-    }
+  }
+  final text = assistantDisplayContent(tail ?? content);
+  if (text.trim().isNotEmpty) {
+    blocks.addAll(
+      _textBlocks(
+        text,
+        live: live,
+        streaming: streaming,
+        sourceNumbers: sourceNumbers,
+      ),
+    );
   }
   final pieces = _keepOnlyRecordedVisualizations(blocks, output);
 
@@ -737,7 +724,8 @@ List<AssistantBlock> _withSectionGroups(
       if (pieces[block] case final place?)
         '$content.$place'
       else if (block is AssistantMarkdownBlock ||
-          block is AssistantCompactionBlock)
+          block is AssistantCompactionBlock ||
+          block is AssistantPluginDrawingBlock)
         '${++content}'
       else
         '',
@@ -949,14 +937,11 @@ final class _CompactionSplit {
   }) => [
     for (final piece in shownHead(streaming: streaming))
       ...switch (piece) {
-        final String part => [
-          for (final block in plainMarkdownContentBlocks(
-            assistantDisplayContent(part),
-            streaming: streaming,
-            sourceNumbers: sourceNumbers,
-          ))
-            AssistantMarkdownBlock(block),
-        ],
+        final String part => _textBlocks(
+          assistantDisplayContent(part),
+          streaming: streaming,
+          sourceNumbers: sourceNumbers,
+        ),
         final OutputCompaction compaction => [
           AssistantCompactionBlock(
             stage: compaction.stage,
@@ -968,12 +953,55 @@ final class _CompactionSplit {
   ];
 }
 
-/// A stretch of an answer's text, or a compaction between two of them.
+/// [text] (already through [assistantDisplayContent]) as blocks, with one for
+/// each drawing of a plugin. Only the last stretch can still grow; [live] keeps
+/// those before it.
+List<AssistantBlock> _textBlocks(
+  String text, {
+  StreamingContentBlocks? live,
+  required bool streaming,
+  required List<int> sourceNumbers,
+}) {
+  final pieces = drawnAroundPluginDrawings(text, streaming: streaming);
+  List<AssistantBlock> closed(List<String?> pieces) => [
+    for (final piece in pieces)
+      if (piece == null)
+        const AssistantPluginDrawingBlock()
+      else
+        for (final block in plainMarkdownContentBlocks(
+          piece,
+          streaming: false,
+          sourceNumbers: sourceNumbers,
+        ))
+          AssistantMarkdownBlock(block),
+  ];
+  final last = pieces.lastOrNull;
+  final before = pieces.sublist(0, pieces.length - (last == null ? 0 : 1));
+  return [
+    ...live?._closedPieces(before, sourceNumbers, closed) ?? closed(before),
+    if (last != null)
+      for (final block
+          in live?.blocks(
+                last,
+                sourceNumbers: sourceNumbers,
+                streaming: streaming,
+              ) ??
+              plainMarkdownContentBlocks(
+                last,
+                streaming: streaming,
+                sourceNumbers: sourceNumbers,
+              ))
+        AssistantMarkdownBlock(block),
+  ];
+}
+
+/// A stretch of an answer's text, or a compaction between two of them. One with
+/// neither is a plugin's drawing ([AssistantPluginDrawingBlock]).
 typedef AnswerPiece = ({String? text, OutputCompaction? compaction});
 
-/// An answer's text cut at the compactions the server ran while it wrote it,
-/// for a host that draws the text itself: the same cut as
-/// [assistantMessageBlocks] makes. One for each answer shown, frame after
+/// An answer's text cut at the compactions the server ran while it wrote it, and
+/// at a plugin's drawings in it, for a host that draws the text itself: the same
+/// cut as [assistantMessageBlocks] makes. One for each answer shown, frame after
 /// frame.
 final class AnswerCompactions {
   _CompactionSplit? _split;
@@ -1008,13 +1036,22 @@ final class AnswerCompactions {
         for (final piece in split.shownHead(streaming: streaming))
           if (piece is OutputCompaction)
             (text: null, compaction: piece)
-          else if (piece is String && piece.trim().isNotEmpty)
-            (text: piece, compaction: null),
-        if (tail.trim().isNotEmpty) (text: tail, compaction: null),
+          else if (piece is String)
+            ..._textPieces(piece, streaming: false),
+        ..._textPieces(tail, streaming: streaming),
       ];
     }
-    return [if (content.trim().isNotEmpty) (text: content, compaction: null)];
+    return _textPieces(content, streaming: streaming);
   }
+
+  static List<AnswerPiece> _textPieces(
+    String text, {
+    required bool streaming,
+  }) => [
+    for (final piece in drawnAroundPluginDrawings(text, streaming: streaming))
+      if (piece == null || piece.trim().isNotEmpty)
+        (text: piece, compaction: null),
+  ];
 }
 
 /// [content] (already through [assistantDisplayContent]) as content blocks
@@ -1131,6 +1168,25 @@ final class StreamingContentBlocks {
       streaming: streaming,
       sourceNumbers: sourceNumbers,
     );
+  }
+
+  /// The stretches before the one that grows, and their blocks.
+  List<String?> _pieces = const [];
+  List<AssistantBlock> _pieceBlocks = const [];
+  List<int> _pieceNumbers = const [];
+
+  List<AssistantBlock> _closedPieces(
+    List<String?> pieces,
+    List<int> sourceNumbers,
+    List<AssistantBlock> Function(List<String?> pieces) read,
+  ) {
+    if (!const ListEquality<String?>().equals(pieces, _pieces) ||
+        !const ListEquality<int>().equals(sourceNumbers, _pieceNumbers)) {
+      _pieceBlocks = read(pieces);
+      _pieces = pieces;
+      _pieceNumbers = sourceNumbers;
+    }
+    return _pieceBlocks;
   }
 
   /// [content]'s blocks, as [plainMarkdownContentBlocks] gives them.

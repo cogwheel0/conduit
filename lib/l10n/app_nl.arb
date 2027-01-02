@@ -2037,6 +2037,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Het bericht waarop je antwoordt, is verwijderd",
   "replyingToUser": "Antwoorden op {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -2291,10 +2292,6 @@
   "slidingSidebarDescription": "Toont Notities, Terminal en Kanalen boven je chats in plaats van als tabbladen, en houdt op een telefoon een deel van de chat in beeld.",
   "settingsPrivacy": "Privacy",
   "settingsData": "Gegevens en verbinding",
-  "settingsAccessibility": "Toegankelijkheid",
-  "settingsReduceMotion": "Verminder beweging",
-  "settingsAnimationSpeed": "Animatiesnelheid",
-  "settingsHighContrast": "Hoog contrast",
   "settingsTransportSignIn": "Meld je aan bij Open WebUI om de verbindingsmodus te wijzigen.",
   "settingsAppearance": "Weergave",
   "settingsAppearanceSubtitle": "Thema, kleurenpalet en taal",
@@ -6026,6 +6023,7 @@
   "nativeChatPageSelectText": "Tekst selecteren",
   "nativeChatPageFormula": "Formule",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Een plug-in heeft hier een tekening gemaakt. Conduit kan deze niet tonen.",
   "contextCompacted": "Context gecomprimeerd",
   "compactingContext": "Context wordt gecomprimeerd…",
   "contextCompactionFailed": "Comprimeren van context mislukt",

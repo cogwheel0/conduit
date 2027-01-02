@@ -2759,6 +2759,7 @@ final Map<String, Object> protocolFixtures = <String, Object>{
     webSearch: true,
     tools: <ToolSummary>[ToolSummary(id: 'weather', name: 'Weather')],
     mcpTools: <ToolSummary>[ToolSummary(id: 'local_mcp:mcp-1', name: 'Docs')],
+    mcpRestsBeside: <String>['webSearch', 'imageGeneration'],
     filters: <ToolSummary>[
       ToolSummary(id: 'tidy', name: 'Tidy Up', description: 'Fix spacing'),
     ],

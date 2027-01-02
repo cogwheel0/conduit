@@ -9,10 +9,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use conduit_daemon::RpcError;
-use conduit_protocol::{DraftAnswerDto, DraftRef, DraftSave, methods};
+use conduit_protocol::{Draft, DraftAnswerDto, DraftRef, DraftSave, methods};
 use futures::FutureExt as _;
-use futures::future::BoxFuture;
-use gpui_kit::{App, Context, Entity, Subscription, Task, Window};
+use futures::future::{BoxFuture, Shared};
+use gpui_kit::{AnyWindowHandle, App, Context, Entity, Subscription, Task, Window};
 
 use super::words::ChannelWords;
 use crate::stores::channel::ChannelStore;
@@ -46,11 +46,43 @@ impl Held {
         Self { words, answers }
     }
 
+    /// What is stored, above what was typed meanwhile.
+    fn above(self, typed: Self) -> Self {
+        Self {
+            words: self.words.above(typed.words),
+            answers: typed.answers.or(self.answers),
+        }
+    }
+
     fn is_as(&self, other: &Self) -> bool {
         let id = |held: &Self| held.answers.as_ref().map(|a| a.id.clone());
         self.words == other.words && id(self) == id(other)
     }
 }
+
+impl From<Draft> for Held {
+    fn from(draft: Draft) -> Self {
+        let mentions = draft.mentions.unwrap_or_default();
+        Self::new(DraftWords::new(draft.text, &mentions), draft.answers)
+    }
+}
+
+fn save_of(box_: &DraftRef, held: &Held) -> DraftSave {
+    let mentions = held.words.mentions().to_vec();
+    DraftSave {
+        channel_id: box_.channel_id.clone(),
+        thread_id: box_.thread_id.clone(),
+        account: box_.account.clone(),
+        text: Some(held.words.to_string()),
+        mentions: Some(mentions).filter(|m| !m.is_empty()),
+        answers: held.answers.clone(),
+        ..Default::default()
+    }
+}
+
+/// A box read and stored with what was typed in it, without the window: what was stored,
+/// both together, and whether the daemon has that now. None where it keeps nothing.
+type ReadLate = Shared<BoxFuture<'static, Result<Option<(Held, Held, Has)>, RpcError>>>;
 
 /// The channel's box (`None`), or that of the thread of a message.
 type Of = Option<String>;
@@ -74,6 +106,7 @@ struct KeptBox {
     /// What is stored once `_pause` is over.
     waits: Option<Held>,
     _read: Option<Task<()>>,
+    late: Option<ReadLate>,
     _pause: Option<Task<()>>,
 }
 
@@ -83,6 +116,7 @@ pub struct KeptBoxes {
     of: HashMap<Of, KeptBox>,
     /// The message that the words kept answer, as it was then.
     answers: Option<DraftAnswerDto>,
+    window: Option<AnyWindowHandle>,
     _shown: Option<Subscription>,
 }
 
@@ -93,6 +127,7 @@ impl KeptBoxes {
             channel_id: channel_id.to_string(),
             of: HashMap::new(),
             answers: None,
+            window: None,
             _shown: None,
         }
     }
@@ -105,7 +140,12 @@ fn in_box(composer: &Entity<ChatComposer>, cx: &App) -> DraftWords {
 
 impl ChannelWords {
     /// The channel is shown over these, by `store`.
-    pub fn shows(&mut self, store: &Entity<ChannelStore>, cx: &mut Context<Self>) {
+    pub fn shows(
+        &mut self,
+        store: &Entity<ChannelStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.shown = Some(store.downgrade());
         let (answers, chosen) = (self.boxes.answers.clone(), self.replying_to.clone());
         store.update(cx, |s, _| {
@@ -114,6 +154,10 @@ impl ChannelWords {
         // Another reply is chosen, or none.
         self.boxes._shown = Some(cx.observe(store, |w, _, cx| w.box_changed(false, cx)));
         self.keep_all(cx);
+        // Not read yet, as another account came into use.
+        for of in [None, self.thread_parent.clone()] {
+            self.read_box(of, window, cx);
+        }
     }
 
     /// The channel is about to go: the message that is answered can't be looked up in it
@@ -158,8 +202,19 @@ impl ChannelWords {
         }
     }
 
-    /// Gives a box what is stored of it, the first time it is shown.
+    fn box_ref(&self, of: &Of) -> DraftRef {
+        DraftRef {
+            channel_id: Some(self.boxes.channel_id.clone()),
+            thread_id: of.clone(),
+            account: self.account.clone(),
+            ..Default::default()
+        }
+    }
+
+    /// Gives a box what is stored of it, the first time it is shown. While another
+    /// account is in use it isn't asked for.
     pub(super) fn read_box(&mut self, of: Of, window: &mut Window, cx: &mut Context<Self>) {
+        self.boxes.window = Some(window.window_handle());
         let kept = self.boxes.of.entry(of.clone()).or_default();
         if kept._read.is_some() {
             return;
@@ -168,13 +223,13 @@ impl ChannelWords {
             let mut waits = READ_AGAIN.into_iter();
             let mut wait = READ_AGAIN[0];
             loop {
-                let Ok(call) = this.update(cx, |w, _| {
-                    w.boxes.rpc.call::<methods::DraftsGet>(&DraftRef {
-                        channel_id: Some(w.boxes.channel_id.clone()),
-                        thread_id: of.clone(),
-                        account: w.account.clone(),
-                        ..Default::default()
-                    })
+                let Ok(Some(call)) = this.update(cx, |w, _| {
+                    if w.is_away() {
+                        let kept = w.boxes.of.get_mut(&of);
+                        kept.and_then(|kept| kept._read.take());
+                        return None;
+                    }
+                    Some(w.boxes.rpc.call::<methods::DraftsGet>(&w.box_ref(&of)))
                 }) else {
                     return;
                 };
@@ -183,9 +238,7 @@ impl ChannelWords {
                         let _ = cx.update(|window, cx| {
                             let _ = this.update(cx, |w, cx| {
                                 if draft.stored {
-                                    let mentions = draft.mentions.unwrap_or_default();
-                                    let words = DraftWords::new(draft.text, &mentions);
-                                    w.box_read(of, Held::new(words, draft.answers), window, cx);
+                                    w.box_read(of, draft.into(), None, window, cx);
                                 }
                             });
                         });
@@ -199,8 +252,77 @@ impl ChannelWords {
         }));
     }
 
-    /// `stored` goes above what was typed meanwhile.
-    fn box_read(&mut self, of: Of, stored: Held, window: &mut Window, cx: &mut Context<Self>) {
+    /// What is typed in a box that wasn't read yet, stored below what is there: to wait
+    /// for, also where the window does nothing any more.
+    fn read_late(
+        &mut self,
+        of: &Of,
+        cx: &mut Context<Self>,
+    ) -> Option<BoxFuture<'static, Result<(), RpcError>>> {
+        let window = self.boxes.window?;
+        let typed = self.held(of, cx);
+        let (box_, rpc) = (self.box_ref(of), self.boxes.rpc.clone());
+        let kept = self.boxes.of.get_mut(of)?;
+        if kept.last.is_some() || typed.words.is_empty() {
+            return None;
+        }
+        let late = kept.late.clone().unwrap_or_else(|| {
+            let read = rpc.call::<methods::DraftsGet>(&box_);
+            let late: ReadLate = async move {
+                let draft = read.await?;
+                if !draft.stored {
+                    return Ok(None);
+                }
+                let stored = Held::from(draft);
+                let both = stored.clone().above(typed);
+                let save = rpc.call::<methods::DraftsSave>(&save_of(&box_, &both));
+                let has = match save.await {
+                    Ok(draft) if draft.stored => Has::Yes,
+                    _ => Has::Unsure,
+                };
+                Ok(Some((stored, both, has)))
+            }
+            .boxed()
+            .shared();
+            let (of, answer) = (of.clone(), late.clone());
+            // In place of the read under way, which would put the words there twice.
+            kept._read = Some(cx.spawn(async move |this, cx| {
+                let result = answer.await;
+                let _ = window.update(cx, |_, window, cx| {
+                    let _ = this.update(cx, |w, cx| {
+                        let Some(kept) = w.boxes.of.get_mut(&of) else {
+                            return;
+                        };
+                        kept.late = None;
+                        match result {
+                            Ok(Some((stored, both, has))) => {
+                                w.box_read(of, stored, Some((both, has)), window, cx)
+                            }
+                            Ok(None) => {}
+                            Err(_) => {
+                                kept._read = None;
+                                w.read_box(of, window, cx);
+                            }
+                        }
+                    });
+                });
+            }));
+            kept.late = Some(late.clone());
+            late
+        });
+        Some(late.map(|r| r.map(|_| ())).boxed())
+    }
+
+    /// `stored` goes above what was typed meanwhile. The daemon has that, or what it was
+    /// `told` since.
+    fn box_read(
+        &mut self,
+        of: Of,
+        stored: Held,
+        told: Option<(Held, Has)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.gone {
             return;
         }
@@ -244,7 +366,8 @@ impl ChannelWords {
             // The box of a read-only channel comes with its words.
             store.update(cx, |_, cx| cx.notify());
         }
-        self.boxes.of.entry(of.clone()).or_default().last = Some((stored, Has::Yes));
+        let last = told.unwrap_or((stored, Has::Yes));
+        self.boxes.of.entry(of.clone()).or_default().last = Some(last);
         self.keep(&of, cx);
     }
 
@@ -269,7 +392,7 @@ impl ChannelWords {
     }
 
     /// Another account is in use, or these went with theirs.
-    fn cannot_save(&self) -> bool {
+    fn is_away(&self) -> bool {
         self.gone || self.away.load(Ordering::Relaxed)
     }
 
@@ -279,21 +402,13 @@ impl ChannelWords {
         held: &Held,
     ) -> impl Future<Output = Result<conduit_protocol::Draft, RpcError>> + Send + 'static + use<>
     {
-        let mentions = held.words.mentions().to_vec();
-        self.boxes.rpc.call::<methods::DraftsSave>(&DraftSave {
-            channel_id: Some(self.boxes.channel_id.clone()),
-            thread_id: of.clone(),
-            text: Some(held.words.to_string()),
-            mentions: Some(mentions).filter(|m| !m.is_empty()),
-            answers: held.answers.clone(),
-            account: self.account.clone(),
-            ..Default::default()
-        })
+        let save = save_of(&self.box_ref(of), held);
+        self.boxes.rpc.call::<methods::DraftsSave>(&save)
     }
 
     /// What is written there is stored now, if it isn't.
     pub(super) fn keep(&mut self, of: &Of, cx: &mut Context<Self>) {
-        if !self.cannot_save()
+        if !self.is_away()
             && let Some(now) = self.untold(of, cx)
         {
             drop(self.tell(of, now, cx));
@@ -342,7 +457,13 @@ impl ChannelWords {
         let key = of.clone();
         let pause = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let _ = this.update(cx, |w, cx| w.keep(&key, cx));
+            let _ = this.update(cx, |w, cx| {
+                // Also where nothing is to be stored any more.
+                if let Some(kept) = w.boxes.of.get_mut(&key) {
+                    kept.waits = None;
+                }
+                w.keep(&key, cx)
+            });
         });
         if let Some(kept) = self.boxes.of.get_mut(&of) {
             (kept.waits, kept._pause) = (waits, Some(pause));
@@ -357,7 +478,7 @@ impl ChannelWords {
             true if self.thread_parent.is_some() => self.thread_parent.clone(),
             true => return,
         };
-        if self.cannot_save() {
+        if self.is_away() {
             return;
         }
         match self.untold(&of, cx) {
@@ -389,14 +510,14 @@ impl ChannelWords {
         &mut self,
         cx: &mut Context<Self>,
     ) -> Vec<BoxFuture<'static, Result<(), RpcError>>> {
-        if self.cannot_save() {
+        if self.is_away() {
             return vec![];
         }
         let all: Vec<Of> = self.boxes.of.keys().cloned().collect();
         (all.iter())
-            .filter_map(|of| {
-                let now = self.unconfirmed(of, cx)?;
-                Some(self.tell(of, now, cx))
+            .filter_map(|of| match self.unconfirmed(of, cx) {
+                Some(now) => Some(self.tell(of, now, cx)),
+                None => self.read_late(of, cx),
             })
             .collect()
     }

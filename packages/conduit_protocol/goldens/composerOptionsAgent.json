@@ -3,6 +3,7 @@
   "imageGeneration": false,
   "tools": [],
   "mcpTools": [],
+  "mcpRestsBeside": [],
   "filters": [],
   "filterDefaults": [],
   "codeInterpreter": false,

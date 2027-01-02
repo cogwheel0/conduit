@@ -11,6 +11,7 @@ import 'package:conduit_core/features/workspace/models/workspace_transfer.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 
 export 'package:conduit_core/features/workspace/models/workspace_transfer.dart'
@@ -253,7 +254,7 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
     final theme = context.conduitTheme;
     final report = _report;
 
-    return ConduitModalSheetSurface(
+    final sheet = ConduitModalSheetSurface(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,7 +264,9 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
               Expanded(child: Text(widget.title, style: theme.headingSmall)),
               SheetCloseButton(
                 tooltip: l10n.close,
-                onPressed: () => Navigator.of(context).pop(_report),
+                onPressed: () => report == null
+                    ? Navigator.of(context).maybePop()
+                    : Navigator.of(context).pop(report),
               ),
             ],
           ),
@@ -274,6 +277,21 @@ class _WorkspaceImportSheetState extends State<WorkspaceImportSheet> {
             Flexible(child: _inputView(context, l10n)),
         ],
       ),
+    );
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, sheet) {
+        final filledIn = report == null && _controller.text.trim().isNotEmpty;
+        return DiscardChangesScope(
+          dirty: filledIn,
+          busy: _running,
+          child: SheetDismissGuard(
+            guarded: filledIn || _running,
+            child: sheet!,
+          ),
+        );
+      },
+      child: sheet,
     );
   }
 

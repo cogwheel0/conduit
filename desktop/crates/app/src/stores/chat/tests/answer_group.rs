@@ -598,6 +598,34 @@ fn an_answer_split_around_tool_calls_is_copied_as_written(cx: &mut TestAppContex
     }
 }
 
+/// The source of a plugin's drawing is for Edit alone: what Share, Copy as
+/// Markdown and Save as Note take is the core's copy.
+#[gpui_kit::test]
+fn an_answer_with_a_drawing_is_copied_without_its_source(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let mut messages = chat_with_a_turn_of_three();
+    let last = messages.iter_mut().find(|m| m.id == "a3").unwrap();
+    last.blocks = vec![
+        text_block("Low water"),
+        empty_block(MessageBlockKind::PluginDrawing),
+        text_block("at six."),
+    ];
+    daemon.returns::<methods::ChatsGet>(chat("c1", messages));
+    daemon.on::<methods::MessagesAnswerText>(|_| {
+        Ok(json!({"text": "Low water\n\n@@@VIZ-START\n<svg>\n@@@VIZ-END\n\nat six."}))
+    });
+    daemon.on::<methods::MessagesCopyText>(|params| {
+        assert_eq!(params["messageIds"], json!(["a3"]));
+        Ok(json!({"text": "Low water\n\nat six."}))
+    });
+    let (store, _) = open(&daemon, "c1", cx);
+    let read = store.update(cx, |s, cx| s.stored_answer_text("a3", cx));
+    let read = cx.spawn(async move |_| read.await);
+    cx.run_until_parked();
+    let words = futures::FutureExt::now_or_never(read).flatten();
+    assert_eq!(words.as_deref(), Some("Low water\n\nat six."));
+}
+
 /// A whole answer copied as Markdown while Continue Response writes its
 /// last part: a part whose stored words can't be read gives its Markdown as
 /// drawn, the live words' for that part, not the stored copy's older ones.

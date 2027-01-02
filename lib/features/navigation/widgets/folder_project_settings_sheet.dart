@@ -20,6 +20,7 @@ import '../../../shared/widgets/middle_ellipsis_text.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/sheet_handle.dart';
+import '../../../shared/widgets/sheet_column.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../workspace/providers/workspace_providers.dart';
 import '../../workspace/widgets/workspace_editor_fields.dart';
@@ -141,6 +142,9 @@ class _FolderProjectSettingsSheetState
   Timer? _searchTimer;
   bool _saving = false;
   String? _failure;
+
+  /// How high the sheet was dragged last, as a share of its room.
+  double? _extent;
 
   /// Saved file references the server has said it cannot find. A file is only
   /// listed here on that answer: unreadable or offline stays unknown.
@@ -589,7 +593,12 @@ class _FolderProjectSettingsSheetState
               onNotification: (notification) {
                 // Dragged all the way down with edits: ask, rather than let
                 // the sheet close and drop them.
+                final lowered =
+                    notification.extent <
+                    (_extent ?? notification.initialExtent);
+                _extent = notification.extent;
                 if (guarded &&
+                    lowered &&
                     notification.extent <= notification.minExtent + 0.01) {
                   unawaited(_confirmDiscardAndClose());
                 }
@@ -651,9 +660,9 @@ class _FolderProjectSettingsSheetState
             horizontal: Spacing.modalPadding,
             vertical: Spacing.modalPadding,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+          child: SheetColumn.draggable(
+            controller: scrollController,
+            header: [
               const SheetHandle(),
               if (picker == null) ...[
                 Semantics(
@@ -674,11 +683,15 @@ class _FolderProjectSettingsSheetState
               ] else
                 _pickerHeader(l10n, theme, picker),
               const SizedBox(height: Spacing.md),
-              Expanded(
-                child: picker == null
-                    ? _buildForm(l10n, theme, scrollController, editsPrompt)
-                    : _buildPicker(l10n, theme, scrollController, picker),
-              ),
+              if (picker != null) ...[
+                _pickerSearch(l10n, picker),
+                const SizedBox(height: Spacing.sm),
+              ],
+            ],
+            body: (controller) => picker == null
+                ? _buildForm(l10n, theme, controller, editsPrompt)
+                : _buildPicker(l10n, theme, controller, picker),
+            footer: [
               if (_failure != null) ...[
                 const SizedBox(height: Spacing.sm),
                 Text(
@@ -797,6 +810,7 @@ class _FolderProjectSettingsSheetState
     return ListView(
       key: const ValueKey('folder-project-form'),
       controller: controller,
+      shrinkWrap: true,
       padding: EdgeInsets.zero,
       children: [
         if (editsPrompt) ...[
@@ -982,65 +996,62 @@ class _FolderProjectSettingsSheetState
       _ => '',
     };
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        ConduitGlassSearchField(
-          controller: _search,
-          hintText: l10n.workspaceSearchHint,
-          query: picker.query,
-          onChanged: (value) {
-            setState(() => picker.query = value);
-            if (knowledgePicker) _searchCollections(picker, immediate: false);
-          },
-          onClear: () {
-            _search.clear();
-            setState(() => picker.query = '');
-            if (knowledgePicker) _searchCollections(picker, immediate: true);
-          },
-        ),
-        const SizedBox(height: Spacing.sm),
-        Expanded(
-          child: visible.isEmpty && footer.isEmpty
-              ? _hint(l10n.folderProjectNothingToAdd, theme)
-              : ListView.builder(
-                  key: const ValueKey('folder-project-picker-list'),
-                  controller: controller,
-                  itemCount: visible.length + footer.length,
-                  itemBuilder: (context, index) {
-                    if (index >= visible.length) {
-                      return footer[index - visible.length];
-                    }
-                    final option = visible[index];
-                    final subtitle = kindLabel(option.type);
-                    final checked = picker.selected.contains(option.id);
-                    void toggle() => setState(() {
-                      if (checked) {
-                        picker.selected.remove(option.id);
-                      } else {
-                        picker.selected.add(option.id);
-                      }
-                    });
-                    return AdaptiveListTile(
-                      key: ValueKey('folder-project-option-${option.id}'),
-                      padding: EdgeInsets.zero,
-                      selected: checked,
-                      title: MiddleEllipsisText(option.label),
-                      subtitle: subtitle.isEmpty ? null : Text(subtitle),
-                      trailing: AdaptiveCheckbox(
-                        key: ValueKey('folder-project-check-${option.id}'),
-                        value: checked,
-                        onChanged: (_) => toggle(),
-                      ),
-                      onTap: () {
-                        ConduitHaptics.selectionClick();
-                        toggle();
-                      },
-                    );
-                  },
+    return visible.isEmpty && footer.isEmpty
+        ? _hint(l10n.folderProjectNothingToAdd, theme)
+        : ListView.builder(
+            key: const ValueKey('folder-project-picker-list'),
+            controller: controller,
+            shrinkWrap: true,
+            itemCount: visible.length + footer.length,
+            itemBuilder: (context, index) {
+              if (index >= visible.length) {
+                return footer[index - visible.length];
+              }
+              final option = visible[index];
+              final subtitle = kindLabel(option.type);
+              final checked = picker.selected.contains(option.id);
+              void toggle() => setState(() {
+                if (checked) {
+                  picker.selected.remove(option.id);
+                } else {
+                  picker.selected.add(option.id);
+                }
+              });
+              return AdaptiveListTile(
+                key: ValueKey('folder-project-option-${option.id}'),
+                padding: EdgeInsets.zero,
+                selected: checked,
+                title: MiddleEllipsisText(option.label),
+                subtitle: subtitle.isEmpty ? null : Text(subtitle),
+                trailing: AdaptiveCheckbox(
+                  key: ValueKey('folder-project-check-${option.id}'),
+                  value: checked,
+                  onChanged: (_) => toggle(),
                 ),
-        ),
-      ],
+                onTap: () {
+                  ConduitHaptics.selectionClick();
+                  toggle();
+                },
+              );
+            },
+          );
+  }
+
+  Widget _pickerSearch(AppLocalizations l10n, _Picker picker) {
+    final knowledgePicker = picker.kind == _PickerKind.knowledge;
+    return ConduitGlassSearchField(
+      controller: _search,
+      hintText: l10n.workspaceSearchHint,
+      query: picker.query,
+      onChanged: (value) {
+        setState(() => picker.query = value);
+        if (knowledgePicker) _searchCollections(picker, immediate: false);
+      },
+      onClear: () {
+        _search.clear();
+        setState(() => picker.query = '');
+        if (knowledgePicker) _searchCollections(picker, immediate: true);
+      },
     );
   }
 

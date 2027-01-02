@@ -23,6 +23,8 @@ import 'package:conduit_core/features/chat/services/url_context.dart';
 import 'package:conduit_core/features/chat/voice_call/voice_call_eligibility.dart'
     show voiceCallEligibilityFor;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_providers.dart';
+import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart'
+    show directMcpRestsBeside;
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/hermes/services/hermes_bot_chat.dart'
     show chatHermesBotPresentation;
@@ -124,7 +126,8 @@ final class ComposerService {
   final ProviderContainer _container;
 
   /// Called once the terminals are here that the options of a chat couldn't wait for:
-  /// they said that it has none.
+  /// they said that it has none. Once for all who asked, and by the chat: told without
+  /// one, windows on two chats of a slow server would have each other ask for ever.
   final void Function(String chatId)? _terminalKnown;
 
   /// The chat a send in it reads (`TurnsService.readChat`): an open
@@ -409,6 +412,9 @@ final class ComposerService {
       imageGeneration: imageGeneration,
       tools: tools,
       mcpTools: mcpTools,
+      mcpRestsBeside: [
+        for (final it in directMcpRestsBeside(read, answersFor)) it.name,
+      ],
       filters: <ToolSummary>[
         for (final filter in model?.filters ?? const [])
           ToolSummary(
@@ -750,6 +756,12 @@ final class ComposerService {
         })
       >{};
 
+  /// The questions answered without a chat's terminals, in order, and by chat the last
+  /// one before the windows were told: all of them ask again then, so a list that comes
+  /// for an earlier one is no news.
+  int _gaveUp = 0;
+  final _lateTold = <String, int>{};
+
   void _keepLate(
     String chatId,
     AccountScope account,
@@ -838,17 +850,31 @@ final class ComposerService {
     if (own == null) return (id: selectedTerminalIdForChat(_container.read));
     if (own.id == null) return own;
     final account = AccountScope.capture(_container);
+    // Its window hears no news before it is answered: it has to have what came for
+    // another question meanwhile.
+    List<TerminalServerInfo>? servers;
+    int? gaveUp;
+    servers =
+        _takeLate(chatId) ??
+        await _serversIn(
+          chatId,
+          late: (listed) {
+            final told = _lateTold[chatId] ?? 0;
+            if (!account.isCurrent ||
+                servers != null ||
+                gaveUp != null && gaveUp <= told) {
+              return;
+            }
+            _lateTold[chatId] = _gaveUp;
+            _keepLate(chatId, account, listed);
+            _terminalKnown?.call(chatId);
+          },
+        ) ??
+        _takeLate(chatId);
+    if (servers == null) gaveUp = ++_gaveUp;
     return terminalAsListed(
       own.id!,
-      _takeLate(chatId) ??
-          await _serversIn(
-            chatId,
-            late: (servers) {
-              if (!account.isCurrent) return;
-              _keepLate(chatId, account, servers);
-              _terminalKnown?.call(chatId);
-            },
-          ),
+      servers,
       picked: _container.read(chatTerminalPicksProvider).containsKey(chat.id),
     );
   }

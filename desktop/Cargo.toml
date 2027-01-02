@@ -46,3 +46,10 @@ gpui-pre = { path = "vendor/gpui-pre" }
 accesskit_macos = { path = "vendor/accesskit_macos" }
 # No text the parser stumbles over ends the app (vendor/markdown/PATCHES.md).
 markdown = { path = "vendor/markdown" }
+
+# The libraries, the vendored ones too, optimised also in dev and test builds: the tests
+# spend most of their time in them (layout, fonts, regexes, pictures). They are compiled
+# once. Our own crates are not: they are compiled with every change, and that would take longer.
+# Debug assertions and overflow checks stay on everywhere.
+[profile.dev.package."*"]
+opt-level = 1

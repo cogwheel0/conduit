@@ -2,6 +2,8 @@ import 'package:conduit/features/librechat/widgets/librechat_prompt_overlay.dart
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/app_localizations_en.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
+import 'package:conduit/shared/theme/theme_extensions.dart';
+import 'package:conduit/shared/widgets/room_above_message_box.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
     show kLibreChatPendingActionKey;
 import 'package:conduit_core/features/librechat/models/librechat_tools.dart';
@@ -10,6 +12,8 @@ import 'package:conduit_core/features/tailscale/services/tailscale_route_refused
 import 'package:conduit_core/features/librechat/services/librechat_errors.dart';
 import 'package:conduit_core/network/unanswered.dart';
 import 'package:conduit_core/models/chat_message.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,23 +62,28 @@ Future<List<_Resolved>> _pump(
   LibreChatPendingAction action, {
   Object? failWith,
   Object? thenFailWith,
+  ProviderContainer? app,
 }) async {
   final resolved = <_Resolved>[];
+  final container = app ?? _app();
   await tester.pumpWidget(
-    MaterialApp(
-      localizationsDelegates: conduitLocalizationsDelegates,
-      supportedLocales: AppLocalizations.supportedLocales,
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: LibreChatComposerPromptOverlay(
-            action: action,
-            onResolve: ({decisions, answers}) async {
-              resolved.add((decisions: decisions, answers: answers));
-              final failure = resolved.length > 1
-                  ? thenFailWith ?? failWith
-                  : failWith;
-              if (failure != null) throw failure;
-            },
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        localizationsDelegates: conduitLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LibreChatComposerPromptOverlay(
+              action: action,
+              onResolve: ({decisions, answers}) async {
+                resolved.add((decisions: decisions, answers: answers));
+                final failure = resolved.length > 1
+                    ? thenFailWith ?? failWith
+                    : failWith;
+                if (failure != null) throw failure;
+              },
+            ),
           ),
         ),
       ),
@@ -82,6 +91,14 @@ Future<List<_Resolved>> _pump(
   );
   await tester.pumpAndSettle();
   return resolved;
+}
+
+ProviderContainer _app() {
+  final app = ProviderContainer(
+    overrides: [libreChatSessionHandleProvider.overrideWithValue(null)],
+  );
+  addTearDown(app.dispose);
+  return app;
 }
 
 void main() {
@@ -105,6 +122,49 @@ void main() {
     );
     expect(findPendingLibreChatComposerPrompt([paused, other]), paused);
     expect(findPendingLibreChatComposerPrompt([other]), isNull);
+  });
+
+  testWidgets('what is filled in for a pause is there again once its chat was '
+      'left, and gone once it was sent', (tester) async {
+    final app = _app();
+    String typed() => tester
+        .widget<EditableText>(find.byType(EditableText))
+        .controller
+        .text;
+    Future<List<_Resolved>> back(LibreChatPendingAction action) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      return _pump(tester, action, app: app);
+    }
+
+    await back(_questions);
+    await tester.enterText(find.byType(EditableText), 'Lis');
+    await back(_questions);
+    expect(typed(), 'Lis');
+    await tester.enterText(find.byType(EditableText), 'Lisbon');
+    await tester.pump();
+    await tester.tap(find.text('Send Response'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Which days?'), findsOneWidget);
+    await tester.tap(find.text('Mon'));
+    await tester.pump();
+
+    // The one answered, and the choice made since.
+    final resolved = await back(_questions);
+    expect(find.textContaining('Which days?'), findsOneWidget);
+    await tester.tap(find.text('Send Response'));
+    await tester.pumpAndSettle();
+    expect(resolved.single.answers?['q1'], 'Lisbon');
+    expect(resolved.single.answers?['q2'], contains('monday'));
+    await back(_questions);
+    expect(find.textContaining('Which city?'), findsOneWidget);
+    expect(typed(), isEmpty);
+
+    await back(_approval);
+    await tester.tap(find.text('Edit'));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), '{"text": "h');
+    await back(_approval);
+    expect(typed(), '{"text": "h');
   });
 
   testWidgets('each tool call is decided, a second tap deciding nothing, '
@@ -266,6 +326,148 @@ void main() {
     );
     expect(card.height, lessThanOrEqualTo(screen.height / 2));
     expect(find.text('Send Response'), findsOneWidget);
+  });
+
+  testWidgets("a long tool call begins on the screen above the keyboard, its "
+      'answers in sight', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(402, 1000)
+      ..viewInsets = const FakeViewPadding(bottom: 336);
+    addTearDown(tester.view.reset);
+    await _pump(
+      tester,
+      LibreChatPendingAction({
+        'actionId': 'act-4',
+        'payload': {
+          'type': 'tool_approval',
+          'action_requests': [
+            {
+              'tool_call_id': 'call-long',
+              'name': 'write_file',
+              'arguments': {
+                'rows': [for (var i = 0; i < 60; i++) 'row $i'],
+              },
+            },
+          ],
+        },
+      }),
+    );
+    final request = find.textContaining('Allow write_file to run?');
+    expect(tester.getRect(request).top, isPositive);
+    for (final button in ['Approve', 'Deny']) {
+      expect(find.text(button).hitTestable(), findsOneWidget);
+      expect(tester.getRect(find.text(button)).bottom, lessThan(1000 - 336));
+    }
+
+    // The keyboard is up while the arguments are edited, too.
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Send').hitTestable(), findsOneWidget);
+    expect(tester.getRect(find.text('Send')).bottom, lessThan(1000 - 336));
+  });
+
+  // The card stands on the message box: what it is higher goes off the screen.
+  double room(WidgetTester tester) {
+    final card = find.byType(LibreChatComposerPromptOverlay);
+    return roomAboveMessageBox(tester.element(card)) + Spacing.md * 2 + 2;
+  }
+
+  double height(WidgetTester tester) =>
+      tester.getSize(find.byType(LibreChatComposerPromptOverlay)).height;
+
+  for (final asks in ['tool call', 'question']) {
+    testWidgets('a long $asks whose answer did not go out says so within its '
+        'room', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(402, 1000)
+        ..viewInsets = const FakeViewPadding(bottom: 336);
+      addTearDown(tester.view.reset);
+      final long = [for (var i = 0; i < 60; i++) 'row $i'];
+      await _pump(
+        tester,
+        LibreChatPendingAction({
+          'actionId': 'act-5',
+          'payload': asks == 'question'
+              ? {
+                  'type': 'ask_user_question',
+                  'tool_call_id': 'call-q',
+                  'question': {
+                    'question': long.join('\n'),
+                    'options': ['Yes'],
+                  },
+                }
+              : {
+                  'type': 'tool_approval',
+                  'action_requests': [
+                    {
+                      'tool_call_id': 'call-long',
+                      'name': 'write_file',
+                      'arguments': {'rows': long},
+                    },
+                  ],
+                },
+        }),
+        failWith: StateError('offline'),
+      );
+      expect(height(tester), lessThanOrEqualTo(room(tester)));
+      if (asks == 'question') {
+        await tester.ensureVisible(find.text('Yes'));
+        await tester.tap(find.text('Yes'));
+        await tester.pump();
+        await tester.ensureVisible(find.text('Send Response'));
+        await tester.tap(find.text('Send Response'));
+      } else {
+        await tester.tap(find.text('Approve'));
+      }
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Couldn't send your answer. Try again.").hitTestable(),
+        findsOneWidget,
+      );
+      expect(height(tester), lessThanOrEqualTo(room(tester)));
+    });
+  }
+
+  testWidgets('a folded answer higher than its room scrolls, to its button too', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 640)
+      ..viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final resolved = await _pump(
+      tester,
+      const LibreChatPendingAction({
+        'actionId': 'act-6',
+        'payload': {
+          'type': 'tool_approval',
+          'action_requests': [
+            {'tool_call_id': 'call-a', 'name': 'echo'},
+          ],
+        },
+      }),
+      failWith: const LibreChatApiException(
+        message: 'No answer.',
+        unanswered: UnansweredRequest.mayHaveArrived,
+      ),
+    );
+    await tester.ensureVisible(find.text('Approve'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Approve'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('may or may not'), findsOneWidget);
+    expect(height(tester), lessThanOrEqualTo(room(tester)));
+
+    await tester.ensureVisible(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Send Again'));
+    await tester.pumpAndSettle();
+    expect(resolved, hasLength(2));
   });
 
   testWidgets('a failed answer can be sent again', (tester) async {

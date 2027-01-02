@@ -275,11 +275,18 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     return _buildRefreshableScrollView(slivers);
   }
 
+  /// The bar, and the search field with the room around it.
+  double _appBarHeight(BuildContext context) =>
+      kTextTabBarHeight +
+      ConduitGlassSearchField.heightOf(context) +
+      Spacing.xs +
+      Spacing.xs +
+      Spacing.sm;
+
   Widget _buildRefreshableScrollView(List<Widget> slivers) {
     // Add top padding for floating app bar and search bar
     final topPadding = MediaQuery.of(context).padding.top;
-    // App bar height: kToolbarHeight + search bar (48) + padding (xs + sm)
-    final appBarHeight = kTextTabBarHeight + 48 + Spacing.xs + Spacing.sm;
+    final appBarHeight = _appBarHeight(context);
     final paddedSlivers = <Widget>[
       SliverToBoxAdapter(child: SizedBox(height: topPadding + appBarHeight)),
       ...slivers,
@@ -682,7 +689,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     final l10n = AppLocalizations.of(context)!;
     final isSearchActive = _query.isNotEmpty;
     final topPadding = MediaQuery.of(context).padding.top;
-    final appBarHeight = kTextTabBarHeight + 48 + Spacing.xs + Spacing.sm;
+    final appBarHeight = _appBarHeight(context);
 
     return Center(
       child: Padding(
@@ -765,7 +772,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
   Widget _buildLoading(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final topPadding = MediaQuery.of(context).padding.top;
-    final appBarHeight = kTextTabBarHeight + 48 + Spacing.xs + Spacing.sm;
+    final appBarHeight = _appBarHeight(context);
     return Padding(
       padding: EdgeInsets.only(top: topPadding + appBarHeight),
       child: Center(child: ImprovedLoadingState(message: l10n.loadingNotes)),
@@ -777,7 +784,7 @@ class _NotesListPageState extends ConsumerState<NotesListPage> {
     final sidebarTheme = context.sidebarTheme;
     final l10n = AppLocalizations.of(context)!;
     final topPadding = MediaQuery.of(context).padding.top;
-    final appBarHeight = kTextTabBarHeight + 48 + Spacing.xs + Spacing.sm;
+    final appBarHeight = _appBarHeight(context);
 
     return Center(
       child: Padding(

@@ -256,7 +256,12 @@ class _DirectConnectionEditorPageState
             : l10n.editDirectConnection,
         children: [
           const SizedBox(height: Spacing.xl),
-          Center(child: Text(l10n.openWebUiDirectConnectionsUnavailable)),
+          Center(
+            child: Text(
+              l10n.openWebUiDirectConnectionsUnavailable,
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       );
     }
@@ -265,7 +270,12 @@ class _DirectConnectionEditorPageState
         title: l10n.editDirectConnection,
         children: [
           const SizedBox(height: Spacing.xl),
-          Center(child: Text(l10n.directConnectionNoLongerExists)),
+          Center(
+            child: Text(
+              l10n.directConnectionNoLongerExists,
+              textAlign: TextAlign.center,
+            ),
+          ),
         ],
       );
     }

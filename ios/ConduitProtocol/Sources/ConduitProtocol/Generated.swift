@@ -7256,6 +7256,11 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
   /// [MessageBlockDto.summary] (plain text, the model's own words; absent
   /// without one). Hosts word each state themselves.
   case compaction
+  /// A drawing that Open WebUI's plugin "Inline Visualizer" has in the answer's
+  /// text, in its place among the content: only the web client can draw it. It
+  /// has no fields; hosts say so in words of their own, and link to the chat's
+  /// page where it has one.
+  case pluginDrawing
   /// The artifacts the answer made or changed with Open WebUI's
   /// `manage_artifact` tool, which its server keeps
   /// ([MessageBlockDto.madeArtifacts]): one chip each, which opens its page
@@ -7291,6 +7296,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case "embeds": self = .embeds
     case "changedFiles": self = .changedFiles
     case "compaction": self = .compaction
+    case "pluginDrawing": self = .pluginDrawing
     case "madeArtifacts": self = .madeArtifacts
     case "madeItems": self = .madeItems
     case "hermesShown": self = .hermesShown
@@ -7316,6 +7322,7 @@ public enum MessageBlockKind: Codable, Hashable, Sendable {
     case .embeds: return "embeds"
     case .changedFiles: return "changedFiles"
     case .compaction: return "compaction"
+    case .pluginDrawing: return "pluginDrawing"
     case .madeArtifacts: return "madeArtifacts"
     case .madeItems: return "madeItems"
     case .hermesShown: return "hermesShown"
@@ -18400,6 +18407,11 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
   /// model is a direct connection's: the server's tools run on the
   /// server, and a direct model never reaches it.
   public var mcpTools: [ToolSummary]
+  /// What a message to this model can't have beside [mcpTools]: `webSearch`, where
+  /// its provider does the search, and `imageGeneration`. While one of these is on, the
+  /// servers that were turned on rest: they show as off, with why, and don't go with a
+  /// message. They stay chosen. Turning one on turns these off.
+  public var mcpRestsBeside: [String]
   /// Open WebUI's toggle filters (the server's `toggle` functions), as
   /// mobile's + panel lists them under Filters.
   public var filters: [ToolSummary]
@@ -18528,6 +18540,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     imageGeneration: Bool = false,
     tools: [ToolSummary] = [],
     mcpTools: [ToolSummary] = [],
+    mcpRestsBeside: [String] = [],
     filters: [ToolSummary] = [],
     filterDefaults: [String] = [],
     codeInterpreter: Bool = false,
@@ -18562,6 +18575,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.imageGeneration = imageGeneration
     self.tools = tools
     self.mcpTools = mcpTools
+    self.mcpRestsBeside = mcpRestsBeside
     self.filters = filters
     self.filterDefaults = filterDefaults
     self.codeInterpreter = codeInterpreter
@@ -18598,6 +18612,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     case imageGeneration
     case tools
     case mcpTools
+    case mcpRestsBeside
     case filters
     case filterDefaults
     case codeInterpreter
@@ -18635,6 +18650,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     self.imageGeneration = try container.decodeIfPresent(Bool.self, forKey: .imageGeneration) ?? false
     self.tools = try container.decodeIfPresent([ToolSummary].self, forKey: .tools) ?? []
     self.mcpTools = try container.decodeIfPresent([ToolSummary].self, forKey: .mcpTools) ?? []
+    self.mcpRestsBeside = try container.decodeIfPresent([String].self, forKey: .mcpRestsBeside) ?? []
     self.filters = try container.decodeIfPresent([ToolSummary].self, forKey: .filters) ?? []
     self.filterDefaults = try container.decodeIfPresent([String].self, forKey: .filterDefaults) ?? []
     self.codeInterpreter = try container.decodeIfPresent(Bool.self, forKey: .codeInterpreter) ?? false
@@ -18672,6 +18688,7 @@ public struct ComposerOptions: Codable, Equatable, Sendable {
     try container.encode(self.imageGeneration, forKey: .imageGeneration)
     try container.encode(self.tools, forKey: .tools)
     try container.encode(self.mcpTools, forKey: .mcpTools)
+    try container.encode(self.mcpRestsBeside, forKey: .mcpRestsBeside)
     try container.encode(self.filters, forKey: .filters)
     try container.encode(self.filterDefaults, forKey: .filterDefaults)
     try container.encode(self.codeInterpreter, forKey: .codeInterpreter)
@@ -23568,8 +23585,12 @@ public struct FolderChangeRefused: Codable, Equatable, Sendable {
 /// Reply to `folders.draftModel`: what a new chat in the folder starts on.
 public struct FolderDraftModel: Codable, Equatable, Sendable {
   public var folderId: String
-  /// Available slots in order. Use the first or the account default if empty.
+  /// Available slots in order; the first is the chat's. Empty while no model of the
+  /// account is known: the chat then has none, whatever is selected elsewhere.
   public var modelIds: [String]
+  /// The folder has no model of its own: [modelIds] is the account's, which changes
+  /// with the Default Model and the selection. Ask again on `models.changed`.
+  public var fromAccount: Bool
   /// The folder saved models, but the server offers none of them.
   public var missing: Bool
   /// Start a stored draft with both slots, even with Advanced off.
@@ -23580,12 +23601,14 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
   public init(
     folderId: String,
     modelIds: [String] = [],
+    fromAccount: Bool = false,
     missing: Bool = false,
     compare: Bool = false,
     comparisonFallback: Bool = false
   ) {
     self.folderId = folderId
     self.modelIds = modelIds
+    self.fromAccount = fromAccount
     self.missing = missing
     self.compare = compare
     self.comparisonFallback = comparisonFallback
@@ -23594,6 +23617,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
   private enum CodingKeys: String, CodingKey {
     case folderId
     case modelIds
+    case fromAccount
     case missing
     case compare
     case comparisonFallback
@@ -23603,6 +23627,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     self.folderId = try container.decode(String.self, forKey: .folderId)
     self.modelIds = try container.decodeIfPresent([String].self, forKey: .modelIds) ?? []
+    self.fromAccount = try container.decodeIfPresent(Bool.self, forKey: .fromAccount) ?? false
     self.missing = try container.decodeIfPresent(Bool.self, forKey: .missing) ?? false
     self.compare = try container.decodeIfPresent(Bool.self, forKey: .compare) ?? false
     self.comparisonFallback = try container.decodeIfPresent(Bool.self, forKey: .comparisonFallback) ?? false
@@ -23612,6 +23637,7 @@ public struct FolderDraftModel: Codable, Equatable, Sendable {
     var container = encoder.container(keyedBy: CodingKeys.self)
     try container.encode(self.folderId, forKey: .folderId)
     try container.encode(self.modelIds, forKey: .modelIds)
+    try container.encode(self.fromAccount, forKey: .fromAccount)
     try container.encode(self.missing, forKey: .missing)
     try container.encode(self.compare, forKey: .compare)
     try container.encode(self.comparisonFallback, forKey: .comparisonFallback)
@@ -38410,7 +38436,9 @@ public struct NotePin: Codable, Equatable, Sendable {
 
 /// Params for `notes.generateTitle` and `notes.enhance`: the note as it is
 /// in the editor, which may be ahead of what is saved, and the model to
-/// ask -- by default the one selected for chats.
+/// ask. Without one, or with one that isn't the note's server's: the model
+/// chosen for chats where it is that server's, else the one new chats start
+/// on, else the server's first.
 public struct NoteAi: Codable, Equatable, Sendable {
   public var ops: [[String: JSONValue]]
   public var model: String?
@@ -39974,7 +40002,8 @@ public struct DraftRef: Codable, Equatable, Sendable {
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
-/// as it is stored, but for [DraftSave.mentions], which go with the text.
+/// as it is stored, but for [DraftSave.mentions]
+/// and [DraftSave.answers], which go with the text.
 public struct DraftSave: Codable, Equatable, Sendable {
   public var chatId: String?
   public var folderId: String?
@@ -40003,8 +40032,8 @@ public struct DraftSave: Codable, Equatable, Sendable {
   /// As in [DraftRef]. Such a box keeps [text] with its [mentions], and [answers].
   public var channelId: String?
   public var threadId: String?
-  /// The message that [text] answers in a channel: null beside a text clears what
-  /// was stored.
+  /// The message that [text] answers in a channel. As with [mentions], null beside
+  /// a text clears what was stored, and without one it is not looked at.
   public var answers: DraftAnswerDto?
 
   public init(
@@ -62745,7 +62774,7 @@ let wireEntries: [UInt64] = [
   0x32dfa6199788, // dto ComparisonSlotDto
   0xee378a06f07e, // dto ComposerInsertText
   0xa0ae96eac036, // dto ComposerMentionDto
-  0x685987307ac5, // dto ComposerOptions
+  0x9d9c53b8f173, // dto ComposerOptions
   0x2aa5940f0419, // dto ComposerOptionsQuery
   0xdd7e81171b16, // dto ComposerSearch
   0x619b50c1d6cb, // dto ComposerTemporary
@@ -62817,7 +62846,7 @@ let wireEntries: [UInt64] = [
   0x3d6ec48380ff, // dto FolderChangeRefused
   0x4e5b21ccc10c, // dto FolderContents
   0xf8f1a2799393, // dto FolderCreated
-  0x7236f9272cc0, // dto FolderDraftModel
+  0x4ae08ec01084, // dto FolderDraftModel
   0xdd1748e26130, // dto FolderIconChoice
   0xd4e5eb26aa3d, // dto FolderKnowledgeItem
   0x2897f52167ce, // dto FolderModelChoice
@@ -63489,7 +63518,7 @@ let wireEntries: [UInt64] = [
   0xaf8a6808ed66, // enum McpAppEventKind
   0x6c1b2794e586, // enum McpAuth
   0xe4baa7910119, // enum MentionKind
-  0x4a88437894a8, // enum MessageBlockKind
+  0xcb77dfdbd2f6, // enum MessageBlockKind
   0x704df1b9c615, // enum NoteRecordingState
   0x04285c3a1116, // enum NoteSection
   0x378f5a2140d8, // enum NoticeLevel

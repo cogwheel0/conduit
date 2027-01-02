@@ -631,6 +631,12 @@ class ConduitMarkdownPreprocessor {
     return stripped.replaceAll(_multipleNewlines, '\n\n').trim();
   }
 
+  /// [input] with each link that names a definition anywhere in it as one with
+  /// that address of its own, and without the definitions: for a text that is
+  /// drawn in parts.
+  static String withOwnAddresses(String input) =>
+      _stripLinkReferenceDefinitions(input.replaceAll('\r\n', '\n'));
+
   static String _openWebUiCleanText(String input) {
     return _openWebUiRemoveFormattings(_removeEmojis(input.trim()));
   }

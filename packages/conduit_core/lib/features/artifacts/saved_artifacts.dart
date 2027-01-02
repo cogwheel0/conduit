@@ -233,22 +233,26 @@ class SavedArtifacts extends Notifier<AsyncValue<SavedArtifactsData>> {
   /// them, the later ones had moved up: they are read again.
   Future<SavedArtifactsData> _pages(int pages) async {
     final asked = _asked;
-    _moved = false;
     final items = <String, SavedArtifact>{};
-    var total = 0;
-    var last = 1;
-    var exhausted = false;
-    for (var page = 1; page <= pages && !exhausted; page++) {
-      final read = await _page(page);
-      if (asked != _asked) break;
-      for (final item in read.items) {
-        items.putIfAbsent(item.id, () => item);
+    int total, last;
+    bool exhausted;
+    do {
+      _moved = false;
+      items.clear();
+      total = 0;
+      last = 1;
+      exhausted = false;
+      for (var page = 1; page <= pages && !exhausted; page++) {
+        final read = await _page(page);
+        if (asked != _asked) break;
+        for (final item in read.items) {
+          items.putIfAbsent(item.id, () => item);
+        }
+        total = read.total;
+        last = page;
+        exhausted = read.items.isEmpty;
       }
-      total = read.total;
-      last = page;
-      exhausted = read.items.isEmpty;
-    }
-    if (_moved && last > 1 && asked == _asked) return _pages(pages);
+    } while (_moved && last > 1 && asked == _asked);
     return _data(
       [...items.values],
       total: total,

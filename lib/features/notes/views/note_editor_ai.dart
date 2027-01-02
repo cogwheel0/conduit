@@ -32,7 +32,7 @@ extension _NoteAi on _NoteEditorPageState {
         case NoteAiOutcome.noContent:
           _showError(l10n.noContentToGenerateTitle);
         case NoteAiOutcome.noModel:
-          _showError(l10n.noModelSelected);
+          _showError(l10n.noModelsAvailable);
         case NoteAiOutcome.failed:
           _showError(l10n.failedToGenerateTitle);
         case NoteAiOutcome.unavailable:
@@ -108,7 +108,7 @@ extension _NoteAi on _NoteEditorPageState {
         case NoteAiOutcome.noContent:
           _showError(l10n.noContentToEnhance);
         case NoteAiOutcome.noModel:
-          _showError(l10n.noModelSelected);
+          _showError(l10n.noModelsAvailable);
         case NoteAiOutcome.failed:
           _showError(l10n.failedToEnhanceNote);
         case NoteAiOutcome.unavailable:

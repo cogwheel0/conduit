@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -18,12 +20,20 @@ class HermesRoomComposer extends StatefulWidget {
   const HermesRoomComposer({
     super.key,
     required this.members,
+    required this.words,
+    required this.onTyped,
     required this.onSend,
     this.onStop,
     this.enabled = true,
   });
 
   final List<HermesRoomMember> members;
+
+  /// What was typed here before; a key for each room gives each its own.
+  final Future<String> Function() words;
+
+  /// What is in the field now.
+  final ValueChanged<String> onTyped;
 
   /// Takes the words, which leave the field at once.
   final ValueChanged<String> onSend;
@@ -45,6 +55,17 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
   void initState() {
     super.initState();
     _controller.addListener(_onChanged);
+    unawaited(_bring());
+  }
+
+  String _known = '';
+
+  Future<void> _bring() async {
+    final words = await widget.words();
+    // Not over what was typed meanwhile.
+    if (!mounted || words.isEmpty || _controller.text.isNotEmpty) return;
+    _known = words;
+    _controller.text = words;
   }
 
   @override
@@ -55,6 +76,10 @@ class _HermesRoomComposerState extends State<HermesRoomComposer> {
   }
 
   void _onChanged() {
+    if (_controller.text != _known) {
+      _known = _controller.text;
+      widget.onTyped(_known);
+    }
     final selection = _controller.selection;
     final mention = selection.isValid && selection.isCollapsed
         ? hermesRoomMentionQuery(_controller.text, selection.baseOffset)

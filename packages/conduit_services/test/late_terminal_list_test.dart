@@ -120,8 +120,13 @@ void main() {
     test('a list that is late every time: $windows with the chat open ask once more, '
         'and it is ticked', () {
       fakeAsync((async) {
+        var reads = 0;
         final terminals = _Terminals(
-          () => Future.delayed(const Duration(seconds: 4), () => _loom),
+          // The second read begins as the first ends, as the account's reads do.
+          () => Future.delayed(
+            Duration(seconds: 4 * ++reads),
+            () => _loom,
+          ),
         );
         final ticked = List<ChatTerminal?>.filled(windows, null);
         var asked = 0, told = 0;
@@ -144,10 +149,51 @@ void main() {
         check(ticked).every((it) => it.equals(const ChatTerminal()));
         async.elapse(const Duration(minutes: 2));
         check(ticked).every((it) => it.equals(const ChatTerminal(id: 'loom')));
-        // Each window's own question was late, and each is answered for it.
-        check(told).equals(windows);
+        // Each window's own question was late; they are told once, and ask once more.
+        check(told).equals(1);
         check(terminals.reads).equals(windows);
-        check(asked).equals(windows * (1 + windows));
+        check(asked).equals(windows * 2);
+      });
+    });
+  }
+
+  for (final later in const [
+    Duration(seconds: 2),
+    Duration(milliseconds: 3500),
+  ]) {
+    test('a window that asks ${later.inMilliseconds} ms after another, and doesn\'t '
+        'hear the news before it is answered, has the tick as well', () {
+      fakeAsync((async) {
+        var reads = 0;
+        final terminals = _Terminals(
+          () => Future.delayed(Duration(seconds: 4 * ++reads), () => _loom),
+        );
+        final ticked = <ChatTerminal?>[null, null];
+        var asked = 0, told = 0;
+        late final ComposerService composer;
+        void ask(int window) {
+          asked++;
+          composer
+              .options(query)
+              .then((options) => ticked[window] = options.chatTerminal);
+        }
+
+        composer = _composer(terminals, (_) {
+          told++;
+          // As the Mac's window does (`ComposerStore::chats_changed`).
+          for (final (window, shown) in ticked.indexed) {
+            if (shown != null && told < 20) ask(window);
+          }
+        }).$1;
+        ask(0);
+        async.elapse(later);
+        ask(1);
+        async.elapse(const Duration(seconds: 20));
+        check(ticked).every((it) => it.equals(const ChatTerminal(id: 'loom')));
+        final before = (told, asked, terminals.reads);
+        check(before).equals((1, 3, 2));
+        async.elapse(const Duration(minutes: 2));
+        check((told, asked, terminals.reads)).equals(before);
       });
     });
   }

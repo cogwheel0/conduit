@@ -209,6 +209,7 @@ class _SettingsOptionSheetState extends State<SettingsOptionSheet> {
         liveRegion: true,
         child: Text(
           AppLocalizations.of(context)!.noResults,
+          textAlign: TextAlign.center,
           style: context.conduitTheme.bodyMedium?.copyWith(
             color: context.conduitTheme.textSecondary,
           ),

@@ -477,9 +477,11 @@ impl ChannelStore {
                     match result {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
-                            s.adopt_unsent(None, page.unsent);
-                            s.place_unsent(None);
+                            let newest = s.newest_read(None);
+                            // What is unsent goes by the messages that are there now.
                             s.hear_again();
+                            s.adopt_unsent(None, page.unsent);
+                            s.place_unsent(None, newest);
                             s.loaded = true;
                             s.older_failed = false;
                             s.failed = None;
@@ -1033,7 +1035,8 @@ impl ChannelStore {
                     }
                     if let Some(kept) = kept {
                         s.adopt_unsent(Some(&parent), kept);
-                        s.place_unsent(Some(&parent));
+                        let newest = s.newest_read(Some(&parent));
+                        s.place_unsent(Some(&parent), newest);
                     }
                     for change in &heard.changes {
                         if let Some(t) = &mut s.thread {

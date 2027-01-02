@@ -55,7 +55,6 @@ import 'package:conduit_core/sync/sync_engine.dart' show syncEngineProvider;
 import 'package:conduit_core/utils/debug_logger.dart';
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
-import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
@@ -63,6 +62,7 @@ import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/fake_owui_auth_server.dart';
 import 'support/sign_in_past_the_browser.dart';
+import 'support/until.dart';
 import 'support/window.dart';
 
 /// Says when all of it is to be deleted, as a sign-out of everything does. That
@@ -1109,10 +1109,22 @@ void main() {
         addTearDown(() => DebugLogger.sink = const NullLogSink());
         final database = app.read(appDatabaseProvider)!;
         final copy = owui.chats.holdChatReads = Completer<void>();
+        // Another's read of the chat is out before the answer's end.
+        app.read(syncEngineProvider.notifier).pullChatNow(chatId).ignore();
+        await owui.chats.chatReadAsked.future;
+        final ended = Completer<void>();
+        events.attach('window', (event) {
+          if (event.event != ConduitEvents.turnFinished) return;
+          owui.chats.chatReadAsked = Completer<void>();
+          ended.complete();
+        });
+        subscribeWindow(events, turns, 'window', [chatId]);
         answer.complete();
+        // Until then the account isn't left without being asked.
+        await ended.future;
         await owui.chats.chatReadAsked.future;
         if (leaves) {
-          await leave();
+          check((await leave()).outcome).equals(AccountChangeOutcome.done);
           await inCharge(bo);
           await database.close();
         } else {
@@ -1122,7 +1134,6 @@ void main() {
           );
         }
         copy.complete();
-        // The read that was asked for can be another's, before the pull is out.
         if (!leaves) await log.pullFailed.future;
         // Waits for what is still read.
         await turns.dispose();
@@ -1474,18 +1485,4 @@ void main() {
     check(asked()).deepEquals(['Is the kettle on?']);
     check(turns.queueGet(chatId).drafts.single.text).equals('And the lid?');
   });
-}
-
-/// Once [ok] holds for what [provider] says.
-Future<void> until<T>(
-  ProviderContainer container,
-  ProviderListenable<T> provider,
-  bool Function(T value) ok,
-) async {
-  final done = Completer<void>();
-  final watch = container.listen(provider, (_, value) {
-    if (ok(value) && !done.isCompleted) done.complete();
-  }, fireImmediately: true);
-  await done.future;
-  watch.close();
 }

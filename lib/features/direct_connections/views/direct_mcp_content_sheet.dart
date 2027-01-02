@@ -10,6 +10,7 @@ import '../../../shared/widgets/adaptive_dropdown_field.dart';
 import '../../../shared/widgets/adaptive_toolbar_components.dart';
 import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 import 'package:conduit_core/features/direct_connections/controllers/direct_mcp_content_load_session.dart';
@@ -42,14 +43,20 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   String? _error;
   DirectMcpServer? _argumentServer;
   DirectMcpPromptSummary? _argumentPrompt;
+
+  /// Whether an argument of [_argumentPrompt] is filled in.
+  bool _filledIn = false;
   bool _loading = false;
   final _loads = DirectMcpContentLoadSession();
 
   /// Whether what loads, or is shown, was asked for with words typed here.
   bool _fromWords = false;
 
+  /// Closing would throw away words typed here, or what was asked for with them.
   @override
-  bool get holdsOpen => _fromWords && (_loading || _preview != null);
+  bool get holdsOpen => _argumentPrompt != null
+      ? _filledIn
+      : _fromWords && (_loading || _preview != null);
 
   @override
   void dispose() {
@@ -67,6 +74,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     setState(() {
       _argumentServer = server;
       _argumentPrompt = prompt;
+      _filledIn = false;
       _error = null;
     });
   }
@@ -179,7 +187,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final serversAsync = ref.watch(directMcpServersProvider);
-    return Material(
+    final sheet = Material(
       color: theme.surfaceBackground,
       child: SafeArea(
         child: serversAsync.when(
@@ -266,6 +274,10 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
         ),
       ),
     );
+    return DiscardChangesScope(
+      dirty: holdsOpen,
+      child: SheetDismissGuard(guarded: holdsOpen, child: sheet),
+    );
   }
 
   Widget _buildHeader(DirectMcpServer selected) {
@@ -295,7 +307,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
             ),
           SheetCloseButton(
             tooltip: l10n.close,
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).maybePop(),
           ),
         ],
       ),
@@ -399,6 +411,7 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     final prompt = _argumentPrompt!;
     return _DirectMcpPromptArgumentsForm(
       prompt: prompt,
+      onFilledIn: (filledIn) => setState(() => _filledIn = filledIn),
       onCancel: () => setState(() {
         _argumentServer = null;
         _argumentPrompt = null;
@@ -514,11 +527,15 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
 class _DirectMcpPromptArgumentsForm extends StatefulWidget {
   const _DirectMcpPromptArgumentsForm({
     required this.prompt,
+    required this.onFilledIn,
     required this.onCancel,
     required this.onSubmit,
   });
 
   final DirectMcpPromptSummary prompt;
+
+  /// Whether there is something in the form now.
+  final ValueChanged<bool> onFilledIn;
   final VoidCallback onCancel;
   final ValueChanged<Map<String, String>> onSubmit;
 
@@ -575,6 +592,7 @@ class _DirectMcpPromptArgumentsFormState
                               nativeIosTextMagnifierConfiguration,
                           key: ValueKey('direct-mcp-argument-${argument.name}'),
                           controller: _controllers[argument.name],
+                          onChanged: (_) => widget.onFilledIn(holdsOpen),
                           decoration: context.conduitInputStyles
                               .standard(
                                 hint: argument.description.isEmpty

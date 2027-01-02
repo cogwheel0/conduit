@@ -44,7 +44,7 @@ void main() {
       PreferencesStore.debugOverride(
         PreferencesStore.instance,
         writeInterceptor: (_, key, value) async {
-          if (key == PreferenceKeys.reduceMotion && !held) {
+          if (key == PreferenceKeys.disableHapticsWhileStreaming && !held) {
             held = true;
             entered.complete();
             await release.future;
@@ -87,20 +87,8 @@ void main() {
     group('default constructor values', () {
       const settings = AppSettings();
 
-      test('reduceMotion defaults to false', () {
-        check(settings.reduceMotion).equals(false);
-      });
-
-      test('animationSpeed defaults to 1.0', () {
-        check(settings.animationSpeed).equals(1.0);
-      });
-
       test('disableHapticsWhileStreaming defaults to false', () {
         check(settings.disableHapticsWhileStreaming).equals(false);
-      });
-
-      test('highContrast defaults to false', () {
-        check(settings.highContrast).equals(false);
       });
 
       test('darkMode defaults to true', () {
@@ -207,10 +195,7 @@ void main() {
       test('copies non-nullable fields correctly', () {
         const original = AppSettings();
         final modified = original.copyWith(
-          reduceMotion: true,
-          animationSpeed: 1.5,
           disableHapticsWhileStreaming: true,
-          highContrast: true,
           darkMode: false,
           voiceHoldToTalk: true,
           voiceAutoSendFinal: true,
@@ -228,10 +213,7 @@ void main() {
           temporaryChatByDefault: true,
         );
 
-        check(modified.reduceMotion).equals(true);
-        check(modified.animationSpeed).equals(1.5);
         check(modified.disableHapticsWhileStreaming).equals(true);
-        check(modified.highContrast).equals(true);
         check(modified.darkMode).equals(false);
         check(modified.voiceHoldToTalk).equals(true);
         check(modified.voiceAutoSendFinal).equals(true);
@@ -338,9 +320,9 @@ void main() {
         check(a).equals(b);
       });
 
-      test('different reduceMotion yields inequality', () {
+      test('different disableHapticsWhileStreaming yields inequality', () {
         const a = AppSettings();
-        final b = a.copyWith(reduceMotion: true);
+        final b = a.copyWith(disableHapticsWhileStreaming: true);
         check(a).not((it) => it.equals(b));
       });
 

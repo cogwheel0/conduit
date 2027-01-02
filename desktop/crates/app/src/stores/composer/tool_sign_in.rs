@@ -288,16 +288,19 @@ impl ComposerStore {
         }
     }
 
-    /// The tools that read as on: picked, and not waiting for a sign-in. A
-    /// turn names every tool picked: the server answers without one it can't
-    /// reach, and says so in the answer.
+    /// The tools that read as on: picked, not resting ([`Self::mcp_rest`]), and not waiting
+    /// for a sign-in. A turn names those that wait, too: the server answers without one it
+    /// can't reach, and says so in the answer.
     pub fn tools_on(&self) -> BTreeSet<String> {
         let waits = |id: &String| {
             let tools = &self.options.tools;
             tools.iter().any(|t| t.needs_sign_in && t.id == *id)
         };
         let picked = self.tool_ids.iter();
-        picked.filter(|id| !waits(id)).cloned().collect()
+        picked
+            .filter(|id| !waits(id) && !self.mcp_server_rests(id))
+            .cloned()
+            .collect()
     }
 }
 

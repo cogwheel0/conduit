@@ -381,24 +381,34 @@ use shown::{Offered, nothing_to_show, offered_by, offers_follow_ups};
 /// edits block by block.
 pub fn answer_is_one_text(item: &RowItem) -> bool {
     let mut texts = 0;
-    item.blocks.iter().all(|b| match b.kind {
-        MessageBlockKind::Text => {
-            texts += 1;
-            texts <= 1
+    let mut in_text = false;
+    item.blocks.iter().all(|b| {
+        let goes_on = std::mem::take(&mut in_text);
+        match b.kind {
+            // A plugin's drawing has its source in the text around it.
+            MessageBlockKind::Text | MessageBlockKind::PluginDrawing => {
+                in_text = true;
+                texts += usize::from(!goes_on);
+                texts <= 1
+            }
+            // Around the words, not between them.
+            MessageBlockKind::Reasoning
+            | MessageBlockKind::Files
+            | MessageBlockKind::Status
+            | MessageBlockKind::Sources
+            | MessageBlockKind::FollowUps
+            | MessageBlockKind::HermesShown
+            | MessageBlockKind::Compaction => true,
+            _ => false,
         }
-        // Around the words, not between them.
-        MessageBlockKind::Reasoning
-        | MessageBlockKind::Files
-        | MessageBlockKind::Status
-        | MessageBlockKind::Sources
-        | MessageBlockKind::FollowUps
-        | MessageBlockKind::HermesShown
-        | MessageBlockKind::Compaction => true,
-        _ => false,
     })
 }
 
-fn small_action(
+/// How large a [`small_action`] is, each way.
+pub(super) const ACTION_SIZE: f32 = 28.;
+
+/// The quiet icon button that stands under a message.
+pub(super) fn small_action(
     id: String,
     ic: IconName,
     label: SharedString,
@@ -406,7 +416,7 @@ fn small_action(
     t: &ConduitTheme,
 ) -> IconButton {
     IconButton::new(ElementId::Name(id.into()), ic, label)
-        .size(28., 15.)
+        .size(ACTION_SIZE, 15.)
         .color(if active {
             t.roles.text
         } else {
@@ -1020,25 +1030,32 @@ impl AssistantRow {
         // The answer's words as stored when the edit opened, or what was
         // typed since (also when this row was dropped and made again): never
         // the blocks' markdown, which is written for display.
-        let text = self
-            .host
-            .store
-            .upgrade()
-            .and_then(|s| s.read(cx).answer_draft().map(str::to_string))
-            .unwrap_or_default();
+        let kept = self.host.store.upgrade().map(|s| {
+            let s = s.read(cx);
+            (
+                s.answer_draft().map(str::to_string),
+                s.answer_caret().cloned(),
+            )
+        });
+        let (text, caret) = kept.unwrap_or_default();
         let editor = cx.new(|cx| {
             let mut s = TextareaState::new(window, cx).auto_grow(3, 20);
-            s.set_value(text, window, cx);
+            edit_caret::fill(&mut s, text.unwrap_or_default(), caret, window, cx);
             s
         });
         editor.update(cx, |s, cx| s.focus(window, cx));
         let store = self.host.store.clone();
-        self._answer_editor = Some(cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
+        let typed = cx.subscribe(&editor, move |_, field, e: &InputEvent, cx| {
             if matches!(e, InputEvent::Change) {
                 let text = field.read(cx).value().to_string();
                 let _ = store.update(cx, |s, cx| s.set_answer_draft(text, cx));
             }
-        }));
+        });
+        let moved = edit_caret::follow(&editor, cx, |row, caret, cx| {
+            let store = &row.host.store;
+            let _ = store.update(cx, |s, cx| s.set_answer_caret(caret, cx));
+        });
+        self._answer_editor = Some(Subscription::join(typed, moved));
         self.answer_editor = Some(editor);
     }
 
@@ -2063,8 +2080,7 @@ impl AssistantRow {
                 Some(group) => Some(self.section_group(group, &run, window, cx)),
                 None => self.render_block(i, n, block, window, cx),
             };
-            let activity = is_activity(block.kind) && !super::visualization::row::drawn_in(block);
-            parts.extend(el.map(|el| (activity, el)));
+            parts.extend(el.map(|el| (draws_as_activity(block), el)));
         }
         let mut body: Vec<AnyElement> = group_activity(parts);
         // A comparison's columns are built once the row's own actions are,
@@ -2879,13 +2895,14 @@ impl Render for AssistantRow {
                 cx.listener(|this, e: &gpui_kit::MouseDownEvent, window, cx| {
                     if this.selected_text(cx).is_some() {
                         let l10n = cx.l10n().clone();
-                        gpui_kit::component::native_menu::NativeMenu::new()
-                            .menu(
-                                l10n.ask_conduit_action(),
-                                Box::new(crate::actions::AskConduit),
-                            )
-                            .separator()
-                            .menu(l10n.copy(), Box::new(crate::actions::CopySelection))
+                        let mut menu = gpui_kit::component::native_menu::NativeMenu::new();
+                        // Not where no message box takes it, as in a chat only to read.
+                        let ask = crate::actions::AskConduit;
+                        if window.is_action_available(&ask, cx) {
+                            let label = l10n.ask_conduit_action();
+                            menu = menu.menu(label, Box::new(ask)).separator();
+                        }
+                        menu.menu(l10n.copy(), Box::new(crate::actions::CopySelection))
                             .show(e.position, window, cx);
                         cx.stop_propagation();
                     }
@@ -3068,14 +3085,7 @@ impl UserRow {
         if other {
             return;
         }
-        // An edit the chat kept (this row was made again, the chat was
-        // opened again, or its send was refused) comes back as it was.
-        let kept = self
-            .host
-            .store
-            .upgrade()
-            .and_then(|s| s.read(cx).kept_question_edit(&key).map(str::to_string));
-        let text = kept.unwrap_or_else(|| self.item.text.clone());
+        let (text, caret) = self.words_to_edit(&key, cx);
         let _ = self
             .host
             .store
@@ -3084,7 +3094,7 @@ impl UserRow {
             let mut s = TextareaState::new(window, cx)
                 .auto_grow(1, 12)
                 .submit_on_enter(true);
-            s.set_value(text, window, cx);
+            edit_caret::fill(&mut s, text, caret, window, cx);
             s
         });
         editor.update(cx, |s, cx| s.focus(window, cx));
@@ -3112,8 +3122,12 @@ impl UserRow {
                 }
             },
         );
+        let moved = edit_caret::follow(&editor, cx, |row, caret, cx| {
+            let (store, key) = (&row.host.store, &row.item.key);
+            let _ = store.update(cx, |s, cx| s.set_question_caret(key, caret, cx));
+        });
         self.editor = Some(editor);
-        self._editor = Some(sub);
+        self._editor = Some(Subscription::join(sub, moved));
         cx.notify();
     }
 
@@ -3611,6 +3625,12 @@ fn is_activity(kind: MessageBlockKind) -> bool {
             | MessageBlockKind::CodeExecution
             | MessageBlockKind::Details
     )
+}
+
+/// Whether `block` stands among the activity lines: one that draws a
+/// visualization doesn't.
+fn draws_as_activity(block: &conduit_protocol::MessageBlockDto) -> bool {
+    is_activity(block.kind) && !super::visualization::row::drawn_in(block)
 }
 
 /// The runs of `flags` (start, end, value): consecutive equal flags.
@@ -4248,40 +4268,12 @@ mod activity_tests {
     }
 }
 
-/// The transcript's vertical rhythm, as Messages and the chat apps group a
-/// turn: a question sits close over its answer, and turns stand a constant
-/// [`TURN_GAP`](rhythm::TURN_GAP) apart, whether or not an answer's action
-/// row is showing (its room is kept, inside that gap).
-pub mod rhythm {
-    /// From a question's bubble to its answer's first line (the answer has
-    /// no header over it in a one-model chat; `v3-chat-light` sets it 14).
-    pub const QUESTION_TO_ANSWER: f32 = 14.;
-    /// From the end of an answer's text (or of a list under its actions) to
-    /// the next question.
-    pub const TURN_GAP: f32 = 40.;
-    /// Between an answer's blocks (text, images, files).
-    pub const BLOCK_GAP: f32 = 10.;
-    /// Between a run of activity lines and the text before or after it
-    /// (the first heading).
-    pub const ACTIVITY_RUN: f32 = 12.;
-    /// From an answer's last block to its action row.
-    pub const ACTIONS_GAP: f32 = 2.;
-    /// The action row's height (its 28 pt buttons).
-    pub const ACTIONS_HEIGHT: f32 = 28.;
-    /// A question row's room above its bubble: what is left of the turn
-    /// gap under the answer before it.
-    pub const QUESTION_TOP: f32 = TURN_GAP - ACTIONS_GAP - ACTIONS_HEIGHT;
-    pub const QUESTION_BOTTOM: f32 = 12.;
-    pub const ANSWER_TOP: f32 = QUESTION_TO_ANSWER - QUESTION_BOTTOM;
-    /// Under a list that follows the action row (sources), so the next
-    /// question still sits a turn gap from its last line (whose row keeps
-    /// ~6 pt of its own under the text).
-    pub const AFTER_LIST: f32 = TURN_GAP - QUESTION_TOP - 6.;
-}
-
 pub mod again;
+mod edit_caret;
 mod hover;
+pub(super) mod parts;
 pub mod queued;
+pub mod rhythm;
 mod row_view;
 
 #[cfg(test)]

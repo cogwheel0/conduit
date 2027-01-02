@@ -89,7 +89,7 @@ void main() {
 
     // Preferences are NO LONGER migrated to Hive — shared_preferences is the
     // live store for them again.
-    await prefs.setBool(PreferenceKeys.reduceMotion, true);
+    await prefs.setBool(PreferenceKeys.disableHapticsWhileStreaming, true);
     await prefs.setString(PreferenceKeys.defaultModel, 'gpt-4.1');
 
     await prefs.setString(
@@ -119,9 +119,9 @@ void main() {
     check(metadata.get(HiveStoreKeys.migrationVersion)).equals(1);
 
     // Preferences are neither copied into Hive nor removed from prefs.
-    check(preferences.containsKey(PreferenceKeys.reduceMotion)).isFalse();
+    check(preferences.containsKey(PreferenceKeys.disableHapticsWhileStreaming)).isFalse();
     check(preferences.containsKey(PreferenceKeys.defaultModel)).isFalse();
-    check(prefs.getBool(PreferenceKeys.reduceMotion)).equals(true);
+    check(prefs.getBool(PreferenceKeys.disableHapticsWhileStreaming)).equals(true);
     check(prefs.getString(PreferenceKeys.defaultModel)).equals('gpt-4.1');
 
     // Only the legacy cache/queue keys are removed from shared_preferences.

@@ -42,6 +42,7 @@ import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -96,6 +97,7 @@ import '../../../support/temporary_folder.dart';
 part 'chat_page_edit_cases.dart';
 part 'chat_page_formula_cases.dart';
 part 'chat_page_hermes_begun_cases.dart';
+part 'chat_page_reread_spacing_cases.dart';
 part 'chat_page_rest_cases.dart';
 part 'chat_page_version_cases.dart';
 
@@ -407,6 +409,7 @@ void main() {
 
   _restsOrGoesAlong();
   _hermesBegins();
+  _readAgainMovesNothing();
   _otherVersions();
 
   // The way down ends at the buttons, whenever the suggestions come.

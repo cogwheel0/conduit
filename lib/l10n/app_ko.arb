@@ -1810,6 +1810,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "답장하려는 메시지가 삭제되었습니다",
   "replyingToUser": "{name}님에게 답장 중",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -2064,10 +2065,6 @@
   "slidingSidebarDescription": "노트, 터미널, 채널을 탭 대신 채팅 목록 위에 표시하고, 휴대폰에서는 채팅 일부가 계속 보이게 합니다.",
   "settingsPrivacy": "개인정보 보호",
   "settingsData": "데이터 및 연결",
-  "settingsAccessibility": "손쉬운 사용",
-  "settingsReduceMotion": "동작 줄이기",
-  "settingsAnimationSpeed": "애니메이션 속도",
-  "settingsHighContrast": "고대비",
   "settingsTransportSignIn": "연결 모드를 변경하려면 Open WebUI에 로그인하세요.",
   "settingsAppearance": "모양",
   "settingsAppearanceSubtitle": "테마, 색상 팔레트 및 언어",
@@ -5793,6 +5790,7 @@
   "nativeChatPageSelectText": "텍스트 선택",
   "nativeChatPageFormula": "수식",
   "nativeChatPageDiagram": "다이어그램",
+  "pluginDrawingNotShown": "플러그인이 여기에 그림을 만들었습니다. Conduit에서는 표시할 수 없습니다.",
   "contextCompacted": "컨텍스트 압축됨",
   "compactingContext": "컨텍스트 압축 중…",
   "contextCompactionFailed": "컨텍스트 압축 실패",

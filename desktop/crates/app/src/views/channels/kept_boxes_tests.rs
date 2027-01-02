@@ -165,6 +165,43 @@ fn nothing_is_stored_over_words_not_read_yet(cx: &mut TestAppContext) {
     assert_eq!(kept(&device, "").as_deref(), Some("Low tide\n\nat six"));
 }
 
+/// Another account comes into use before a box could be read: it isn't asked for again
+/// until its channel is shown, and nothing was written over it.
+#[gpui_kit::test]
+fn a_box_not_read_yet_rests_while_another_account_is_in_use(cx: &mut TestAppContext) {
+    let device = Device::default();
+    for (thread, text) in [("", "Low tide"), ("m1", "In the thread")] {
+        let of = ["a", "c1", thread].map(String::from);
+        (device.lock().unwrap()).insert(of, json!({"text": text}));
+    }
+    let (daemon, stores, vcx) = bench(cx);
+    on_device(&device, &daemon);
+    daemon
+        .on::<methods::DraftsGet>(|_| Err(conduit_daemon::protocol::error("rpc.timeout", "slow")));
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "at six", vcx);
+    in_thread(&pane, "m1", Some("too"), vcx);
+    drop(pane);
+    show(&stores, &area, None, vcx);
+    switch_account(&stores, vcx);
+    let asked = daemon.calls::<methods::DraftsGet>().len();
+    vcx.executor().advance_clock(Duration::from_secs(60));
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::DraftsGet>().len(), asked);
+
+    on_device(&device, &daemon);
+    use crate::stores::accounts::tests::two;
+    stores.accounts.update(vcx, |a, cx| a.adopt(two(), cx));
+    vcx.run_until_parked();
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    assert_eq!(written(&pane, vcx), "Low tide\n\nat six");
+    let in_it = in_thread(&pane, "m1", None, vcx);
+    assert_eq!(in_it, "In the thread\n\ntoo");
+    pause(vcx);
+    assert_eq!(kept(&device, "").as_deref(), Some("Low tide\n\nat six"));
+}
+
 /// A save that failed is made again, and a quit waits for what is not stored yet.
 #[gpui_kit::test]
 fn the_words_typed_last_are_kept(cx: &mut TestAppContext) {
@@ -248,6 +285,30 @@ fn a_box_put_back_is_stored_so_whatever_was_told_between(cx: &mut TestAppContext
     }
 }
 
+/// Words are on their way as others are typed and taken back again. Their save fails
+/// then: it is made again all the same.
+#[gpui_kit::test]
+fn a_save_that_fails_after_a_change_taken_back_is_made_again(cx: &mut TestAppContext) {
+    let device = Device::default();
+    let (daemon, stores, vcx) = bench(cx);
+    on_device(&device, &daemon);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    daemon.once::<methods::DraftsSave>(Err(conduit_daemon::protocol::error("rpc.timeout", "slow")));
+    let out = daemon.hold_one::<methods::DraftsSave>(0);
+    write(&pane, "Kelp", vcx);
+    pause(vcx);
+    write(&pane, "Kelp on the slipway", vcx);
+    write(&pane, "Kelp", vcx);
+    pause(vcx);
+    out.release();
+    vcx.run_until_parked();
+    assert_eq!(kept(&device, ""), None);
+    vcx.executor().advance_clock(Duration::from_secs(6));
+    vcx.run_until_parked();
+    assert_eq!(kept(&device, "").as_deref(), Some("Kelp"));
+}
+
 /// Before the account is left, as the daemon takes nothing for it afterwards.
 #[gpui_kit::test]
 fn a_switch_waits_for_what_was_typed_last(cx: &mut TestAppContext) {
@@ -270,6 +331,48 @@ fn a_switch_waits_for_what_was_typed_last(cx: &mut TestAppContext) {
     answers.release();
     vcx.run_until_parked();
     assert_eq!(daemon.calls::<methods::AccountsSwitch>().len(), 1);
+}
+
+/// The first read of a box isn't back as the app quits, or the account is left: it is
+/// read once more, and what was typed is stored below what is there, once.
+#[gpui_kit::test]
+fn words_typed_before_the_box_was_read_are_not_lost(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    for (switches, fails) in [(false, false), (true, false), (false, true)] {
+        let device = Device::default();
+        let of = ["a", "c1", ""].map(String::from);
+        (device.lock().unwrap()).insert(of, json!({"text": "Low tide"}));
+        let (daemon, stores, vcx) = bench(cx);
+        on_device(&device, &daemon);
+        let (area, vcx) = area(&stores, vcx);
+        let first = daemon.hold_one::<methods::DraftsGet>(0);
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "at six", vcx);
+        if fails {
+            let slow = conduit_daemon::protocol::error("rpc.timeout", "slow");
+            daemon.once::<methods::DraftsGet>(Err(slow));
+        }
+        if switches {
+            let account_id = "b".to_string();
+            let switch = AccountChange::Switch { account_id };
+            (stores.accounts).update(vcx, |a, cx| a.change(switch, false, cx).detach());
+        } else {
+            assert!(is_kept_by_a_quit(&area, vcx, || {}));
+        }
+        let now = if fails {
+            "Low tide"
+        } else {
+            "Low tide\n\nat six"
+        };
+        if !switches {
+            assert_eq!(kept(&device, "").as_deref(), Some(now));
+        }
+        first.release();
+        vcx.run_until_parked();
+        pause(vcx);
+        assert_eq!(written(&pane, vcx), "Low tide\n\nat six");
+        assert_eq!(kept(&device, "").as_deref(), Some("Low tide\n\nat six"));
+    }
 }
 
 /// The channel is left before the pause is over: the message that is answered is kept as

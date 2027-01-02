@@ -136,6 +136,7 @@ class AdaptiveTextField extends StatelessWidget {
       placeholder: maybePlaceholderClearOfCaret(
         placeholder ?? decoration?.hintText,
         textAlign: textAlign,
+        textScaler: MediaQuery.textScalerOf(context),
       ),
       keyboardType: keyboardType,
       textInputAction: textInputAction,
@@ -143,6 +144,8 @@ class AdaptiveTextField extends StatelessWidget {
       magnifierConfiguration: nativeIosTextMagnifierConfiguration,
       style: style,
       textAlign: textAlign,
+      // Centred, a placeholder of more lines than the text runs out below.
+      textAlignVertical: maxLines == 1 ? null : TextAlignVertical.top,
       maxLines: maxLines,
       minLines: minLines,
       maxLength: maxLength,
@@ -428,6 +431,7 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
             placeholder: maybePlaceholderClearOfCaret(
               widget.placeholder ?? widget.decoration?.hintText,
               textAlign: widget.textAlign,
+              textScaler: MediaQuery.textScalerOf(context),
             ),
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,

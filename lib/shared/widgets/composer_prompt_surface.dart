@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../theme/theme_extensions.dart';
+import 'composer_prompt_column.dart';
 import 'conduit_components.dart';
 
 /// The card of something asked above the message box. A screen reader is given
@@ -72,6 +73,25 @@ class ComposerPromptHeading extends StatelessWidget {
   );
 }
 
+/// Why an answer did not go out, said as it appears. It goes in the card's
+/// footer: below the card it would push the title off the screen.
+class ComposerPromptError extends StatelessWidget {
+  const ComposerPromptError(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      text,
+      style: AppTypography.bodySmallStyle.copyWith(
+        color: context.conduitTheme.error,
+      ),
+    ),
+  );
+}
+
 /// A prompt card folded to the [answer] given, until its server has taken it. It
 /// never says that it has: the card goes then, or the question is back.
 class ComposerPromptAnswered extends StatelessWidget {
@@ -110,13 +130,13 @@ class ComposerPromptAnswered extends StatelessWidget {
     );
     return ComposerPromptSurface(
       surfaceKey: const ValueKey('composer-prompt-answered'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: ComposerPromptColumn(
+        header: [
           ComposerPromptHeading(title),
+          const SizedBox(height: Spacing.xs),
+        ],
+        body: [
           if (answer.isNotEmpty) ...[
-            const SizedBox(height: Spacing.xs),
             Text(
               answer,
               maxLines: 3,
@@ -125,8 +145,8 @@ class ComposerPromptAnswered extends StatelessWidget {
                 color: theme.textPrimary,
               ),
             ),
+            const SizedBox(height: Spacing.xs),
           ],
-          const SizedBox(height: Spacing.xs),
           Semantics(
             liveRegion: true,
             child: Text(
@@ -138,17 +158,11 @@ class ComposerPromptAnswered extends StatelessWidget {
               style: quiet,
             ),
           ),
+        ],
+        footer: [
           if (failed case final failed?) ...[
             const SizedBox(height: Spacing.xs),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                failed,
-                style: AppTypography.bodySmallStyle.copyWith(
-                  color: theme.error,
-                ),
-              ),
-            ),
+            ComposerPromptError(failed),
           ],
           if (again != null) ...[
             const SizedBox(height: Spacing.sm),

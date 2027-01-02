@@ -139,6 +139,7 @@ import 'package:conduit_core/features/chat/services/chat_turn_gate.dart'
     show whileChatHeldByCore;
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/models/librechat_account.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_pauses_aside.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_link_target.dart'
     show openWebUiServerInCharge;

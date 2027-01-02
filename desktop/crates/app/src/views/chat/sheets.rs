@@ -98,20 +98,16 @@ pub fn frame(
     let (r, m) = (t.roles, t.metrics);
     let on_close = std::rc::Rc::new(on_close);
     let close_action = on_close.clone();
-    let (esc_close, stop_close) = (on_close.clone(), on_close.clone());
+    let esc_close = on_close.clone();
     div()
         .id(id)
         .role(Role::Dialog)
         .aria_label(SharedString::from(title.clone()))
         .key_context("ConduitSheet")
-        // Esc: a field's Escape, and the app's (Stop Generating), would take
-        // the key first; the capture phase reaches the sheet before either.
+        // Esc: a field's Escape would take the key first; the capture phase
+        // reaches the sheet before it.
         .capture_action(move |_: &gpui_kit::component::input::Escape, _, cx| {
             esc_close(cx);
-            cx.stop_propagation();
-        })
-        .capture_action(move |_: &crate::actions::StopGenerating, _, cx| {
-            stop_close(cx);
             cx.stop_propagation();
         })
         .size_full()

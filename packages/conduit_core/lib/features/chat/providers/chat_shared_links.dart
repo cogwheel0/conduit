@@ -122,6 +122,16 @@ ChatLink? chatLinkInMessage(dynamic ref, String text) {
   return server == null ? null : parseChatLink(text, onServer: server.url);
 }
 
+/// The address of [chat]'s page on the Open WebUI server in charge, or null for
+/// one that server has no page for.
+String? chatPageAddress(dynamic ref, Conversation? chat) {
+  if (chat == null || !isKeptInOpenWebUi(chat) || !isLinkedChatId(chat.id)) {
+    return null;
+  }
+  final server = openWebUiServerInCharge(ref);
+  return server == null ? null : joinServerAddress(server.url, '/c/${chat.id}');
+}
+
 /// [parseChatLink] for a shared chat's link alone.
 SharedChatLink? parseSharedChatLink(String text) =>
     switch (parseChatLink(text)) {

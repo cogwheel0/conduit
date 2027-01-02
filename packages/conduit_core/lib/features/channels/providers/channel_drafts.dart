@@ -11,6 +11,7 @@ import '../../../providers/app_providers.dart';
 import '../../../utils/debug_logger.dart';
 import '../../chat/composer/composer_draft_context.dart';
 import '../../chat/composer/composer_draft_store.dart' show draftIsBlank;
+import 'channel_answer_gone.dart' show channelDeletedMessagesProvider;
 
 final channelDraftsProvider = Provider<ChannelDrafts>(ChannelDrafts.new);
 
@@ -24,25 +25,29 @@ class ChannelDrafts {
   /// Beside the boxes' own rows, which go by the ids of channels and messages.
   static const _answers = 'answers';
 
-  /// The next message in [channelId] answers [message], or none. Whether that is
-  /// stored now.
-  Future<bool> answer(String channelId, ChannelMessage? message) async =>
-      await _inTurn('answered-message-not-stored', (drafts) async {
-        await drafts.saveDraft(
-          scope: channelDraftScope(channelId),
-          chatId: _answers,
-          content: message == null
-              ? ''
-              : jsonEncode({
-                  'id': message.id,
-                  'name': ?message.user?.name,
-                  'text': message.previewText,
-                }),
-          updatedAt: clock.now().millisecondsSinceEpoch,
-        );
-        return true;
-      }) ??
-      false;
+  /// The next message in [channelId] answers [message], or none.
+  Future<void> answer(String channelId, ChannelMessage? message) => _inTurn(
+    'answered-message-not-stored',
+    (drafts) => storeAnswer(drafts, channelId, message),
+  );
+
+  /// [answer] as a part of the caller's own write.
+  static Future<void> storeAnswer(
+    ComposerDraftsDao drafts,
+    String channelId,
+    ChannelMessage? message,
+  ) => drafts.saveDraft(
+    scope: channelDraftScope(channelId),
+    chatId: _answers,
+    content: message == null
+        ? ''
+        : jsonEncode({
+            'id': message.id,
+            'name': ?message.user?.name,
+            'text': message.previewText,
+          }),
+    updatedAt: clock.now().millisecondsSinceEpoch,
+  );
 
   /// The message that the words kept for [channelId] answer, as it was then. Without
   /// words there is none.
@@ -101,10 +106,13 @@ class ChannelDrafts {
   );
 
   /// Message [messageId] was deleted: what is written in its thread goes along.
-  Future<void> threadGone(String channelId, String messageId) => _inTurn(
-    'thread-words-not-deleted',
-    (drafts) => drafts.deleteDraft(channelDraftScope(channelId), messageId),
-  );
+  Future<void> threadGone(String channelId, String messageId) {
+    _ref.read(channelDeletedMessagesProvider.notifier).add(messageId);
+    return _inTurn(
+      'thread-words-not-deleted',
+      (drafts) => drafts.deleteDraft(channelDraftScope(channelId), messageId),
+    );
+  }
 
   /// After what the boxes stored by now, and before the database closes.
   Future<T?> _inTurn<T>(

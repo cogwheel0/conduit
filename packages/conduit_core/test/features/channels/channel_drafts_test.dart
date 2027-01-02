@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/database/app_database.dart';
 import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_answer_gone.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
@@ -196,6 +197,10 @@ void main() {
         ..remove('reef/m2')
         ..remove('recording m2'),
     );
+    // A message that answers it, also where no list here has it.
+    final gone = channelAnswerGoneProvider((channelId: 'reef', messageId: 'm2'));
+    app.listen(gone, (_, _) {});
+    check(app.read(gone)).isTrue();
   });
 }
 

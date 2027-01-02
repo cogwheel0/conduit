@@ -574,6 +574,7 @@ class _JobsEmptyState extends StatelessWidget {
             const SizedBox(height: Spacing.md),
             Text(
               l10n.hermesNoSchedulesYet,
+              textAlign: TextAlign.center,
               style: AppTypography.standard.copyWith(
                 color: theme.textPrimary,
                 fontWeight: FontWeight.w600,

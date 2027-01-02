@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
 import 'adaptive_controls.dart';
+import 'large_text_choice.dart';
 import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 
@@ -272,10 +273,7 @@ class _AdaptiveSliderState extends State<AdaptiveSlider> {
             widget.max <= widget.min) {
           return;
         }
-        var along = ((event.localPosition.dx - inset) / travel).clamp(
-          0.0,
-          1.0,
-        );
+        var along = ((event.localPosition.dx - inset) / travel).clamp(0.0, 1.0);
         if (Directionality.of(context) == TextDirection.rtl) along = 1 - along;
         final divisions = widget.divisions;
         if (divisions != null && divisions > 0) {
@@ -298,6 +296,7 @@ class _AdaptiveSliderState extends State<AdaptiveSlider> {
         min: widget.min,
         max: widget.max,
         enabled: widget.onChanged != null,
+        semanticLabel: widget.semanticLabel,
         onChanged: widget.onChanged == null ? (_) {} : _onTouchChanged,
         onChangeStart: _onTouchStart,
         onChangeEnd: _onTouchEnd,
@@ -391,12 +390,6 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       onValueChanged(index);
     }
 
-    IconData? fallbackIcon(dynamic icon) => switch (icon) {
-      final IconData value => value,
-      final String symbol => cupertinoIconForSFSymbol(symbol),
-      _ => null,
-    };
-
     final nativeSymbols = sfSymbols?.map<CNSymbol?>((symbol) {
       if (symbol is String) {
         return CNSymbol(symbol, size: iconSize ?? 20, color: iconColor);
@@ -426,6 +419,28 @@ class AdaptiveSegmentedControl extends StatelessWidget {
       ).hosted;
     }
 
+    final segments = _segments(context, handleSelection);
+    if (sfSymbols != null) return segments;
+    return LargeTextChoice(
+      labels: labels,
+      selectedIndex: selectedIndex,
+      enabled: enabled,
+      semanticLabel: semanticLabel,
+      style: PlatformUiCapabilities.isIOS
+          ? cupertinoSegmentStyle(context)
+          : (Theme.of(context).textTheme.bodySmall ?? const TextStyle())
+                .copyWith(fontSize: 14),
+      onSelected: (index) => handleSelection(index, systemProvidesHaptic: true),
+      segments: segments,
+    );
+  }
+
+  Widget _segments(BuildContext context, ValueChanged<int> handleSelection) {
+    IconData? fallbackIcon(dynamic icon) => switch (icon) {
+      final IconData value => value,
+      final String symbol => cupertinoIconForSFSymbol(symbol),
+      _ => null,
+    };
     final children = <int, Widget>{};
     final icons = sfSymbols;
     dynamic iconAt(int index) =>

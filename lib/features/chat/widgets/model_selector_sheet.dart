@@ -5,6 +5,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utils/model_logos.dart'
@@ -721,10 +722,14 @@ class _ModelGroup extends ConsumerWidget {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: Spacing.xxl),
         child: Center(
-          child: Text(
-            AppLocalizations.of(context)!.noResults,
-            style: context.conduitTheme.bodyMedium?.copyWith(
-              color: context.conduitTheme.textSecondary,
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              AppLocalizations.of(context)!.noResults,
+              textAlign: TextAlign.center,
+              style: context.conduitTheme.bodyMedium?.copyWith(
+                color: context.conduitTheme.textSecondary,
+              ),
             ),
           ),
         ),
@@ -802,6 +807,7 @@ class _ModelGroup extends ConsumerWidget {
         lifecycle?.isLoading == true ||
         (lifecycle?.value?.isBusy(remoteModelId) ?? false);
     final isPinned = pinnedModelIds.contains(model.id);
+    final pinLabel = isPinned ? l10n.unpin : l10n.pin;
 
     return Column(
       children: [
@@ -816,39 +822,48 @@ class _ModelGroup extends ConsumerWidget {
                     materialIcon: isPinned
                         ? Icons.push_pin_outlined
                         : Icons.push_pin_rounded,
-                    label: isPinned ? l10n.unpin : l10n.pin,
+                    label: pinLabel,
                     onSelected: () => onTogglePinnedModel(model.id),
                   ),
                 ]
               : const [],
-          child: ModelListTile(
-            model: model,
-            isSelected: selectedModelId == model.id,
-            isPinned: isPinned,
-            isLoaded: isLoaded,
-            iconUrl: resolveModelIconUrlForModel(api, model),
-            trailing: lifecycleEnabled && profile != null
-                ? OllamaModelActionsButton(
-                    profileId: binding!.profileId,
-                    remoteModelId: remoteModelId,
-                    modelName: model.name,
-                    isLoaded: isLoaded,
-                    isStatusKnown: lifecycle?.hasValue ?? false,
-                    isBusy: isBusy,
-                    currentKeepAlive: profile.ollamaKeepAliveFor(remoteModelId),
-                    supportsLifecycle: lifecycleEnabled,
-                    isCloud: false,
-                    currentThinking: profile.ollamaThinkingFor(remoteModelId),
-                  )
+          child: Semantics(
+            // The menu takes a long press, which not every screen reader offers.
+            customSemanticsActions: canToggle
+                ? {
+                    CustomSemanticsAction(label: pinLabel): () =>
+                        unawaited(onTogglePinnedModel(model.id)),
+                  }
                 : null,
-            onTap: () {
-              if (onPick != null) {
-                onPick(model);
-              } else {
-                applyChatModelPick(ref, model, target: pickTarget);
-              }
-              Navigator.of(context).pop();
-            },
+            child: ModelListTile(
+              model: model,
+              isSelected: selectedModelId == model.id,
+              isPinned: isPinned,
+              isLoaded: isLoaded,
+              iconUrl: resolveModelIconUrlForModel(api, model),
+              trailing: lifecycleEnabled && profile != null
+                  ? OllamaModelActionsButton(
+                      profileId: binding!.profileId,
+                      remoteModelId: remoteModelId,
+                      modelName: model.name,
+                      isLoaded: isLoaded,
+                      isStatusKnown: lifecycle?.hasValue ?? false,
+                      isBusy: isBusy,
+                      currentKeepAlive: profile.ollamaKeepAliveFor(remoteModelId),
+                      supportsLifecycle: lifecycleEnabled,
+                      isCloud: false,
+                      currentThinking: profile.ollamaThinkingFor(remoteModelId),
+                    )
+                  : null,
+              onTap: () {
+                if (onPick != null) {
+                  onPick(model);
+                } else {
+                  applyChatModelPick(ref, model, target: pickTarget);
+                }
+                Navigator.of(context).pop();
+              },
+            ),
           ),
         ),
         if (!isLast)

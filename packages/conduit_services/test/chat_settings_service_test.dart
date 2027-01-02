@@ -34,6 +34,7 @@ import 'package:test/test.dart';
 
 import 'support/core.dart';
 import 'support/fake_owui_auth_server.dart';
+import 'support/until.dart';
 
 /// `chatSettings.*` across an account change, and for the app's new chat.
 void main() {
@@ -794,19 +795,15 @@ void main() {
         const SendTurn(model: 'harbor-model', text: 'Hello', temporary: true),
       )).chatId;
       check(turns.temporary.contains(chatId)).isFalse();
-      final kept = Completer<void>();
-      addTearDown(
-        events.tap((_, _, _) {
-          if (!kept.isCompleted && turns.temporary.contains(chatId)) {
-            kept.complete();
-          }
-        }),
+      final kept = untilPublished(
+        events,
+        () => turns.temporary.contains(chatId),
       );
       final gate = Completer<void>();
       final changing = await heldSave(chatId, gate);
       held.complete();
       await turns.settled(chatId);
-      await kept.future;
+      await kept;
       // The change holds the chat's scope, which would close otherwise.
       turns.forgetIdle(chatId);
       check(turns.hasScope(chatId)).isTrue();

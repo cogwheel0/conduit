@@ -431,7 +431,9 @@ impl ComposerStore {
     /// gone, and the daemon says so.
     pub(super) fn keeps_own_model(&self) -> bool {
         self.chat_id().is_some()
-            || self.models.as_ref().is_some_and(|l| l.revision > 0) && !self.misses_own_model()
+            || self.models.as_ref().is_some_and(|l| l.revision > 0)
+                && !self.misses_own_model()
+                && !self.folder_has_no_model()
     }
 
     /// Whether a turn would name a model: the `@` one, or the model the
@@ -537,6 +539,7 @@ impl ComposerStore {
     /// whether the one its draft is for is offered. Another Hermes connection can
     /// have one of the same id.
     pub(super) fn ask_kept_model(&mut self, cx: &mut Context<Self>) {
+        self.ask_folder_again(cx);
         let Some(key) = self.draft.clone().filter(|key| key.chat_id.is_none()) else {
             return;
         };

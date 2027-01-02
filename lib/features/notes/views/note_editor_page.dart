@@ -1188,11 +1188,13 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
           if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
+          _workEnded();
         },
         onError: (Object error) {
           if (!mounted || !_dictation.finished(stream)) return;
           _dictationRun = null;
           setState(() => _isRecording = false);
+          _workEnded();
           if (error is SpeechAccountChangedException) {
             _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
             return;
@@ -1219,6 +1221,8 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
           otherwise: AppLocalizations.of(context)!.failedToStartDictation,
         ),
       );
+    } finally {
+      if (!_isRecording) _workEnded();
     }
   }
 
@@ -1265,6 +1269,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     if (mounted) {
       setState(() => _isRecording = false);
       ConduitHaptics.selectionClick();
+      _workEnded();
     }
   }
 
@@ -2910,6 +2915,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       }
     } finally {
       _removingFile = false;
+      _workEnded();
     }
   }
 

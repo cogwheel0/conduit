@@ -182,7 +182,8 @@ void main() {
                 messageId: 'a1',
                 code: ConduitErrorCodes.serverError,
                 args: <String, String>{'detail': ' This model needs a plan. '},
-                partialText: 'Half',
+                // And nothing of a marker that is half there.
+                partialText: 'Half\n\n@@@VIZ',
               ),
             ),
             (
@@ -255,7 +256,8 @@ void main() {
                   const TurnDelta(
                     chatId: 'c1',
                     messageId: 'a1',
-                    text: 'Still ',
+                    // And nothing of a drawing that is half there.
+                    text: 'Still\n\n@@@VIZ-START\n<svg>',
                   ),
                 ),
               ],

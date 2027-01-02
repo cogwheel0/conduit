@@ -1058,9 +1058,9 @@ fn install_text_defaults(theme: &ConduitTheme, cx: &mut App) {
         .with_selection(kit.selection)
         .with_code_background(kit.muted)
         .with_border(kit.border)
-        // SPEC: 10 between blocks (Kit's gap is in rems of the window's
-        // 16 pt rem).
-        .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / 16.))
+        // Kit's gap is in rems, and its window root makes one as large as its
+        // own text.
+        .with_paragraph_gap(gpui_kit::rems(PARAGRAPH_GAP / f32::from(kit.font_size)))
         .with_heading(|_| StyleRefinement::default().font_weight(gpui_kit::FontWeight::SEMIBOLD))
         .with_code_block(code_block)
         .with_table(table)

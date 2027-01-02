@@ -51,6 +51,11 @@ class ConduitContextMenuAction {
   /// Chosen: a check mark, which on iOS its icons draw.
   final bool checked;
 
+  /// Opens a field in what the menu is for, which takes the keyboard: it waits until
+  /// the menu is gone. A closing menu of the iPhone's shows that a second time, with
+  /// the same field in it.
+  final bool opensField;
+
   /// Which of a chat's menu items this is, where it is one.
   final ChatPageMoreItem? item;
 
@@ -63,6 +68,7 @@ class ConduitContextMenuAction {
     this.onBeforeClose,
     this.destructive = false,
     this.checked = false,
+    this.opensField = false,
     this.item,
   });
 }
@@ -161,18 +167,22 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
     final contextMenu = CupertinoContextMenu.builder(
       actions: [
         for (final action in widget.actions)
-          CupertinoContextMenuAction(
-            isDestructiveAction: action.destructive,
-            trailingIcon: action.cupertinoIcon,
-            onPressed: () {
-              Navigator.of(context, rootNavigator: true).pop();
-              Future.microtask(() {
-                ConduitHaptics.selectionClick();
-                action.onBeforeClose?.call();
-                action.onSelected();
-              });
-            },
-            child: Text(action.label),
+          Builder(
+            builder: (menu) => CupertinoContextMenuAction(
+              isDestructiveAction: action.destructive,
+              trailingIcon: action.cupertinoIcon,
+              onPressed: () {
+                final route = ModalRoute.of(menu);
+                Navigator.of(context, rootNavigator: true).pop();
+                Future.microtask(() async {
+                  ConduitHaptics.selectionClick();
+                  action.onBeforeClose?.call();
+                  if (action.opensField) await route?.completed;
+                  await action.onSelected();
+                });
+              },
+              child: Text(action.label),
+            ),
           ),
       ],
       builder: (context, animation) {

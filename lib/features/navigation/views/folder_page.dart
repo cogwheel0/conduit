@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'package:conduit_core/services/api_service.dart' show ApiService;
 import 'package:conduit_core/features/direct_connections/providers/direct_mcp_rest.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/features/chat/services/chat_backend_readiness.dart';
@@ -1268,90 +1269,7 @@ class _FolderPageState extends ConsumerState<FolderPage> with UncoveredPage {
   }
 
   Future<void> _showSystemPromptSheet(Folder folder) async {
-    if (Platform.isIOS) {
-      final l10n = AppLocalizations.of(context)!;
-      final api = ref.read(apiServiceProvider);
-      var latestFolder = folder;
-      if (api != null) {
-        try {
-          final detail = await api.getFolderById(folder.id);
-          if (detail != null) {
-            latestFolder = Folder.fromJson(detail);
-          }
-        } catch (_) {}
-      }
-
-      try {
-        final result = await NativeSheetBridge.instance.presentSheet(
-          root: NativeSheetDetailConfig(
-            id: 'folder-system-prompt-sheet',
-            title: l10n.folderSystemPromptTitle(latestFolder.name),
-            subtitle: l10n.folderSystemPromptEditorDescription,
-            confirmActionId: 'save-folder-system-prompt',
-            items: [
-              NativeSheetItemConfig(
-                id: 'folder-system-prompt-value',
-                title: l10n.systemPrompt,
-                subtitle: l10n.enterSystemPrompt,
-                sfSymbol: 'text.bubble',
-                kind: NativeSheetItemKind.multilineTextField,
-                value: _extractFolderSystemPrompt(latestFolder),
-                placeholder: l10n.enterSystemPrompt,
-              ),
-            ],
-          ),
-          rethrowErrors: true,
-        );
-        if (result?.actionId != 'save-folder-system-prompt') {
-          return;
-        }
-        if (!mounted) {
-          return;
-        }
-        if (api == null) {
-          UiUtils.showMessage(
-            context,
-            l10n.unableToConnectServer,
-            isError: true,
-          );
-          return;
-        }
-        final nextData = Map<String, dynamic>.from(
-          latestFolder.data ?? const {},
-        );
-        nextData['system_prompt'] =
-            (result?.values['folder-system-prompt-value'] as String? ?? '')
-                .trim();
-        try {
-          await api.updateFolder(latestFolder.id, data: nextData);
-          final detail = await api.getFolderById(latestFolder.id);
-          final updatedFolder = detail == null
-              ? latestFolder.copyWith(data: nextData, updatedAt: DateTime.now())
-              : Folder.fromJson(detail);
-          ref
-              .read(foldersProvider.notifier)
-              .upsertFolderFromRemote(updatedFolder);
-          if (!mounted) return;
-          UiUtils.showMessage(context, l10n.saved);
-        } catch (error) {
-          if (!mounted) return;
-          UiUtils.showMessage(
-            context,
-            failedOrNotReached(l10n, error, l10n.errorMessage),
-            isError: true,
-          );
-        }
-        return;
-      } catch (_) {
-        if (!mounted) {
-          return;
-        }
-      }
-    }
-
-    if (!mounted) {
-      return;
-    }
+    if (await _NativeFolderPrompt(this, folder).open() || !mounted) return;
 
     final updatedFolder = await ThemedSheets.showCustom<Folder>(
       context: context,
@@ -1905,6 +1823,11 @@ class _FolderSheetFrame extends StatelessWidget {
   }
 }
 
+TextEditingValue _atItsEnd(String text) => TextEditingValue(
+  text: text,
+  selection: TextSelection.collapsed(offset: text.length),
+);
+
 class _FolderEditSheet extends ConsumerStatefulWidget {
   const _FolderEditSheet({required this.folder, this.typed});
 
@@ -1957,14 +1880,16 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
       }
 
       final latestFolder = Folder.fromJson(detail);
+      String? iconOf(Folder folder) =>
+          normalizeFolderIconAlias(folder.meta?['icon']?.toString());
+      // Not over what was typed or chosen meanwhile.
+      if (_nameController.text == _folder.name) {
+        _nameController.value = _atItsEnd(latestFolder.name);
+      }
+      if (_selectedIconAlias == iconOf(_folder)) {
+        _selectedIconAlias = iconOf(latestFolder);
+      }
       _folder = latestFolder;
-      _nameController.text = latestFolder.name;
-      _nameController.selection = TextSelection.collapsed(
-        offset: _nameController.text.length,
-      );
-      _selectedIconAlias = normalizeFolderIconAlias(
-        latestFolder.meta?['icon']?.toString(),
-      );
     } catch (_) {
       if (!mounted) {
         return;
@@ -2202,11 +2127,13 @@ class _FolderSystemPromptSheetState
       }
 
       final latestFolder = Folder.fromJson(detail);
+      // Not over what was typed meanwhile.
+      if (_systemPromptController.text == _extractFolderSystemPrompt(_folder)) {
+        _systemPromptController.value = _atItsEnd(
+          _extractFolderSystemPrompt(latestFolder),
+        );
+      }
       _folder = latestFolder;
-      _systemPromptController.text = _extractFolderSystemPrompt(latestFolder);
-      _systemPromptController.selection = TextSelection.collapsed(
-        offset: _systemPromptController.text.length,
-      );
     } catch (_) {
       if (!mounted) {
         return;

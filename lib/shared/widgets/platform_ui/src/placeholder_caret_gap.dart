@@ -16,14 +16,23 @@ const String _thinSpace = ' ';
 /// start-aligned fields are changed: an end-aligned or centred caret does
 /// not sit at the placeholder's leading edge. Other platforms keep the
 /// string as is.
+///
+/// At a large [textScaler] the placeholder goes without: the space would grow
+/// with the type, and set the first line of several in from the others.
 String placeholderClearOfCaret(
   String placeholder, {
   TextAlign textAlign = TextAlign.start,
   TargetPlatform? platform,
+  TextScaler textScaler = TextScaler.noScaling,
 }) {
   final isIOS = platform == null
       ? PlatformUiCapabilities.isIOS
       : platform == TargetPlatform.iOS;
+  if (isIOS && textScaler.scale(1) > 1.3) {
+    return placeholder.startsWith(_thinSpace)
+        ? placeholder.substring(_thinSpace.length)
+        : placeholder;
+  }
   if (!isIOS ||
       placeholder.isEmpty ||
       placeholder.startsWith(_thinSpace) ||
@@ -37,6 +46,11 @@ String placeholderClearOfCaret(
 String? maybePlaceholderClearOfCaret(
   String? placeholder, {
   TextAlign textAlign = TextAlign.start,
+  TextScaler textScaler = TextScaler.noScaling,
 }) => placeholder == null
     ? null
-    : placeholderClearOfCaret(placeholder, textAlign: textAlign);
+    : placeholderClearOfCaret(
+        placeholder,
+        textAlign: textAlign,
+        textScaler: textScaler,
+      );

@@ -467,6 +467,14 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
       authSnapshot: sender,
     );
 
+    // A Stop while a refusal was read: a temporary chat's message could go out
+    // once more for it.
+    void requireNotStoppedMeanwhile(Response<ResponseBody> refused) {
+      if (stopped && savedChatId.startsWith('local:')) {
+        throw ChatCompletionStopped(refused.requestOptions);
+      }
+    }
+
     var metadataFormat =
         _chatRequestMetadataFormat ?? _ChatRequestMetadataFormat.modernV09;
     if (metadataFormat == _ChatRequestMetadataFormat.legacyPreV09) {
@@ -504,11 +512,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         throw _refusedCompletion(status, refusal, viaTether: viaTether);
       }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
-        // A Stop while the refusal was read: a temporary chat's message could go out
-        // once more for it.
-        if (stopped && savedChatId.startsWith('local:')) {
-          throw ChatCompletionStopped(resp.requestOptions);
-        }
+        requireNotStoppedMeanwhile(resp);
         return _recoverSavedReplyOrThrow(
           status: status,
           refusal: refusal,
@@ -547,6 +551,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         if (continueAnswer) {
           throw _refusedCompletion(status, retryError, viaTether: viaTether);
         }
+        requireNotStoppedMeanwhile(resp);
         return _recoverSavedReplyOrThrow(
           status: status,
           refusal: retryError,

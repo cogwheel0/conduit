@@ -68,6 +68,7 @@
 "native.send" = "Odoslať";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "Žiadne výsledky";
+"native.sheet.pinned" = "Pripnuté";
 "native.sheet.searches" = "Vyhľadávania";
 "native.sheet.sources" = "Zdroje";
 "native.unablePresentDropdown" = "Natívnu rozbaľovaciu ponuku nemožno zobraziť";

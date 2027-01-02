@@ -598,6 +598,24 @@ class ComposerDraftStore {
         (await _database.composerDraftsDao.readDraft(scope, chatId))?.content,
   );
 
+  /// The open edits beside the draft, as [writeEdits] left them.
+  Future<String?> readEdits(String scope, String chatId) =>
+      _queue(() => _database.composerDraftsDao.readEdits(scope, chatId));
+
+  /// Writes what [edits] gives in its turn.
+  Future<void> writeEdits(
+    String scope,
+    String chatId,
+    String Function() edits,
+  ) => _queue(
+    () => _database.composerDraftsDao.saveEdits(
+      scope: scope,
+      chatId: chatId,
+      content: edits(),
+      updatedAt: clock.now().millisecondsSinceEpoch,
+    ),
+  );
+
   Future<String> resolveChatId(String scope, String chatId) =>
       _database.composerDraftsDao.resolveChatId(scope, chatId);
 
@@ -833,15 +851,24 @@ class ComposerDraftStore {
   Future<List<AttachmentQueueData>> uploads() =>
       _database.attachmentQueueDao.getAll();
 
-  Future<void> save(String scope, String chatId, String content) {
+  Future<void> save(
+    String scope,
+    String chatId,
+    String content, {
+    Future<void> Function(ComposerDraftsDao drafts)? along,
+  }) {
     final updatedAt = _stamp();
     return _queue(
-      () => _database.composerDraftsDao.saveDraft(
-        scope: scope,
-        chatId: chatId,
-        content: content,
-        updatedAt: updatedAt,
-      ),
+      () => _database.transaction(() async {
+        final drafts = _database.composerDraftsDao;
+        await drafts.saveDraft(
+          scope: scope,
+          chatId: chatId,
+          content: content,
+          updatedAt: updatedAt,
+        );
+        await along?.call(drafts);
+      }),
     );
   }
 

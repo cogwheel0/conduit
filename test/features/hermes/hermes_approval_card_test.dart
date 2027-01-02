@@ -126,4 +126,33 @@ void main() {
     expect(find.text('Approval Required'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('a long request whose answer did not go out says so in the same '
+      'height', (tester) async {
+    Future<double> height(String? held) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: HermesApprovalCard(
+                state: HermesApprovalState.pending,
+                summary: [for (var i = 0; i < 60; i++) 'rm shed/$i'].join('\n'),
+                held: held,
+                onDecision: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return tester.getSize(find.byType(HermesApprovalCard)).height;
+    }
+
+    final before = await height(null);
+    expect(await height('Not sent.'), before);
+    expect(find.text('Not sent.').hitTestable(), findsOneWidget);
+  });
 }

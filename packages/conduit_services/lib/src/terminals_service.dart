@@ -783,19 +783,15 @@ final class TerminalsService {
   Future<void> endShell(TerminalShellRef request) =>
       _inItsSession(request.handle, (h) async {
         if (!h.server.listsOwnShells(h.features)) return;
-        final service = _service();
-        final scope = await service.scopeOfShell(
+        await endTerminalShell(
+          _service(),
           h.server,
           request.shellId,
           sessionScopeId: h.scopeId,
-        );
-        _requireSession(h.account);
-        if (scope == null) return;
-        await service.endShell(
-          h.server,
-          request.shellId,
-          sessionScopeId: h.scopeId,
-          elsewhere: scope != h.scopeId,
+          isCurrent: () {
+            _requireSession(h.account);
+            return true;
+          },
         );
       });
 

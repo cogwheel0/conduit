@@ -25,6 +25,7 @@ import 'package:conduit_core/features/librechat/providers/librechat_composer_pro
 import 'package:conduit_core/features/librechat/models/librechat_server.dart';
 import 'package:conduit_core/features/librechat/models/librechat_transport.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_model_providers.dart';
+import 'package:conduit_core/features/librechat/providers/librechat_pauses_aside.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_providers.dart';
 import 'package:conduit_core/features/librechat/providers/librechat_sync_providers.dart';
 import 'package:conduit_core/features/librechat/services/librechat_auth_service.dart';
@@ -372,6 +373,9 @@ void main() {
     );
     return (send: send);
   }
+
+  LibreChatPauseAside aside(String id) =>
+      container.read(libreChatPausesAsideProvider).of(id);
 
   /// Answers the question of [asked], on the reply shown last.
   Future<void> answerQuestion(String city) => resolveLibreChatPendingAction(
@@ -2275,26 +2279,9 @@ void main() {
         }
       });
       addTearDown(pauses.close);
-      chat.emit({
-        'event': 'on_pending_action',
-        'data': {
-          'actionId': 'act_2',
-          'conversationId': 'conv-new',
-          'payload': {
-            'type': 'tool_approval',
-            'action_requests': [
-              {'name': 'echo_mcp_everything', 'tool_call_id': 'call_two'},
-            ],
-            'review_configs': [
-              {
-                'tool_call_id': 'call_two',
-                'allowed_decisions': ['approve', 'reject'],
-              },
-            ],
-          },
-        },
-      });
+      chat.emit(_pause('act_2', 'conv-new'));
       await pausedAgain.future;
+      aside('act_2').answers = {'call_act_2': 'typed'};
       check(libreChatPendingActionFor(container, replyId)).isNotNull();
       check(listedAwaiting(row)).isTrue();
       chat.abortHold = Completer<void>();
@@ -2302,6 +2289,7 @@ void main() {
       container.read(stopGenerationProvider)();
       await aborted;
       check(libreChatPendingActionFor(container, replyId)).isNull();
+      check(aside('act_2').answers).isEmpty();
       check(listedAwaiting(row)).isFalse();
       // The reply no longer carries it, so no card (the phone's overlay
       // included) offers it.
@@ -2313,7 +2301,7 @@ void main() {
           container,
           replyId, 'act_2',
           decisions: {
-            'call_two': const LibreChatToolDecisionInput(
+            'call_act_2': const LibreChatToolDecisionInput(
               LibreChatToolDecision.approve,
             ),
           },
@@ -2470,6 +2458,7 @@ void main() {
     test('a pause answered elsewhere while the stream was away loses its '
         'card', () async {
       final (:send) = await asked();
+      aside('act_q').answers = {'call_q': 'typed'};
 
       // The stream drops, and the question is answered in LibreChat's web
       // app meanwhile: the snapshot it comes back with has no pause.
@@ -2490,6 +2479,7 @@ void main() {
         visible().last.metadata?.containsKey(kLibreChatPendingActionKey),
       ).equals(false);
       check(libreChatPendingActionFor(container, visible().last.id)).isNull();
+      check(aside('act_q').answers).isEmpty();
       chat.finish('a-srv', 'Paris it is');
       await send;
     });

@@ -44,7 +44,6 @@ export 'chats_settings_pages.dart'
 export 'models/settings_page.dart';
 export 'preference_settings_pages.dart'
     show
-        settingsAccessibilityPageId,
         settingsAppearancePageId,
         settingsDataPageId,
         settingsPrivacyPageId,

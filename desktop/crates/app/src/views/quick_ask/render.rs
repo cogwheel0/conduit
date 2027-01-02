@@ -96,9 +96,20 @@ impl Render for QuickAskView {
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key_down))
             .map(|d| self.request_keys(d, cx))
-            .on_action(cx.listener(|_, _: &crate::actions::StopGenerating, _, cx| {
-                cx.emit(QuickAskEvent::Hide)
-            }))
+            .map(|d| self.takes_selection(d, cx))
+            // Esc's, or the menu's.
+            .on_action(
+                cx.listener(|this, _: &crate::actions::StopGenerating, _, cx| {
+                    match this.esc_key.pressed() {
+                        true => cx.emit(QuickAskEvent::Hide),
+                        false => this.stop(cx),
+                    }
+                }),
+            )
+            // The main window's button under a Hermes answer that failed.
+            .on_action(|_: &crate::actions::OpenHermesSettings, _, cx| {
+                crate::open_settings(Some(crate::views::settings::Tab::Hermes), cx)
+            })
             .on_action(
                 cx.listener(|_, _: &crate::actions::CloseWindow, _, cx| {
                     cx.emit(QuickAskEvent::Hide)

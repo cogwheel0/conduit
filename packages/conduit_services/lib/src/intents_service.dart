@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:conduit_core/features/chat/views/transcript_actions.dart'
     show messageCopyText;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show spokenAroundPluginDrawings;
 import 'package:conduit_protocol/conduit_protocol.dart';
 
 import 'chats_service.dart';
@@ -103,7 +105,12 @@ final class IntentsService {
         chatId: chatId,
         messageId: accepted.assistantMessageId,
         outcome: outcome,
-        text: _copyable(progress.text),
+        text: _copyable(
+          progress.text,
+          streaming:
+              outcome == IntentAskOutcome.timedOut ||
+              outcome == IntentAskOutcome.failed,
+        ),
         detail: outcome == IntentAskOutcome.failed ? progress.detail : null,
         title: await _titleOf(chatId),
       );
@@ -193,8 +200,12 @@ final class IntentsService {
   }
 
   /// The answer as the Copy action copies it (the phone's and the
-  /// desktop's): no reasoning, no tool-call blocks, entities decoded.
-  static String _copyable(String text) => messageCopyText([text]);
+  /// desktop's): no reasoning, no tool-call blocks, entities decoded. One that
+  /// was cut off within a plugin's drawing ends before it.
+  static String _copyable(String text, {bool streaming = false}) =>
+      messageCopyText([
+        spokenAroundPluginDrawings(text, streaming: streaming),
+      ]);
 }
 
 /// How one answer ended, from `turn.finished`.

@@ -9,6 +9,8 @@ import 'package:conduit_core/features/direct_connections/models/direct_remote_mo
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show TailscaleRefusalReason;
+import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
+    show hermesThoughtsOf;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:test/test.dart';
@@ -56,6 +58,50 @@ void main() {
             .equals(testCase['unchanged'] as bool);
       });
     }
+    test('what was thought in a step without words stands with what was thought before '
+        'the next ones', () {
+      ChatMessage part(String id, String words, [String? thought]) => ChatMessage(
+        id: id,
+        role: 'assistant',
+        content: words,
+        timestamp: DateTime.utc(2026),
+        metadata: {
+          'step': id,
+          if (thought != null)
+            'hermesThoughts': [
+              {'at': 0, 'text': thought},
+            ],
+        },
+      );
+      List<(String, String)> shown(List<ChatMessage> parts) => [
+        for (final part in answerPartsAsShown(parts))
+          (
+            part.metadata?['step'] as String,
+            [for (final it in hermesThoughtsOf(part.metadata)) '${it.at} ${it.text}'].join('|'),
+          ),
+      ];
+      check(
+        shown([
+          part('1', 'Words.', 'One.'),
+          part('2', '', 'Two.'),
+          part('3', ''),
+          part('4', '', 'Four.'),
+          part('5', 'Words.'),
+          part('6', '', 'Six.'),
+          part('7', '', 'Seven.'),
+        ]),
+      ).deepEquals([
+        ('1', '0 One.'),
+        ('2', ''),
+        ('3', ''),
+        ('4', ''),
+        ('5', '0 Two.\n\nFour.'),
+        ('6', ''),
+        ('7', '0 Six.\n\nSeven.'),
+      ]);
+      final still = [part('1', 'Words.', 'One.'), part('2', 'Words.', 'Two.')];
+      check(answerPartsAsShown(still)).deepEquals(still);
+    });
     test('what stands under an answer takes the tools of all its messages, and '
         'stands under the last', () {
       ChatMessage row(String id, String role, [Map<String, dynamic>? marks]) =>

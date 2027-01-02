@@ -18,6 +18,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/scripted_openai.dart';
 import 'support/step_clock.dart';
+import 'support/until.dart';
 
 /// Files held on this computer for a Direct model, in messages that wait in
 /// a queue: they wait where they are held, go with their batch, and are
@@ -38,17 +39,8 @@ void main() {
   late String chatId;
   var sequence = 0;
 
-  Future<void> until(bool Function() ok) {
-    if (ok()) return Future<void>.value();
-    final done = Completer<void>();
-    late final void Function() untap;
-    untap = events.tap((_, _, _) {
-      if (done.isCompleted || !ok() || done.isCompleted) return;
-      done.complete();
-      scheduleMicrotask(untap);
-    });
-    return clock.during(done.future);
-  }
+  Future<void> until(bool Function() ok) =>
+      clock.during(untilPublished(events, ok));
 
   QueueState queue() => turns.queueGet(chatId);
 

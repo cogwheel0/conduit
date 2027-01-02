@@ -2051,6 +2051,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Сообщение, на которое вы отвечаете, удалено",
   "replyingToUser": "Ответ пользователю {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -2305,10 +2306,6 @@
   "slidingSidebarDescription": "Показывает заметки, терминал и каналы над списком чатов, а не вкладками, и на телефоне оставляет часть чата видимой.",
   "settingsPrivacy": "Конфиденциальность",
   "settingsData": "Данные и подключение",
-  "settingsAccessibility": "Универсальный доступ",
-  "settingsReduceMotion": "Уменьшение движения",
-  "settingsAnimationSpeed": "Скорость анимации",
-  "settingsHighContrast": "Высокая контрастность",
   "settingsTransportSignIn": "Войдите в Open WebUI, чтобы изменить режим подключения.",
   "settingsAppearance": "Оформление",
   "settingsAppearanceSubtitle": "Тема, цветовая палитра и язык",
@@ -6064,6 +6061,7 @@
   "nativeChatPageSelectText": "Выбрать текст",
   "nativeChatPageFormula": "Формула",
   "nativeChatPageDiagram": "Диаграмма",
+  "pluginDrawingNotShown": "Плагин создал здесь рисунок. Conduit не может его показать.",
   "contextCompacted": "Контекст сжат",
   "compactingContext": "Сжатие контекста…",
   "contextCompactionFailed": "Не удалось сжать контекст",

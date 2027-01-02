@@ -6,6 +6,8 @@ import 'package:conduit/features/workspace/widgets/workspace_import_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
 
+import '../../../support/asks_before_closing.dart';
+
 void main() {
   group('runWorkspaceImport', () {
     test('records per-item failures without aborting the batch', () async {
@@ -90,6 +92,52 @@ void main() {
   });
 
   group('WorkspaceImportSheet', () {
+    testWidgets('asks before pasted text goes, and not once it is imported', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => WorkspaceImportSheet.show(
+                  context,
+                  title: 'Import models',
+                  importer: (_) async => const WorkspaceImportReport([]),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final sheet = find.byType(WorkspaceImportSheet);
+      Future<void> paste() async {
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('workspace-import-json-field')),
+          '[{"name":"Alpha"}]',
+        );
+        await tester.pump();
+      }
+
+      await paste();
+      await expectSheetAsks(tester, sheet);
+
+      await paste();
+      await tester.tap(find.byKey(const Key('workspace-import-run')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+    });
+
     testWidgets('reports per-item success and failure after running', (
       tester,
     ) async {

@@ -16,6 +16,7 @@ import 'package:test/test.dart';
 import 'support/core.dart';
 import 'support/fake_librechat_chat.dart';
 import 'support/online.dart';
+import 'support/until.dart';
 import 'support/window.dart';
 
 /// A LibreChat chat that a window shows while another device has its server answer
@@ -127,20 +128,8 @@ void main() {
   });
 
   /// Completes once what the window has heard makes [ok] true.
-  Future<void> until(bool Function() ok) {
-    if (ok()) return Future<void>.value();
-    final done = Completer<void>();
-    late final void Function() untap;
-    untap = events.tap(
-      // The window has the event once this one is through.
-      (_, _, _) => scheduleMicrotask(() {
-        if (done.isCompleted || !ok()) return;
-        done.complete();
-        untap();
-      }),
-    );
-    return done.future;
-  }
+  Future<void> until(bool Function() ok) =>
+      untilPublished(events, ok);
 
   Iterable<EventEnvelope> heard(String event) =>
       window.where((envelope) => envelope.event == event);

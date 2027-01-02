@@ -2,8 +2,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' show max;
 
-import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show chatMessageByIdProvider;
 import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/models/chat_message.dart';
@@ -19,6 +17,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
+import '../../chat/widgets/answer_parts.dart';
 
 /// What a Hermes agent wanted to show beside the chat, a line for each, under the
 /// last message of its answer. The
@@ -53,15 +52,7 @@ class _HermesShownLinesState extends ConsumerState<HermesShownLines> {
 
   @override
   Widget build(BuildContext context) {
-    final tools = switch (widget.answerIds) {
-      null => [widget.message.statusHistory],
-      final ids => [
-        for (final id in ids)
-          ?ref.watch(
-            chatMessageByIdProvider(id).select((row) => row?.statusHistory),
-          ),
-      ],
-    };
+    final tools = toolsOfAnswer(ref, widget.message, widget.answerIds);
     if (!listEquals(tools, _tools)) {
       _tools = tools;
       _shown = hermesShown(tools.expand((reported) => reported));

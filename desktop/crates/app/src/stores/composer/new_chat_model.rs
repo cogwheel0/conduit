@@ -87,6 +87,8 @@ enum FolderModel {
         _task: Task<()>,
     },
     Is(String),
+    /// The folder has none of its own: the account's, until the models change.
+    Account(String),
 }
 
 #[derive(Default)]
@@ -95,6 +97,9 @@ pub(super) struct NewChatModel {
     /// elsewhere by hand stays on the last one's.
     by: Option<String>,
     folder: FolderModel,
+    /// The folder is asked once more, as the models changed. What it said stands
+    /// meanwhile.
+    asked_again: Option<Task<()>>,
     /// The account's model went along as the chat turned temporary or back: each
     /// kind has one.
     along: Option<String>,
@@ -121,6 +126,12 @@ pub struct CallGoesTo {
     pub model: Option<String>,
 }
 
+/// Whether `model` is not the account's, nor the Default Model.
+fn is_of_another_service(list: &ModelList, model: &ModelSummary) -> bool {
+    (model.from_device || is_hermes_agent(model))
+        && list.default_id.as_deref() != Some(model.id.as_str())
+}
+
 impl ComposerStore {
     /// The model the new chat names, while this account is offered it. None: the
     /// account's.
@@ -145,7 +156,13 @@ impl ComposerStore {
             begun if self.list_answered() => offered(&begun.id, ModelFrom::Account),
             begun => Some((begun, ModelFrom::Account)),
         };
-        (folders.or_else(begun)).or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
+        let begun = || begun().filter(|(model, _)| !self.is_not_the_folders(list, model));
+        let accounts = || match &chat.folder {
+            FolderModel::Account(id) => offered(id, ModelFrom::Account),
+            _ => None,
+        };
+        (folders.or_else(begun).or_else(accounts))
+            .or_else(|| offered(chat.along.as_ref()?, ModelFrom::Account))
     }
 
     /// What `list` has selected for the chat shown. A new chat whose own list is
@@ -155,9 +172,29 @@ impl ComposerStore {
         let of_a_chat = |asked: &conduit_protocol::ModelListQuery| asked.chat_id.is_some();
         if self.chat_id().is_none() && self.models_for.as_ref().is_some_and(of_a_chat) {
             // That list may be another service's alone.
-            return self.usual_model.model.as_ref();
+            return (self.usual_model.model.as_ref()).filter(|m| !self.is_not_the_folders(list, m));
         }
-        find_model(list, list.selected_id.as_deref()?)
+        find_model(list, list.selected_id.as_deref()?).filter(|m| !self.is_not_the_folders(list, m))
+    }
+
+    /// The new chat is made in a folder, which is the account's, and `model` is of
+    /// another service: picked last in some other chat, it is no choice for this one.
+    /// As the Default Model it is.
+    fn is_not_the_folders(&self, list: &ModelList, model: &ModelSummary) -> bool {
+        self.goes_by_its_folder() && self.chat_id().is_none() && is_of_another_service(list, model)
+    }
+
+    /// The model New Chat is on is no choice for the folder the new chat is made in, and
+    /// no other is known: nothing is sent.
+    pub(super) fn folder_has_no_model(&self) -> bool {
+        self.new_chats_model().is_none()
+            && self.models.as_ref().is_some_and(|list| {
+                (list
+                    .selected_id
+                    .as_deref()
+                    .and_then(|id| find_model(list, id)))
+                .is_some_and(|model| self.is_not_the_folders(list, model))
+            })
     }
 
     /// `list` is about to be shown. What was begun is for the model shown until now.
@@ -277,7 +314,7 @@ impl ComposerStore {
         } else {
             match (self.own_model(), &self.new_chat_model.folder) {
                 (Some(own), _) => Some(own.id.as_str()),
-                (None, FolderModel::Is(id)) => Some(id.as_str()),
+                (None, FolderModel::Is(id) | FolderModel::Account(id)) => Some(id.as_str()),
                 _ => self.new_chat_model.along.as_deref(),
             }
         };
@@ -322,6 +359,10 @@ impl ComposerStore {
             .is_some_and(|begun| Some(&begun.id) != usual);
         match (self.own_model(), self.new_chats_model()) {
             (_, Some((model, ModelFrom::Hand))) => Some(model.id.clone()),
+            // New Chat's pick is not this chat's.
+            (None, _) if matches!(self.new_chat_model.folder, FolderModel::Account(_)) => {
+                Some(String::new())
+            }
             (None, None | Some((_, ModelFrom::Account))) if !own_page && !others => None,
             // A folder's or a handoff's, a pick that is gone, or a folder's page.
             _ => Some(String::new()),
@@ -349,7 +390,12 @@ impl ComposerStore {
             self.new_chat_model.along = None;
             self.go_by_folder(place.folder, cx);
         } else if self.model_from() != ModelFrom::Folder {
-            self.go_by_folder(None, cx);
+            // One of another service that nobody picked here stays out of the account's
+            // folders.
+            let stays = self.model_from() != ModelFrom::Account
+                || !(self.models.as_ref().zip(self.selected_model()))
+                    .is_some_and(|(list, model)| is_of_another_service(list, model));
+            self.go_by_folder(place.folder.filter(|_| !stays), cx);
         }
         self.folder_pair_follows();
         self.refresh_options(cx);
@@ -371,17 +417,31 @@ impl ComposerStore {
         self.new_chat_model.by = folder.clone();
         self.folder_pair_of_another(first);
         self.new_chat_model.folder = FolderModel::None;
+        self.new_chat_model.asked_again = None;
         if let Some(folder) = folder {
-            self.ask_folder_model(folder, cx);
+            let asked = self.ask_folder_model(folder, cx);
+            self.new_chat_model.folder = FolderModel::Asked { _task: asked };
         }
     }
 
-    fn ask_folder_model(&mut self, folder_id: String, cx: &mut Context<Self>) {
+    /// The models changed, or which of them is the default: a folder without a model of
+    /// its own may go by another one of the account's now.
+    pub(super) fn ask_folder_again(&mut self, cx: &mut Context<Self>) {
+        let goes_by_accounts = matches!(
+            self.new_chat_model.folder,
+            FolderModel::None | FolderModel::Account(_)
+        );
+        if let Some(folder) = self.new_chat_model.by.clone().filter(|_| goes_by_accounts) {
+            self.new_chat_model.asked_again = Some(self.ask_folder_model(folder, cx));
+        }
+    }
+
+    fn ask_folder_model(&mut self, folder_id: String, cx: &mut Context<Self>) -> Task<()> {
         let folder = conduit_protocol::FolderRef {
             folder_id: folder_id.clone(),
         };
         let call = self.rpc.call::<methods::FoldersDraftModel>(&folder);
-        let asked = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
             let result = call.await;
             let _ = this.update(cx, |s, cx| {
                 let still =
@@ -389,15 +449,22 @@ impl ComposerStore {
                 let found = match result {
                     Ok(found) if still => {
                         s.take_folder_pair(&found, cx);
-                        found.model_ids.into_iter().next()
+                        match found.model_ids.into_iter().next() {
+                            Some(id) if found.from_account => FolderModel::Account(id),
+                            Some(id) => FolderModel::Is(id),
+                            None => FolderModel::None,
+                        }
                     }
-                    Ok(_) => None,
+                    Ok(_) => FolderModel::None,
                     Err(e) => {
                         log::info!("folders.draftModel: {e}");
-                        None
+                        match std::mem::take(&mut s.new_chat_model.folder) {
+                            last @ FolderModel::Account(_) if still => last,
+                            _ => FolderModel::None,
+                        }
                     }
                 };
-                s.new_chat_model.folder = found.map_or(FolderModel::None, FolderModel::Is);
+                s.new_chat_model.folder = found;
                 if still {
                     s.refresh_options(cx);
                     s.follow_model_options(cx);
@@ -407,7 +474,6 @@ impl ComposerStore {
                 s.release_held(cx);
                 cx.notify();
             });
-        });
-        self.new_chat_model.folder = FolderModel::Asked { _task: asked };
+        })
     }
 }

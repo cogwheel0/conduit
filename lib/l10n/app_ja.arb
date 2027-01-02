@@ -3960,6 +3960,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "返信先のメッセージは削除されました",
   "replyingToUser": "{name} に返信中",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",
@@ -4135,10 +4136,6 @@
   "slidingSidebarDescription": "ノート、ターミナル、チャンネルをタブではなくチャット一覧の上に表示し、スマートフォンではチャットの一部が見えたままになります。",
   "settingsPrivacy": "プライバシー",
   "settingsData": "データと接続",
-  "settingsAccessibility": "アクセシビリティ",
-  "settingsReduceMotion": "視差効果を減らす",
-  "settingsAnimationSpeed": "アニメーション速度",
-  "settingsHighContrast": "コントラストを上げる",
   "settingsTransportSignIn": "接続モードを変更するには、Open WebUI にサインインしてください。",
   "settingsAppearance": "外観",
   "settingsAppearanceSubtitle": "テーマ、カラーパレット、言語",
@@ -7870,6 +7867,7 @@
   "nativeChatPageSelectText": "テキストを選択",
   "nativeChatPageFormula": "数式",
   "nativeChatPageDiagram": "図",
+  "pluginDrawingNotShown": "ここにプラグインが作成した図があります。Conduitでは表示できません。",
   "contextCompacted": "コンテキストを圧縮しました",
   "compactingContext": "コンテキストを圧縮しています…",
   "contextCompactionFailed": "コンテキストを圧縮できませんでした",

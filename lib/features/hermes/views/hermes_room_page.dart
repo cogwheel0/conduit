@@ -9,6 +9,9 @@ import 'package:conduit_core/features/hermes/models/hermes_room.dart';
 import 'package:conduit_core/features/hermes/models/hermes_room_log.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesApiServiceProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
+    show hermesDraftOwnerProvider;
+import 'package:conduit_core/features/hermes/providers/hermes_room_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_room_projection.dart';
@@ -293,6 +296,11 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
     final theme = context.conduitTheme;
     final l10n = AppLocalizations.of(context)!;
     final view = ref.watch(hermesRoomProvider(widget.roomId));
+    final drafts = ref.watch(hermesRoomDraftsProvider);
+    final HermesRoomPlace place = (
+      owner: ref.watch(hermesDraftOwnerProvider) ?? '',
+      roomId: widget.roomId,
+    );
     final room = view.room;
     final driver = view.driver;
     final statuses = room == null
@@ -369,6 +377,9 @@ class _HermesRoomPageState extends ConsumerState<HermesRoomPage>
                   Spacing.sm,
                 ),
                 child: HermesRoomComposer(
+                  key: ValueKey(place),
+                  words: () => drafts.read(place),
+                  onTyped: (words) => drafts.type(place, words),
                   members: room?.members ?? const [],
                   enabled: roomActions.discuss,
                   onSend: _send,

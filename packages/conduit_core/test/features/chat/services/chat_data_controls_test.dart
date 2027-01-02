@@ -412,6 +412,26 @@ void main() {
       },
     );
 
+    test('a transcript leaves out the source of a drawing, a backup keeps '
+        'it', () async {
+      final blob = _branchedBlob();
+      final answer =
+          ((blob['history'] as Map)['messages'] as Map)['a3'] as Map;
+      answer['content'] =
+          'Before.\n\n@@@VIZ-START\n<script>go("<think>")</script>\n@@@VIZ-END'
+          '\n\nAfter.';
+      await seed('c1', _branchedBlob());
+      api.raw['c1'] = _serverEnvelope('c1', blob);
+
+      for (final thinking in [true, false]) {
+        check(
+          await service().exportChatTranscript('c1', thinking: thinking),
+        ).contains('\nBefore.\n\nAfter.\n');
+      }
+      final export = await service().exportChat('c1');
+      check(jsonEncode(export.envelope)).contains('@@@VIZ-START');
+    });
+
     test('a chat that was never sent exports from the device', () async {
       await seedLocalOnly('local:abc');
 

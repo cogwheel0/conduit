@@ -1246,6 +1246,9 @@ pub struct Window {
     /// newly focused element is brought ([`Window::set_focus_reveal_inset`]),
     /// and the focus change last revealed.
     focus_reveal_inset: Option<Pixels>,
+    /// Conduit patch 18: where keys and actions start while the focused
+    /// element isn't drawn ([`Window::set_undrawn_focus_home`]).
+    undrawn_focus_home: Option<FocusHandle>,
     focus_revealed_generation: Option<u64>,
     /// The autoscroll requested is that of the focused element.
     focus_asks: bool,
@@ -2389,6 +2392,7 @@ impl Window {
             element_opacity: 1.0,
             requested_autoscroll: None,
             focus_reveal_inset: None,
+            undrawn_focus_home: None,
             focus_revealed_generation: None,
             focus_asks: false,
             last_text_input_configuration: None,
@@ -4545,6 +4549,14 @@ impl Window {
     /// leaves scrolling alone.
     pub fn set_focus_reveal_inset(&mut self, inset: Option<Pixels>) {
         self.focus_reveal_inset = inset;
+    }
+
+    /// Conduit patch 18: keys and actions start at the element with `home`
+    /// while what has focus isn't drawn, as an item scrolled out of a
+    /// [`crate::List`], or nothing has it. Focus itself stays. `None` (the
+    /// default) starts them at the window's first element.
+    pub fn set_undrawn_focus_home(&mut self, home: Option<FocusHandle>) {
+        self.undrawn_focus_home = home;
     }
 
     /// Conduit patch 3: called from a focused element's prepaint with its
@@ -6846,13 +6858,14 @@ impl Window {
     }
 
     fn focus_node_id_in_rendered_frame(&self, focus_id: Option<FocusId>) -> DispatchNodeId {
+        let tree = &self.rendered_frame.dispatch_tree;
         focus_id
-            .and_then(|focus_id| {
-                self.rendered_frame
-                    .dispatch_tree
-                    .focusable_node_id(focus_id)
+            .and_then(|focus_id| tree.focusable_node_id(focus_id))
+            .or_else(|| {
+                let home = self.undrawn_focus_home.as_ref()?;
+                tree.focusable_node_id(home.id)
             })
-            .unwrap_or_else(|| self.rendered_frame.dispatch_tree.root_node_id())
+            .unwrap_or_else(|| tree.root_node_id())
     }
 
     fn dispatch_action_on_node(

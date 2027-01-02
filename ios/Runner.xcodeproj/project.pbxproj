@@ -17,6 +17,8 @@
 		C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */; };
 		D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */; };
 		F35F044FD211D3634F6E0288 /* NativeWebSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5165282958527840677E7736 /* NativeWebSignInTests.swift */; };
+		EC6AA01E3396BBBE4BB02216 /* NativeSheetLargeTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D658C4702772594B21FD3C4 /* NativeSheetLargeTextTests.swift */; };
+		7B41C0D2E85F4A6690D3E1A7 /* NativeSheetVoiceOverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2E9F13C7D84B0E8F6A41C9 /* NativeSheetVoiceOverTests.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		D2A0B1EC2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */; };
 		335B2768FCE10D53754C5E77 /* PushPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04921B42167D44E7743CEF7 /* PushPresentation.swift */; };
@@ -166,6 +168,8 @@
 		8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttCallAudioTests.swift; sourceTree = "<group>"; };
 		D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOptionsSelectorTests.swift; sourceTree = "<group>"; };
 		5165282958527840677E7736 /* NativeWebSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWebSignInTests.swift; sourceTree = "<group>"; };
+		0D658C4702772594B21FD3C4 /* NativeSheetLargeTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetLargeTextTests.swift; sourceTree = "<group>"; };
+		5A2E9F13C7D84B0E8F6A41C9 /* NativeSheetVoiceOverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetVoiceOverTests.swift; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeIosTtsAudioFileTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -431,6 +435,8 @@
 				8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */,
 				D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */,
 				5165282958527840677E7736 /* NativeWebSignInTests.swift */,
+				0D658C4702772594B21FD3C4 /* NativeSheetLargeTextTests.swift */,
+				5A2E9F13C7D84B0E8F6A41C9 /* NativeSheetVoiceOverTests.swift */,
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
 				D2A0B1ED2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift */,
 			);
@@ -893,6 +899,8 @@
 				C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */,
 				D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */,
 				F35F044FD211D3634F6E0288 /* NativeWebSignInTests.swift in Sources */,
+				EC6AA01E3396BBBE4BB02216 /* NativeSheetLargeTextTests.swift in Sources */,
+				7B41C0D2E85F4A6690D3E1A7 /* NativeSheetVoiceOverTests.swift in Sources */,
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
 				D2A0B1EC2F5E4D6C7B8A9012 /* NativeIosTtsAudioFileTests.swift in Sources */,
 			);

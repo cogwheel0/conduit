@@ -68,6 +68,7 @@
 "native.send" = "Verzenden";
 "native.sheet.code.tab" = "Tab";
 "native.sheet.noResults" = "Geen resultaten";
+"native.sheet.pinned" = "Vastgepind";
 "native.sheet.searches" = "Zoekopdrachten";
 "native.sheet.sources" = "Bronnen";
 "native.unablePresentDropdown" = "Kan native dropdown niet tonen";

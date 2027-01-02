@@ -1262,12 +1262,6 @@ exceptions:
     owner: platform-integration
     reason: "Existing use awaiting migration to the platform UI seam"
     removal: platform-ui-migration
-  - path: lib/shared/services/animation_service.dart
-    package: "package:material_ui/material_ui.dart"
-    count: 1
-    owner: shared-widgets
-    reason: "Existing use awaiting migration to the platform UI seam"
-    removal: platform-ui-migration
   - path: lib/shared/services/brand_service.dart
     package: "package:cupertino_ui/cupertino_ui.dart"
     count: 1

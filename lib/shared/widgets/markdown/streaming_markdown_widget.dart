@@ -111,6 +111,8 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
     this.answerId,
     this.keeper,
     this.enableStreamingTextFade = true,
+    this.isFirst = true,
+    this.isLast = true,
     this.debugTreatAsWidgetTest,
     this.debugRenderInterval,
     this.debugOnCompiledViewMounted,
@@ -146,6 +148,11 @@ class StreamingMarkdownWidget extends ConsumerStatefulWidget {
 
   /// Told while text that ended is not all laid out. Its formulas ask it, too.
   final AnswerKeeper? keeper;
+
+  /// Whether the text begins, and ends, what it is a part of. Where it doesn't, its
+  /// first and last block keep the room they have between two blocks.
+  final bool isFirst;
+  final bool isLast;
 
   /// Controls fading newly appended visible text while streaming.
   ///
@@ -974,8 +981,8 @@ class _StreamingMarkdownWidgetState
       return _buildMarkdownWithCitations(
         document: document,
         stateScopeId: _scopeId,
-        trimLastBlockBottomPadding: true,
-        trimFirstBlockTopPadding: true,
+        trimLastBlockBottomPadding: widget.isLast,
+        trimFirstBlockTopPadding: widget.isFirst,
       );
     }
 
@@ -1001,8 +1008,9 @@ class _StreamingMarkdownWidgetState
               child: _buildMarkdownWithCitations(
                 document: stableParts[index].document,
                 stateScopeId: _stateScopeIdForPart(stableParts[index]),
-                trimLastBlockBottomPadding: index == stableParts.length - 1,
-                trimFirstBlockTopPadding: index == 0,
+                trimLastBlockBottomPadding:
+                    widget.isLast && index == stableParts.length - 1,
+                trimFirstBlockTopPadding: widget.isFirst && index == 0,
               ),
             ),
           ),

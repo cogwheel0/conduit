@@ -629,39 +629,6 @@ void main() {
           });
         }
       }
-
-      for (final (who, shown, firstLater) in [
-        ('a list tries as well, in one order', true, false),
-        ('a list tries as well, in the other', true, true),
-        ('no list is shown', false, false),
-      ]) {
-        test('all of it, the server is asked once at each try, where $who', () async {
-          server.settingsFail = true;
-          final tries = <int>{};
-          final container = ProviderContainer(
-            retry: (count, error) {
-              if (error is! DioException || count > 2) return null;
-              if (count == 2) server.settingsFail = false;
-              final first = tries.add(count);
-              return Duration(milliseconds: first == firstLater ? 2 : 0);
-            },
-            overrides: [terminalServiceProvider.overrideWithValue(service)],
-          );
-          addTearDown(container.dispose);
-          final back = Completer<void>();
-          container.listen(terminalListReadAgainProvider, (_, next) {
-            if (next.value != null && !back.isCompleted) back.complete();
-          });
-          if (shown) {
-            container.listen(terminalAvailableServersProvider, (_, _) {});
-          } else {
-            await expectLater(ask(), throwsA(isA<DioException>()));
-          }
-          await back.future;
-          await pumpEventQueue();
-          expect(server.settingsReads, 4);
-        });
-      }
     });
 
     test('is not read beside a read whose settings failed', () async {

@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
+import 'package:conduit/features/hermes/widgets/hermes_room_info_sheet.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -15,7 +16,10 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/timeline_day_headers.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -37,6 +41,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,6 +51,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_room_info_cases.dart';
+part 'hermes_room_sending_cases.dart';
 
 const _bots = [
   HermesBot(name: 'research', title: 'Research'),
@@ -525,6 +531,48 @@ void main() {
       }
     });
 
+    testWidgets('a room filled in asks before it goes', (tester) async {
+      await pumpSection(
+        tester,
+        capabilities: const HermesRoomCapabilities(driver: true),
+      );
+      final l10n = AppLocalizationsEn();
+      final name = find.byKey(const ValueKey('hermes-room-create-name'));
+      for (final pulled in [false, true]) {
+        Future<void> closes() async {
+          if (pulled) {
+            await tester.flingFrom(
+              tester.getRect(find.byType(SheetHandle)).topCenter +
+                  const Offset(0, 2),
+              const Offset(0, 500),
+              1500,
+            );
+          } else {
+            await tester.tapAt(const Offset(10, 10));
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.byKey(const ValueKey('hermes-rooms-create')));
+        await tester.pumpAndSettle();
+        await tester.enterText(name, 'Planning');
+        await tester.pump();
+        await closes();
+        await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+        await tester.pumpAndSettle();
+        expect(find.text('Planning'), findsOneWidget);
+        await closes();
+        await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+        await tester.pumpAndSettle();
+        expect(name, findsNothing);
+      }
+      await tester.tap(find.byKey(const ValueKey('hermes-rooms-create')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+    });
+
     testWidgets('a picked bot the roster drops is not seated', (tester) async {
       final roster = [..._bots];
       await pumpSection(
@@ -960,6 +1008,7 @@ void main() {
       WidgetTester tester,
       HermesRoomView view, {
       ValueListenable<bool>? inView,
+      AppDatabase? database,
     }) async {
       const page = HermesRoomPage(roomId: 'standup');
       await tester.pumpWidget(
@@ -970,6 +1019,8 @@ void main() {
             ),
             hermesBotsProvider.overrideWith((ref) async => _bots),
             hermesApiServiceProvider.overrideWithValue(null),
+            if (database != null)
+              directLocalDatabaseProvider.overrideWithValue(database),
           ],
           // The router keeps a page of a hidden destination mounted, with
           // its tickers muted.
@@ -1218,87 +1269,36 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('completes @mentions and sends', (tester) async {
-      await pumpRoom(tester, liveView());
-
+    testWidgets('what is typed stays in its room', (tester) async {
       final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'Hi @sc');
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('hermes-room-mention-scout')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('hermes-room-mention-scout')));
-      await tester.pump();
-      expect(find.text('Hi @scout '), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      check(room.sent).deepEquals(['Hi @scout']);
-      expect(find.text('Hi @scout '), findsNothing);
-
-      await unmount(tester);
-    });
-
-    testWidgets(
-      'a message stands in the room at the press, and the next can be '
-      'sent meanwhile',
-      (tester) async {
-        await pumpRoom(tester, liveView());
-        room.sendGate = Completer<void>();
-        final field = find.byKey(const ValueKey('hermes-room-composer'));
-        for (final text in ['First', 'Second']) {
-          await tester.enterText(field, text);
-          await tester.pump();
-          await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-          await tester.pump();
-          check(
-            tester
-                .widget<EditableText>(
-                  find.descendant(
-                    of: field,
-                    matching: find.byType(EditableText),
-                  ),
-                )
-                .controller
-                .text,
-          ).equals('');
-        }
-        check(room.sent).deepEquals(['First', 'Second']);
-
-        final unsent = [
-          for (final text in room.sent)
-            HermesRoomUnsent(
-              send: HermesRoomSend(text: text),
-              at: DateTime(2026),
-            ),
-        ];
-        room.show(room.view.copyWith(unsent: unsent));
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      Future<void> shown(String words) async {
+        await pumpRoom(tester, liveView(), database: database);
+        await tester.runAsync(pumpEventQueue);
         await tester.pump();
-        expect(find.text('First'), findsOneWidget);
-        expect(find.text('Second'), findsOneWidget);
-        expect(find.text('Retry'), findsNothing);
-        await unmount(tester);
-      },
-    );
+        check(tester.widget<AdaptiveTextField>(field).controller!.text)
+            .equals(words);
+      }
 
-    testWidgets("a message that wasn't sent says why, and goes again", (
-      tester,
-    ) async {
-      await pumpRoom(tester, liveView());
-      final failed = HermesRoomUnsent(
-        send: HermesRoomSend(text: 'Ship it'),
-        at: DateTime(2026),
-        state: HermesRoomSendState.failed,
-        reason: 'The room is full.',
-      );
-      room.show(room.view.copyWith(unsent: [failed]));
-      await tester.pump();
-      expect(find.text('Not sent · The room is full.'), findsOneWidget);
-      await tester.tap(find.text('Retry'));
-      check(room.again).deepEquals([failed.id]);
+      await shown('');
+      await tester.enterText(field, 'Half a plan');
+      await tester.runAsync(pumpEventQueue);
+      await unmount(tester);
+      await shown('Half a plan');
+      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
+      await tester.runAsync(pumpEventQueue);
+      check(room.sent).deepEquals(['Half a plan']);
+      await unmount(tester);
+      await shown('');
       await unmount(tester);
     });
+
+    _roomSendingTests(
+      (tester) => pumpRoom(tester, liveView()),
+      () => room,
+      unmount,
+    );
 
     testWidgets('stops reading the room while it is out of sight, and is '
         'not the room showing meanwhile', (tester) async {
