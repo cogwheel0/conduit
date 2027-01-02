@@ -809,8 +809,11 @@ impl NotePane {
         }
         let rests = self.rest_left(cx).is_none();
         match found.note {
-            // Words that the server refused are the ones shown: said at once.
-            Some(detail) if rests || detail.unsent_draft => self.adopt_quietly(detail, cx),
+            // Words that the server refused are the ones shown: said at once. And a page
+            // that may not be edited any more isn't written on in.
+            Some(detail) if rests || detail.unsent_draft || !detail.summary.can_edit => {
+                self.adopt_quietly(detail, cx)
+            }
             Some(detail) => self.take_files(detail, cx),
             // Read again after the rest: written on in, its text is kept as a
             // new note.

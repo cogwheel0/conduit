@@ -97,34 +97,39 @@ fn send(stores: Stores, rpc: Rpc, changes: Changes, cx: &mut App) {
     let of = rooms.read(cx).room_key(&changes.room_id);
     let opened = stores.hermes_admin.read(cx).opened();
     cx.spawn(async move |cx: &mut AsyncApp| {
+        // Why, and whether that was of more than the name.
         let mut refused = None;
-        let name_alone = changes.context.is_none();
+        let mut name = changes.before.clone();
         if let Some(rename) = &changes.rename {
             match rpc.call::<methods::HermesRoomsRename>(rename).await {
                 Ok(room) => {
+                    name = room.name.clone();
                     cx.update(|cx| rooms.update(cx, |h, cx| h.patch_listed(room, asked_in, cx)));
                 }
-                Err(e) => refused = Some(e),
+                Err(e) => refused = Some((e, false)),
             }
         }
         if let Some(context) = &changes.context
             && let Err(e) = rpc.call::<methods::HermesRoomsSaveContext>(context).await
         {
-            refused.get_or_insert(e);
+            refused = Some((refused.map_or(e, |(e, _)| e), true));
         }
         cx.update(|cx| {
             let l = cx.l10n().clone();
-            let Some(e) = refused else {
-                if !name_alone {
+            let Some((e, of_more)) = refused else {
+                if changes.context.is_some() {
                     tell(&stores, &opened, NoticeLevel::Info, l.saved(), cx);
                 }
                 return;
             };
             log::warn!("hermes room save: {e}");
-            let text = if name_alone {
-                l.desktop_hermes_room_rename_refused(&changes.before)
+            let text = if of_more {
+                let mut lines = vec![name, l.artifact_save_failed()];
+                let why = e.args.get("detail").filter(|why| !why.trim().is_empty());
+                lines.extend(why.map(|why| l.hermes_room_refused(why)));
+                lines.join("\n")
             } else {
-                format!("{}\n{}", changes.before, failure_text(&e, &l))
+                l.desktop_hermes_room_rename_refused(&name)
             };
             let again = stores.clone();
             let say = move |cx: &mut App| {
@@ -291,6 +296,41 @@ mod tests {
             vcx.update(|_, cx| sheet::dismiss(cx));
             vcx.run_until_parked();
         }
+    }
+
+    /// The new name is taken and what the room is for refused: the notice says what
+    /// happened, of the room as it is called now.
+    #[gpui_kit::test]
+    fn what_was_refused_is_said_of_the_room_by_its_name(cx: &mut TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        daemon.returns::<methods::HermesRoomsWatch>(room());
+        let renamed = serde_json::json!({"id": "r1", "name": "Seed swap"});
+        daemon.returns::<methods::HermesRoomsRename>(serde_json::from_value(renamed).unwrap());
+        let mut refusal = conduit_daemon::protocol::error("server.error", "no");
+        (refusal.args).insert("detail".into(), "The purpose is too long.".into());
+        daemon.once::<methods::HermesRoomsSaveContext>(Err(refusal));
+        stores.hermes_rooms.update(vcx, |h, cx| {
+            h.show(Some("r1"), cx);
+            h.on_event(&Event::HermesRoomsChanged(room()), cx);
+        });
+        vcx.update(|window, cx| open_info(stores.clone(), "r1", true, window, cx));
+        vcx.run_until_parked();
+        let info = open(vcx).expect("Room Info");
+        info.update_in(vcx, |s, window, cx| {
+            s.type_into("name", "Seed swap", window, cx);
+            s.type_into("purpose", "Swap the seeds", window, cx);
+            s.save(window, cx);
+        });
+        vcx.run_until_parked();
+        let said = (stores.toasts).read_with(vcx, |t, _| t.toasts.last().unwrap().message.clone());
+        assert_eq!(
+            said.lines().collect::<Vec<_>>(),
+            [
+                "Seed swap",
+                "A change wasn't saved.",
+                "Hermes refused: The purpose is too long.",
+            ]
+        );
     }
 
     /// A name refused, and settings saved, are told under the room's own connection.

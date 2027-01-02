@@ -192,7 +192,12 @@ impl ProfilePane {
             async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
                 let result = call.await;
                 let _ = this.update_in(cx, |s, window, cx| match result {
-                    Ok(profile) => s.show(profile, Some(&asked), window, cx),
+                    Ok(mut profile) => {
+                        if s.status_out {
+                            s.keep_status(&mut profile);
+                        }
+                        s.show(profile, Some(&asked), window, cx)
+                    }
                     Err(e) => {
                         log::warn!("profile.get: {e}");
                         s.load_failed = true;
@@ -260,6 +265,14 @@ impl ProfilePane {
         }
         self.profile = Some(profile);
         cx.notify();
+    }
+
+    /// The status shown stays over the one in `profile`, which can be from before it.
+    fn keep_status(&self, profile: &mut ProfileDto) {
+        if let Some(shown) = &self.profile {
+            profile.status_emoji = shown.status_emoji.clone();
+            profile.status_message = shown.status_message.clone();
+        }
     }
 
     /// The gender pop-up's choice.
@@ -414,7 +427,8 @@ impl ProfilePane {
     ) {
         self.busy = false;
         match result {
-            Ok(profile) => {
+            Ok(mut profile) => {
+                self.keep_status(&mut profile);
                 // A photo change leaves the details' fields alone.
                 let asked = (target == Target::Details).then_some(sent);
                 self.show(profile, asked, window, cx);
@@ -969,6 +983,7 @@ mod tests {
     use super::*;
     use crate::stores::rpc::fake::FakeDaemon;
 
+    mod answers;
     mod next_account;
 
     #[gpui_kit::test]
