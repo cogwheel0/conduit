@@ -98,8 +98,6 @@ class AccessibleFormField extends StatelessWidget {
               children: [
                 Text(
                   label!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: AppTypography.standard.copyWith(
                     fontWeight: FontWeight.w500,
                     color: context.conduitTheme.textPrimary,
@@ -213,6 +211,66 @@ class AccessibleFormField extends StatelessWidget {
       color: theme.textPrimary,
       fontWeight: FontWeight.w400,
     );
+    // As iOS Settings does it: at a large text size the two are not side by side.
+    final stacks = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    // In an iOS settings list, required fields are conveyed by validation and Save
+    // availability. Red asterisks make the row read like a web form and add visual
+    // noise.
+    final name = ExcludeSemantics(
+      child: Text(
+        label!,
+        maxLines: stacks ? null : 2,
+        overflow: stacks ? null : TextOverflow.ellipsis,
+        style: labelStyle,
+      ),
+    );
+    final value = Row(
+      children: [
+        Expanded(
+          child: Semantics(
+            label: _spokenName(context),
+            hint: _spokenHint,
+            textField: true,
+            isRequired: isRequired ? true : null,
+            child: _buildInput(
+              context,
+              textAlign: showLabel && !stacks ? TextAlign.end : TextAlign.start,
+              inputStyle:
+                  style ??
+                  AppTypography.bodyMediumStyle.copyWith(
+                    color: theme.textPrimary,
+                  ),
+              inputPadding: EdgeInsetsDirectional.only(
+                end: suffixIcon == null ? 0 : Spacing.sm,
+                top: Spacing.md,
+                bottom: Spacing.md,
+              ),
+              materialDecoration: const InputDecoration(
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+              ),
+              cupertinoBoxDecoration: const BoxDecoration(
+                color: Colors.transparent,
+              ),
+            ),
+          ),
+        ),
+        if (suffixIcon != null)
+          SizedBox(
+            width: IconSize.small,
+            height: TouchTarget.minimum,
+            child: OverflowBox(
+              minWidth: TouchTarget.minimum,
+              maxWidth: TouchTarget.minimum,
+              minHeight: TouchTarget.minimum,
+              maxHeight: TouchTarget.minimum,
+              child: suffixIcon,
+            ),
+          ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -221,88 +279,39 @@ class AccessibleFormField extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: TouchTarget.comfortable),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-            // Like iOS Settings, the label keeps its natural width (capped so
-            // a long label cannot starve the value) and the value takes the
-            // rest; a fixed split truncated labels such as "Connection name".
-            child: LayoutBuilder(
-              builder: (context, constraints) => Row(
-                children: [
-                  if (showLabel) ...[
-                    ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth: _iosSettingsRowLabelMaxWidth(
-                          constraints.maxWidth,
-                          iosLabelFlex: iosLabelFlex,
-                        ),
+            child: stacks && showLabel
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: Spacing.md),
+                        child: name,
                       ),
-                      // In an iOS settings list, required fields are conveyed
-                      // by validation and Save availability. Red asterisks make
-                      // the row read like a web form and add visual noise.
-                      child: ExcludeSemantics(
-                        child: Text(
-                          label!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: labelStyle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: Spacing.md),
-                  ],
-                  Expanded(
-                    child: Row(
+                      value,
+                    ],
+                  )
+                // Like iOS Settings, the label keeps its natural width (capped so
+                // a long label cannot starve the value) and the value takes the
+                // rest; a fixed split truncated labels such as "Connection name".
+                : LayoutBuilder(
+                    builder: (context, constraints) => Row(
                       children: [
-                        Expanded(
-                          child: Semantics(
-                            label: _spokenName(context),
-                            hint: _spokenHint,
-                            textField: true,
-                            isRequired: isRequired ? true : null,
-                            child: _buildInput(
-                              context,
-                              textAlign: showLabel
-                                  ? TextAlign.end
-                                  : TextAlign.start,
-                              inputStyle:
-                                  style ??
-                                  AppTypography.bodyMediumStyle.copyWith(
-                                    color: theme.textPrimary,
-                                  ),
-                              inputPadding: EdgeInsetsDirectional.only(
-                                end: suffixIcon == null ? 0 : Spacing.sm,
-                                top: Spacing.md,
-                                bottom: Spacing.md,
-                              ),
-                              materialDecoration: const InputDecoration(
-                                border: InputBorder.none,
-                                enabledBorder: InputBorder.none,
-                                focusedBorder: InputBorder.none,
-                                contentPadding: EdgeInsets.zero,
-                              ),
-                              cupertinoBoxDecoration: const BoxDecoration(
-                                color: Colors.transparent,
+                        if (showLabel) ...[
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: _iosSettingsRowLabelMaxWidth(
+                                constraints.maxWidth,
+                                iosLabelFlex: iosLabelFlex,
                               ),
                             ),
+                            child: name,
                           ),
-                        ),
-                        if (suffixIcon != null)
-                          SizedBox(
-                            width: IconSize.small,
-                            height: TouchTarget.minimum,
-                            child: OverflowBox(
-                              minWidth: TouchTarget.minimum,
-                              maxWidth: TouchTarget.minimum,
-                              minHeight: TouchTarget.minimum,
-                              maxHeight: TouchTarget.minimum,
-                              child: suffixIcon,
-                            ),
-                          ),
+                          const SizedBox(width: Spacing.md),
+                        ],
+                        Expanded(child: value),
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
           ),
         ),
         if (hasExternalError)

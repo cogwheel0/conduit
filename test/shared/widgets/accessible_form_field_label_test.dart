@@ -3,6 +3,7 @@ import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,53 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );
+
+  for (final inRow in [false, true]) {
+    testWidgets(
+      'at a large text size a label ${inRow ? 'of a settings row' : 'over its field'} '
+      'is shown whole, above the value',
+      (tester) async {
+        const label = 'Legacy Session Token';
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.light(TweakcnThemes.t3Chat),
+            home: Scaffold(
+              body: MediaQuery(
+                data: const MediaQueryData(textScaler: TextScaler.linear(3.1)),
+                child: Center(
+                  child: SizedBox(
+                    width: 300,
+                    child: AccessibleFormField(
+                      label: label,
+                      iosSettingsRow: inRow,
+                      controller: TextEditingController(text: 'acorn'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final words = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(words.didExceedMaxLines, isFalse);
+        expect(words.size.height, greaterThan(2 * 16 * 3.1));
+        expect(
+          tester.getRect(find.text(label)).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byType(EditableText)).top),
+        );
+        expect(tester.takeException(), isNull);
+      },
+      variant: const TargetPlatformVariant({
+        TargetPlatform.android,
+        TargetPlatform.iOS,
+      }),
+    );
+  }
 
   /// Every named node of a form with one field, in order.
   Future<List<SemanticsNode>> pumpField(WidgetTester tester) async {

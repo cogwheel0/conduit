@@ -115,9 +115,14 @@ List<CredentialSpan> _options(String text) {
   for (final words in CommandText(text).commands()) {
     final runs = runsItsWords(words);
     _hideOptions(words, (word, from, {bool assigned = false}) {
-      final value = word.valueFrom(from, runs: runs, assigned: assigned);
-      if (value == null || _isMarked(text, value.start)) return;
-      spans.add((start: value.start, end: value.end, written: _marker));
+      for (final value in word.valueFrom(
+        from,
+        runs: runs,
+        assigned: assigned,
+      )) {
+        if (_isMarked(text, value.start)) continue;
+        spans.add((start: value.start, end: value.end, written: _marker));
+      }
     });
   }
   spans.sort((a, b) => a.start.compareTo(b.start));
@@ -238,7 +243,17 @@ const _programs = {'curl', 'http', 'https', 'xh', 'gh', 'wget', 'sshpass'};
 
 const _runners = {
   'sudo', 'doas', 'env', 'time', 'nohup', 'exec', 'command', 'timeout', //
-  'xargs', 'watch', 'then', 'do', 'else', 'if', 'while', 'until', '!', '{',
+  'xargs',
+  'nice',
+  'watch',
+  'then',
+  'do',
+  'else',
+  'if',
+  'while',
+  'until',
+  '!',
+  '{',
   'docker', 'podman', 'kubectl', 'nix',
 };
 
