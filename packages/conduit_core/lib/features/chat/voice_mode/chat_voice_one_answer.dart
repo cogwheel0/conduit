@@ -72,7 +72,9 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
     if (_playedSpeechChunks.isNotEmpty) {
       return _playedSpeechChunks.values.toList();
     }
-    final chunks = _textToSpeech!.splitReplyForSpeech(state.assistantPreview);
+    final chunks = _textToSpeech!.splitReplyForSpeech(
+      _callState.assistantPreview,
+    );
     final index = _activeAssistantSpeechChunkIndex;
     final end = playedOut || index < 0 || index >= chunks.length
         ? chunks.length
