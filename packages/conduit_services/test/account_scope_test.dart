@@ -166,7 +166,7 @@ void main() {
       pages.open(
         'window',
         const SettingsPageOpen(
-          pageId: 'accessibility',
+          pageId: 'chats',
           platform: SettingsPlatform.ios,
           kinds: [SettingsRowKind.toggle],
         ),
@@ -174,12 +174,15 @@ void main() {
       await pages.act(
         'window',
         const SettingsPageAct(
-          pageId: 'accessibility',
-          rowId: 'high-contrast',
+          pageId: 'chats',
+          rowId: 'disable-haptics-streaming',
           value: SettingsValue(flag: true),
         ),
       );
-      expect(container.read(appSettingsProvider).highContrast, isTrue);
+      expect(
+        container.read(appSettingsProvider).disableHapticsWhileStreaming,
+        isTrue,
+      );
     });
   }
 

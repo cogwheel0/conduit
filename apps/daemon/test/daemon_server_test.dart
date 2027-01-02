@@ -246,7 +246,6 @@ void main() {
     for (final (id, row, value) in [
       ('privacy', 'temporary-chat-default', const SettingsValue(flag: true)),
       ('data', 'advanced-features', const SettingsValue(flag: true)),
-      ('accessibility', 'reduce-motion', const SettingsValue(flag: true)),
       ('appearance', 'theme-light', const SettingsValue(text: 'dark')),
     ]) {
       for (final peer in [actor, watcher]) {

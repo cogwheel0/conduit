@@ -3,7 +3,7 @@ import 'dart:ui' show SemanticsAction, Tristate;
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_bridge.dart';
 import 'package:conduit/features/settings/pages/core_settings_pages.dart'
-    show nativeSheetDetailOf, settingsClientFor;
+    show nativeSheetDetailOf;
 import 'package:conduit/features/settings/settings_controller.dart';
 import 'package:conduit/features/settings/settings_pages.dart';
 import 'package:conduit/features/settings/views/settings_page_view.dart';

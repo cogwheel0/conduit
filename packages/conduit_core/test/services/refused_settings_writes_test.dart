@@ -22,8 +22,6 @@ typedef _Set = Future<void> Function(AppSettingsNotifier settings);
 
 /// Each setter of the settings, with a value other than the default.
 final _settings = <String, _Set>{
-  'reduceMotion': (s) => s.setReduceMotion(true),
-  'animationSpeed': (s) => s.setAnimationSpeed(1.5),
   'hapticsWhileStreaming': (s) => s.setDisableHapticsWhileStreaming(true),
   'citationShowTitles': (s) => s.setCitationShowTitles(true),
   'citationBackground': (s) => s.setCitationBackground(false),
@@ -45,7 +43,6 @@ final _settings = <String, _Set>{
   'modelNameInComposer': (s) => s.setShowModelNameInComposer(true),
   'hermesScheduledSessions': (s) => s.setHermesShowScheduledSessions(false),
   'hermesGroupByProject': (s) => s.setHermesGroupByProject(true),
-  'highContrast': (s) => s.setHighContrast(true),
   'slidingSidebar': (s) => s.setSlidingSidebarEnabled(true),
   'darkMode': (s) => s.setDarkMode(false),
   'defaultModel': (s) => s.setDefaultModel('fern'),
@@ -256,12 +253,12 @@ void main() {
     final settings = container.read(appSettingsProvider.notifier);
     final held = Completer<void>();
     device
-      ..slow = (PreferenceKeys.reduceMotion, held)
-      ..refused = PreferenceKeys.highContrast;
+      ..slow = (PreferenceKeys.disableHapticsWhileStreaming, held)
+      ..refused = PreferenceKeys.voiceHoldToTalk;
     // Saves every setting, one after the other, and is at the first.
     final speed = settings.setTtsSpeed(2);
     await pumpEventQueue();
-    await check(settings.setHighContrast(true)).throws<StateError>();
+    await check(settings.setVoiceHoldToTalk(true)).throws<StateError>();
     check(shown()).equals(const AppSettings(ttsSpeed: 2));
     device.refused = null;
     held.complete();
@@ -276,9 +273,9 @@ void main() {
     final settings = container.read(appSettingsProvider.notifier);
     final held = Completer<void>();
     device
-      ..slow = (PreferenceKeys.highContrast, held)
-      ..refused = PreferenceKeys.highContrast;
-    final refused = settings.setHighContrast(true);
+      ..slow = (PreferenceKeys.voiceHoldToTalk, held)
+      ..refused = PreferenceKeys.voiceHoldToTalk;
+    final refused = settings.setVoiceHoldToTalk(true);
     device
       ..slow = null
       ..refused = null;
