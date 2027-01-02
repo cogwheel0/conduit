@@ -19,7 +19,7 @@ use std::ptr::null_mut;
 use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
-use block2::RcBlock;
+use block2::{Block, RcBlock};
 use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyObject, Bool};
 use objc2::{class, msg_send};
@@ -261,13 +261,7 @@ impl Mic {
                     let _ = tx.send(WorkerMsg::Audio { samples, rate });
                 }
             });
-            let _: () = msg_send![
-                input,
-                installTapOnBus: 0usize,
-                bufferSize: 4096u32,
-                format: format,
-                block: &*block
-            ];
+            tap(input, 4096, format, &block).map_err(InputError::Unavailable)?;
             self.tapped = true;
             let _: () = msg_send![&*self.engine, prepare];
             let mut error: *mut AnyObject = null_mut();
@@ -292,6 +286,45 @@ impl Mic {
                 self.tapped = false;
             }
         }
+    }
+}
+
+/// Taps `node`'s first output. Before macOS 27 a tap that can't be made, as where the input
+/// moves after `format` was read, raises and ends the app; since then it is an error.
+///
+/// # Safety
+/// `node` is an `AVAudioNode` and `format` an `AVAudioFormat` of its, or null, on the thread
+/// that owns their engine.
+pub(crate) unsafe fn tap(
+    node: *mut AnyObject,
+    frames: u32,
+    format: *mut AnyObject,
+    block: &Block<dyn Fn(*mut AnyObject, *mut AnyObject)>,
+) -> Result<(), String> {
+    // SAFETY: the caller's; AVFAudio copies the block.
+    unsafe {
+        let says_no = objc2::sel!(installTapOnBus:bufferSize:format:error:block:);
+        let responds: bool = msg_send![node, respondsToSelector: says_no];
+        if !responds {
+            let _: () = msg_send![
+                node,
+                installTapOnBus: 0usize,
+                bufferSize: frames,
+                format: format,
+                block: block
+            ];
+            return Ok(());
+        }
+        let mut error: *mut AnyObject = null_mut();
+        let tapped: bool = msg_send![
+            node,
+            installTapOnBus: 0usize,
+            bufferSize: frames,
+            format: format,
+            error: &mut error,
+            block: block
+        ];
+        if tapped { Ok(()) } else { Err(describe(error)) }
     }
 }
 
@@ -603,5 +636,76 @@ pub(crate) fn describe(error: *mut AnyObject) -> String {
     unsafe {
         let text: Option<Retained<NSString>> = msg_send![error, localizedDescription];
         text.map(|t| t.to_string()).unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// On an engine that renders by hand and has no device: nothing here opens a microphone.
+    #[test]
+    fn a_tap_that_is_refused_is_an_error_and_the_first_one_goes_on() {
+        // SAFETY: AVFAudio on this thread, which owns the engine. It renders by hand before
+        // any of its nodes is asked for.
+        unsafe {
+            let engine: Retained<AnyObject> = msg_send![class!(AVAudioEngine), new];
+            let format: Allocated<AnyObject> = msg_send![class!(AVAudioFormat), alloc];
+            let format: Retained<AnyObject> = msg_send![
+                format,
+                initStandardFormatWithSampleRate: 48_000f64,
+                channels: 1u32
+            ];
+            let mut error: *mut AnyObject = null_mut();
+            // AVAudioEngineManualRenderingModeOffline.
+            let by_hand: bool = msg_send![
+                &*engine,
+                enableManualRenderingMode: 0isize,
+                format: &*format,
+                maximumFrameCount: 4096u32,
+                error: &mut error
+            ];
+            assert!(by_hand, "{}", describe(error));
+            let player: Retained<AnyObject> = msg_send![class!(AVAudioPlayerNode), new];
+            let _: () = msg_send![&*engine, attachNode: &*player];
+            let mixer: *mut AnyObject = msg_send![&*engine, mainMixerNode];
+            let _: () = msg_send![&*engine, connect: &*player, to: mixer, format: &*format];
+            let node = Retained::as_ptr(&player).cast_mut();
+            let says_no = objc2::sel!(installTapOnBus:bufferSize:format:error:block:);
+            let responds: bool = msg_send![node, respondsToSelector: says_no];
+
+            let (heard, hears) = std::sync::mpsc::channel();
+            let first = RcBlock::new(move |_: *mut AnyObject, _: *mut AnyObject| {
+                let _ = heard.send(());
+            });
+            tap(node, 4096, null_mut(), &first).expect("the first tap");
+            // A node takes one only. Before macOS 27 a second one ends the process.
+            if responds {
+                let second = RcBlock::new(|_: *mut AnyObject, _: *mut AnyObject| {});
+                let refused = tap(node, 4096, null_mut(), &second);
+                assert!(refused.is_err_and(|why| !why.is_empty()));
+            }
+
+            let started: bool = msg_send![&*engine, startAndReturnError: &mut error];
+            assert!(started, "{}", describe(error));
+            let _: () = msg_send![&*player, play];
+            let buffer: Allocated<AnyObject> = msg_send![class!(AVAudioPCMBuffer), alloc];
+            let buffer: Retained<AnyObject> = msg_send![
+                buffer,
+                initWithPCMFormat: &*format,
+                frameCapacity: 4096u32
+            ];
+            for _ in 0..12 {
+                let _: isize = msg_send![
+                    &*engine,
+                    renderOffline: 4096u32,
+                    toBuffer: &*buffer,
+                    error: &mut error
+                ];
+            }
+            let first_goes_on = hears.recv_timeout(std::time::Duration::from_secs(5));
+            let _: () = msg_send![&*engine, stop];
+            assert!(first_goes_on.is_ok());
+        }
     }
 }
