@@ -6,6 +6,7 @@
 //! this is where one that was left is found and ended. Opened from the
 //! terminal's toolbar.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use chrono::Local;
@@ -51,6 +52,8 @@ pub struct ShellsSheet {
     pub listed: Listed,
     /// Shells begun elsewhere, or by others, may run and aren't listed.
     only_begun_here: bool,
+    /// The shells being ended, which aren't shown.
+    ending: HashSet<String>,
     /// Bumped by each read: an older one's answer is dropped.
     round: u64,
     focus: FocusHandle,
@@ -131,6 +134,7 @@ impl ShellsSheet {
             failed: false,
             listed: Listed::Loading,
             only_begun_here: false,
+            ending: HashSet::new(),
             round: 0,
             focus,
             _load: None,
@@ -188,7 +192,17 @@ impl ShellsSheet {
         });
     }
 
-    /// End Shell: asks first, then ends `shell` with whatever runs in it.
+    /// The shells to show: not those being ended.
+    pub fn shown(&self) -> Option<Vec<TerminalShellDto>> {
+        let Listed::Shells(shells) = &self.listed else {
+            return None;
+        };
+        let stays = |s: &&TerminalShellDto| !self.ending.contains(&s.id);
+        Some(shells.iter().filter(stays).cloned().collect())
+    }
+
+    /// End Shell: asks first, then ends `shell` with whatever runs in it. Its row goes
+    /// at once, and is back where that is refused.
     pub fn end(&mut self, shell: String, window: &mut Window, cx: &mut Context<Self>) {
         let l = cx.l10n().clone();
         let spec = SheetSpec::new(
@@ -208,8 +222,13 @@ impl ShellsSheet {
             if !answer.await || !cx.update(|cx| began.lasts(cx)) {
                 return;
             }
+            let _ = this.update(cx, |s, cx| {
+                s.ending.insert(asked.shell_id.clone());
+                cx.notify();
+            });
             let rpc = cx.update(|cx| stores.connection.read(cx).rpc());
             let ended = rpc.call::<methods::TerminalEndShell>(&asked).await;
+            let gone = ended.is_ok();
             if let Err(e) = ended {
                 log::warn!("terminal.endShell: {e}");
                 cx.update(|cx| {
@@ -221,7 +240,23 @@ impl ShellsSheet {
                     }
                 });
             }
-            let _ = this.update(cx, |s, cx| s.load(cx));
+            // A list opened since, which left the shell out, has it again too.
+            cx.update(|cx| {
+                if !gone
+                    && let Some(open) = sheet::current::<Self>(cx)
+                    && open.entity_id() != this.entity_id()
+                {
+                    open.update(cx, |s, cx| s.load(cx));
+                }
+            });
+            let _ = this.update(cx, |s, cx| {
+                s.ending.remove(&asked.shell_id);
+                if gone && let Listed::Shells(shells) = &mut s.listed {
+                    shells.retain(|shell| shell.id != asked.shell_id);
+                }
+                cx.notify();
+                s.load(cx)
+            });
         })
         .detach();
     }
@@ -347,11 +382,11 @@ impl Render for ShellsSheet {
                 .child(text(words, m.control, r.text_subtle))
                 .into_any_element()
         };
-        let body = match self.listed.clone() {
-            Listed::Loading => word(l.desktop_loading()),
-            Listed::Failed => word(l.terminal_shells_failed()),
-            Listed::Shells(shells) if shells.is_empty() => word(l.terminal_shells_none()),
-            Listed::Shells(shells) => {
+        let body = match self.shown() {
+            None if self.listed == Listed::Loading => word(l.desktop_loading()),
+            None => word(l.terminal_shells_failed()),
+            Some(shells) if shells.is_empty() => word(l.terminal_shells_none()),
+            Some(shells) => {
                 let (mut own, mut others) = (vec![], vec![]);
                 for (i, shell) in shells.iter().enumerate() {
                     let group = match shell.chat_kind {
