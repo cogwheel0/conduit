@@ -17,6 +17,7 @@
 		C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */; };
 		9205E743BBB29B2FB12602BE /* NativeSttTaskWordsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 29CD716BFC7DF9D2D6CB66E7 /* NativeSttTaskWordsTests.swift */; };
 		506AB3ACB03598D2795F5B96 /* NativeSpeechCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2237DD6F2B6EB51134288956 /* NativeSpeechCaptureTests.swift */; };
+		C375EAD6991248EC1524AA37 /* AudioTapTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B094A106B539334417236E1 /* AudioTapTests.swift */; };
 		D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */; };
 		A7C41E9052D84B6F90E3D1B2 /* NativeSheetProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C41E9152D84B6F90E3D1B2 /* NativeSheetProfileTests.swift */; };
 		F35F044FD211D3634F6E0288 /* NativeWebSignInTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5165282958527840677E7736 /* NativeWebSignInTests.swift */; };
@@ -75,6 +76,7 @@
 		621BC8DF78BC0A152F8BB919 /* NativeSttTaskWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */; };
 		2B6F9955C55DBD77B2655A5A /* NativeSttSavedAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */; };
 		9E4E5C63332257A55C624EFC /* NativeSpeechCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */; };
+		6CAB2C6E5C281BA190D49C96 /* AudioTap.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82147098728AA315AAE7ED5D /* AudioTap.swift */; };
 		D2A0B2042F5E4D6C7B8A9012 /* NativeSttBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */; };
 		452A936E13A592CB4C4BA511 /* NativeSttRecordingTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */; };
 		D2A0B2062F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2052F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift */; };
@@ -175,6 +177,7 @@
 		8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttCallAudioTests.swift; sourceTree = "<group>"; };
 		29CD716BFC7DF9D2D6CB66E7 /* NativeSttTaskWordsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttTaskWordsTests.swift; sourceTree = "<group>"; };
 		2237DD6F2B6EB51134288956 /* NativeSpeechCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSpeechCaptureTests.swift; sourceTree = "<group>"; };
+		0B094A106B539334417236E1 /* AudioTapTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTapTests.swift; sourceTree = "<group>"; };
 		D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeOptionsSelectorTests.swift; sourceTree = "<group>"; };
 		A7C41E9152D84B6F90E3D1B2 /* NativeSheetProfileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSheetProfileTests.swift; sourceTree = "<group>"; };
 		5165282958527840677E7736 /* NativeWebSignInTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeWebSignInTests.swift; sourceTree = "<group>"; };
@@ -238,6 +241,7 @@
 		A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttTaskWords.swift; sourceTree = "<group>"; };
 		83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttSavedAudio.swift; sourceTree = "<group>"; };
 		72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSpeechCapture.swift; sourceTree = "<group>"; };
+		82147098728AA315AAE7ED5D /* AudioTap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioTap.swift; sourceTree = "<group>"; };
 		D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttBridge.swift; sourceTree = "<group>"; };
 		B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttRecordingTranscription.swift; sourceTree = "<group>"; };
 		D2A0B2052F5E4D6C7B8A9012 /* ConduitSceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConduitSceneDelegate.swift; sourceTree = "<group>"; };
@@ -449,6 +453,7 @@
 				8390FD838AB99E87E48A844A /* NativeSttCallAudioTests.swift */,
 				29CD716BFC7DF9D2D6CB66E7 /* NativeSttTaskWordsTests.swift */,
 				2237DD6F2B6EB51134288956 /* NativeSpeechCaptureTests.swift */,
+				0B094A106B539334417236E1 /* AudioTapTests.swift */,
 				D2A0B1EB2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift */,
 				A7C41E9152D84B6F90E3D1B2 /* NativeSheetProfileTests.swift */,
 				5165282958527840677E7736 /* NativeWebSignInTests.swift */,
@@ -568,6 +573,7 @@
 				A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */,
 				83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */,
 				72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */,
+				82147098728AA315AAE7ED5D /* AudioTap.swift */,
 				D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */,
 				B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */,
 				D2A0B4012F5E4D6C7B8A9012 /* RecordingActivityBridge.swift */,
@@ -920,6 +926,7 @@
 				C0567040BE9F5F11A340A9C5 /* NativeSttCallAudioTests.swift in Sources */,
 				9205E743BBB29B2FB12602BE /* NativeSttTaskWordsTests.swift in Sources */,
 				506AB3ACB03598D2795F5B96 /* NativeSpeechCaptureTests.swift in Sources */,
+				C375EAD6991248EC1524AA37 /* AudioTapTests.swift in Sources */,
 				D2A0B1EA2F5E4D6C7B8A9012 /* NativeOptionsSelectorTests.swift in Sources */,
 				A7C41E9052D84B6F90E3D1B2 /* NativeSheetProfileTests.swift in Sources */,
 				F35F044FD211D3634F6E0288 /* NativeWebSignInTests.swift in Sources */,
@@ -955,6 +962,7 @@
 				621BC8DF78BC0A152F8BB919 /* NativeSttTaskWords.swift in Sources */,
 				2B6F9955C55DBD77B2655A5A /* NativeSttSavedAudio.swift in Sources */,
 				9E4E5C63332257A55C624EFC /* NativeSpeechCapture.swift in Sources */,
+				6CAB2C6E5C281BA190D49C96 /* AudioTap.swift in Sources */,
 				D2A0B2042F5E4D6C7B8A9012 /* NativeSttBridge.swift in Sources */,
 				452A936E13A592CB4C4BA511 /* NativeSttRecordingTranscription.swift in Sources */,
 				D2A0B4022F5E4D6C7B8A9012 /* RecordingActivityBridge.swift in Sources */,

@@ -122,6 +122,7 @@ const List<String> _desktopUiForbiddenDartLibraries = <String>[
 const List<String> _iosHostAgnosticSwift = <String>[
   'ios/Runner/AppIntentBridge.swift',
   'ios/Runner/AppIntentInvocationStore.swift',
+  'ios/Runner/AudioTap.swift',
   'ios/Runner/BackgroundStreamingHandler.swift',
   'ios/Runner/BrowserAuthBridge.swift',
   'ios/Runner/ConduitAppIntents.swift',

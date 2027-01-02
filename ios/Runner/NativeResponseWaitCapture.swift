@@ -94,11 +94,7 @@ final class NativeResponseWaitAudioEngineSession: NativeResponseWaitCaptureSessi
       )
     }
 
-    inputNode.installTap(
-      onBus: 0,
-      bufferSize: 1024,
-      format: inputFormat
-    ) { buffer, _ in
+    try inputNode.tap(format: inputFormat) { buffer, _ in
       // Reading frameLength makes the capture intent explicit without copying
       // or retaining the system-owned buffer.
       _ = buffer.frameLength
