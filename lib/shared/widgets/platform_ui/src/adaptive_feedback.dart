@@ -62,7 +62,10 @@ class AdaptiveSnackBar {
       final dismiss = _insert(over, build);
       _activeNotice = notice?..dismiss = dismiss;
     }
-    final page = _onPage.where((one) => one.messenger!.mounted).toList();
+    final page = [
+      for (final one in _onPage)
+        if (!one.goes && one.messenger!.mounted) one,
+    ];
     _onPage.clear();
     if (page.isEmpty) return;
     for (final messenger in {for (final one in page) one.messenger!}) {
@@ -193,9 +196,13 @@ class AdaptiveSnackBar {
       void close() {
         notice.takeAway();
         unwanted = true;
-        // Only while it is the page's: closed later, it takes the one there
-        // along.
-        if (visible && _onPage.contains(notice) && messenger!.mounted) {
+        // Only while it is the page's, and once: closed later, it takes the one
+        // there along.
+        if (visible &&
+            !notice.goes &&
+            _onPage.contains(notice) &&
+            messenger!.mounted) {
+          notice.goes = true;
           bar.close();
         }
       }
@@ -263,6 +270,8 @@ class AdaptiveSnackBar {
                 label: action,
                 textColor: status?.onBase,
                 onPressed: () {
+                  // Material closes it itself.
+                  if (onPage) notice.goes = true;
                   dismiss?.call();
                   onActionPressed?.call();
                 },
@@ -290,14 +299,14 @@ class AdaptiveSnackBar {
           );
           // Each scaffold that draws it finds that it means nothing any more. Taken
           // away twice, it would take the one behind it along.
-          var taken = false;
+          notice.goes = false;
           bar = messenger.showSnackBar(
             snackBar(
               onPage: true,
               meant: whileMeant,
               unmeant: () {
-                if (!taken) messenger.removeCurrentSnackBar();
-                taken = true;
+                if (!notice.goes) messenger.removeCurrentSnackBar();
+                notice.goes = true;
               },
             ),
           );
@@ -313,7 +322,7 @@ class AdaptiveSnackBar {
           final page = [
             for (final one in _onPage)
               // Not one whose own page is gone.
-              if (identical(one.messenger, messenger))
+              if (!one.goes && identical(one.messenger, messenger))
                 one
                   ..overlay = over
                   ..overSidebar = overSidebar,
@@ -575,6 +584,10 @@ class _QueuedNotice {
   /// Whether it is on [overlay] only because a sidebar has pushed the page aside.
   bool overSidebar = false;
   VoidCallback? showOnPage;
+
+  /// Whether it leaves the page: it is there until it is off it, and Material shows the
+  /// next one by itself. Closed once more, that one would go.
+  bool goes = false;
 
   /// Whether it was all there on the page once.
   bool seen = false;

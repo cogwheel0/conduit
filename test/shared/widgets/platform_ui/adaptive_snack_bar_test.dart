@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_cover.dart';
 import 'package:conduit/platform/notice_time.dart';
@@ -158,6 +160,53 @@ void main() {
     await tester.tap(find.text('Send'));
     check(sent).equals(1);
   });
+
+  for (final how in ['means nothing any more', 'is pressed', 'is taken away']) {
+    testWidgets('an Android notice that $how, and is taken away in the same '
+        'moment, does not take the next one along', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      // Material takes a notice away at once then.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      var meant = true;
+      late final ShownNotice first;
+      first = AdaptiveSnackBar.show(
+        page,
+        message: 'The first',
+        action: 'Retry',
+        whileMeant: () => meant,
+        onActionPressed: () => scheduleMicrotask(first.call),
+      );
+      final next = AdaptiveSnackBar.show(page, message: 'The next', action: 'View');
+      await tester.pumpAndSettle();
+      expect(find.text('The first'), findsOneWidget);
+      switch (how) {
+        case 'means nothing any more':
+          meant = false;
+          tester.binding
+            ..addPostFrameCallback((_) => first())
+            ..scheduleFrame();
+        case 'is pressed':
+          await tester.tap(find.text('Retry'));
+        default:
+          first();
+          first();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('The first'), findsNothing);
+      expect(find.text('The next'), findsOneWidget);
+      next();
+      await tester.pumpAndSettle();
+      expect(find.text('The next'), findsNothing);
+    });
+  }
 
   for (final action in ['Retry', null]) {
     testWidgets('an Android notice ${action == null ? 'without' : 'with'} a button that '
