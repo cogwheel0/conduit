@@ -20,13 +20,14 @@ final class NativeSpeechCaptureTests: XCTestCase {
   private var refusesSink = false
   private var waits: [TimeInterval] = []
   private var moving: [Bool] = []
+  private var due: [() -> Void] = []
 
   private lazy var capture = NativeSpeechCapture(
     notificationCenter: center,
     queue: queue,
     later: { [unowned self] wait, work in
       waits.append(wait)
-      queue.asyncAfter(deadline: .now(), execute: work)
+      due.append(work)
     },
     makeEngine: { [unowned self] in
       // Never two at once.
@@ -75,6 +76,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     drain()
     silence.begin()
     lose(engines[0])
+    wait(times: 2)
     letTimePass()
     XCTAssertEqual(engines.count, 4)
     // The session takes up its words again as the new engine starts.
@@ -95,6 +97,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     drain()
     silence.begin()
     change(engines[0])
+    wait()
     letTimePass()
     XCTAssertEqual(silences, 0)
     engines[1].hear()
@@ -112,17 +115,73 @@ final class NativeSpeechCaptureTests: XCTestCase {
     XCTAssertEqual(silences, 0)
   }
 
-  /// A car that needs longer than the first wait is not begun with again and again.
-  func testEachDeafEngineInARowIsGivenLonger() throws {
+  /// A car that needs longer than the first wait is not begun with again and again, and a
+  /// new engine is looked after without any more changes.
+  func testEachDeafEngineInARowIsGivenLongerUntilTheMicrophoneCountsAsGone() throws {
     try capture.start()
-    for _ in 0..<5 { change(engines.last!) }
-    XCTAssertEqual(waits, [1, 2, 4, 4, 4])
-    XCTAssertEqual(engines.count, 6)
+    change(engines[0])
+    wait(times: 3)
+    XCTAssertEqual(waits, [1, 2, 4, 4])
+    XCTAssertEqual(engines.count, 4)
+    XCTAssertTrue(failures.isEmpty)
+    wait()
+    XCTAssertEqual(failures.count, 1)
+    XCTAssertEqual(engines.count, 4)
+    XCTAssertFalse(engines[3].isRunning)
+  }
 
-    engines.last!.hear()
+  func testTheWaitIsShortAgainOnceThereWasAudio() throws {
+    try capture.start()
+    change(engines[0])
+    wait(times: 2)
+    engines[2].hear()
     drain()
-    change(engines.last!)
+    wait()
+    XCTAssertEqual(engines.count, 3)
+    change(engines[2])
     XCTAssertEqual(waits.last, 1)
+  }
+
+  func testMoreChangesDoNotBeginTheWaitAgain() throws {
+    try capture.start()
+    for _ in 0..<5 { change(engines[0]) }
+    XCTAssertEqual(waits, [1])
+  }
+
+  /// The new engine runs, and nothing more is said of it.
+  func testANewEngineThatGivesNoAudioIsReplacedWithoutAnotherChange() throws {
+    try capture.start()
+    engines[0].hear()
+    lose(engines[0])
+    XCTAssertEqual(engines.count, 2)
+    wait()
+    XCTAssertEqual(engines.count, 3)
+    engines[2].hear()
+    drain()
+    XCTAssertEqual(moving.last, false)
+    wait()
+    XCTAssertEqual(engines.count, 3)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  func testAtTheLimitAnEngineThatStaysAndGivesNoAudioIsSaid() throws {
+    try capture.start()
+    for _ in 0...NativeSpeechCapture.mostChanges { capture.audioActivated() }
+    drain()
+    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
+    wait(times: 4)
+    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
+    XCTAssertEqual(failures.count, 1)
+    XCTAssertEqual(moving.last, true)
+  }
+
+  func testNothingIsSaidOfTheAudioOnceItIsStopped() throws {
+    try capture.start()
+    lose(engines[0])
+    capture.stop()
+    wait(times: 4)
+    XCTAssertEqual(engines.count, 2)
+    XCTAssertTrue(failures.isEmpty)
   }
 
   func testAnotherInputGoesOnWithANewEngineInItsFormat() throws {
@@ -157,6 +216,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     try capture.start()
     engines[0].hear()
     change(engines[0])
+    wait()
     XCTAssertEqual(engines.count, 2)
     // What the one before still says is not about this one.
     change(engines[0])
@@ -165,7 +225,8 @@ final class NativeSpeechCaptureTests: XCTestCase {
 
   func testAtTheLimitAnEngineThatRunsStays() throws {
     try capture.start()
-    for _ in 0...NativeSpeechCapture.mostChanges { change(engines.last!) }
+    for _ in 0...NativeSpeechCapture.mostChanges { capture.audioActivated() }
+    drain()
     XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
     XCTAssertTrue(engines.last!.isRunning)
     engines.last!.hear()
@@ -281,7 +342,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     ]
     try capture.start()
     lose(engines[0])
-    drain()
+    wait(times: 2)
 
     XCTAssertEqual(engines.count, 4)
     XCTAssertTrue(engines[3].isRunning)
@@ -292,7 +353,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     inputs = [.init(rate: 48_000), .init(rate: 0)]
     try capture.start()
     lose(engines[0])
-    drain()
+    wait(times: 3)
 
     XCTAssertEqual(engines.count, 5)
     XCTAssertEqual(failures.count, 1)
@@ -331,12 +392,18 @@ final class NativeSpeechCaptureTests: XCTestCase {
     engine.onAsked = {}
   }
 
-  /// Lets everything that is due at once run, and what that makes due.
   private func drain() {
-    for _ in 0..<8 {
-      let done = expectation(description: "drained")
-      queue.asyncAfter(deadline: .now()) { done.fulfill() }
-      wait(for: [done], timeout: 5)
+    for _ in 0..<4 { queue.sync {} }
+  }
+
+  /// All that waits for its time by now gets it, as often as [times].
+  private func wait(times: Int = 1) {
+    for _ in 0..<times {
+      drain()
+      let now = due
+      due = []
+      for work in now { queue.sync(execute: work) }
+      drain()
     }
   }
 }

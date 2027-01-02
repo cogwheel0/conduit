@@ -42,6 +42,9 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private var recognitionTask: SFSpeechRecognitionTask?
   /// Only on `stateQueue`, as [words].
   private var silence: NativeSttSilence!
+
+  /// Only on `stateQueue`.
+  private let taskEnd = NativeSttTaskEnd()
   private var words: NativeSttTaskWords
   private var didNotifyFinished = false
   private let lifecycleLock = NSLock()
@@ -91,7 +94,10 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
         return try self.makeSink(again: again)
       },
       onMoving: { [weak self] moving in
-        self?.stateQueue.async { [weak self] in self?.silence.input(isMoving: moving) }
+        self?.stateQueue.async { [weak self] in
+          self?.silence.input(isMoving: moving)
+          self?.taskEnd.input(isMoving: moving)
+        }
       },
       onFailure: { [weak self] error in
         self?.stateQueue.async { [weak self] in self?.handleRecognitionError(error) }
@@ -213,6 +219,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     request.addsPunctuation = true
     recognitionRequest = request
     requestSlot.set(request)
+    taskEnd.startedNext()
 
     recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
       guard let self else { return }
@@ -226,7 +233,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
         }
 
         if let error {
-          self.handleRecognitionError(error)
+          self.taskEnd.reached { [weak self] in self?.handleRecognitionError(error) }
         }
       }
     }

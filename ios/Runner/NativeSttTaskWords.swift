@@ -130,3 +130,26 @@ final class NativeSttSilence {
     schedule(end)
   }
 }
+
+/// Holds back that a task is over while the microphone's input moves: the next input
+/// begins a task of its own. Where the same input goes on, it is told after all. Used on
+/// one queue only.
+final class NativeSttTaskEnd {
+  private var moving = false
+  private var held: (() -> Void)?
+
+  func input(isMoving: Bool) {
+    moving = isMoving
+    guard !isMoving, let held else { return }
+    self.held = nil
+    held()
+  }
+
+  /// The task is over, which [tell] says.
+  func reached(_ tell: @escaping () -> Void) {
+    moving ? held = tell : tell()
+  }
+
+  /// Another task runs: nobody is told of the one before.
+  func startedNext() { held = nil }
+}

@@ -144,9 +144,10 @@ final class NativeSpeechCapture {
   /// An input that is moving can have no format yet.
   private static let retryDelays: [TimeInterval] = [0.25, 0.5, 1]
 
-  /// How long a running engine may give nothing after a change. Each engine in a row that
-  /// gave nothing has the next one wait longer: a car can need more than a second.
-  private static let deafAfter: [TimeInterval] = [1, 2, 4]
+  /// How long a running engine may give nothing after a change, or a new one after its
+  /// start. Each engine in a row that gave nothing has the next one wait longer: a car can
+  /// need more than a second. After the last, the microphone counts as gone.
+  private static let deafAfter: [TimeInterval] = [1, 2, 4, 4]
 
   private static let log = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "app.cogwheel.conduit",
@@ -164,6 +165,7 @@ final class NativeSpeechCapture {
   private let queue: DispatchQueue
   private var engine: NativeSpeechEngine?
   private var tap: NativeSpeechTap?
+  private var engineNumber = 0
   private var format: AVAudioFormat?
   private var observer: NSObjectProtocol?
   private var started = false
@@ -176,6 +178,9 @@ final class NativeSpeechCapture {
 
   /// How many engines in a row ran and gave nothing. Only on `queue`.
   private var deafInARow = 0
+
+  /// What audio is waited for from: an engine, since so many buffers. Only on `queue`.
+  private var awaited: (engine: Int, taken: Int)?
 
   /// [makeSink] is asked before each engine starts; [again] says that another one ran
   /// before. What it gives makes, on the tap's thread, what takes the audio in the format
@@ -258,6 +263,7 @@ final class NativeSpeechCapture {
   private func startLocked(again: Bool) throws {
     let opened = makeEngine()
     engine = opened
+    engineNumber += 1
     format = try Self.format(of: opened)
     let tap = NativeSpeechTap(
       makeSink: try makeSink(again),
@@ -328,16 +334,36 @@ final class NativeSpeechCapture {
     )
     guard runs else { return startAgain() }
     onMoving(true)
+    awaitAudio()
+  }
+
+  /// Makes a new engine, or says that the microphone is gone, unless the one that runs now
+  /// gives audio in time.
+  private func awaitAudio() {
     lock.lock()
-    tap?.awaitAudio()
+    guard !stopped, let tap else { return lock.unlock() }
+    tap.awaitAudio()
+    let since = (engine: engineNumber, taken: tap.count)
     lock.unlock()
-    later(Self.deafAfter[min(deafInARow, Self.deafAfter.count - 1)]) { [weak self, weak changedEngine] in
-      guard let self, let changedEngine, self.isOurs(changedEngine) else { return }
+    // More changes meanwhile don't begin the wait again.
+    if let awaited, awaited == since { return }
+    awaited = since
+    later(Self.deafAfter[deafInARow]) { [weak self] in
+      guard let self, let awaited = self.awaited, awaited == since else { return }
+      self.awaited = nil
       self.lock.lock()
-      let isDeaf = self.tap?.count == taken
+      let isDeaf = !self.stopped && self.engineNumber == since.engine
+        && self.tap?.count == since.taken
       self.lock.unlock()
       guard isDeaf else { return }
       self.deafInARow += 1
+      guard self.deafInARow < Self.deafAfter.count else {
+        return self.fail(NSError(
+          domain: "NativeSttBridge",
+          code: 25,
+          userInfo: [NSLocalizedDescriptionKey: "The microphone gives no audio"]
+        ))
+      }
       self.startAgain()
     }
   }
@@ -361,10 +387,8 @@ final class NativeSpeechCapture {
     if settles {
       tryAgain(change, attempt: 0)
     } else if hears {
-      // It stays. What was told moving is not any more with its next audio.
-      lock.lock()
-      tap?.awaitAudio()
-      lock.unlock()
+      // It stays.
+      awaitAudio()
     } else {
       fail(NSError(
         domain: "NativeSttBridge",
@@ -381,6 +405,7 @@ final class NativeSpeechCapture {
     do {
       try startLocked(again: true)
       lock.unlock()
+      awaitAudio()
     } catch {
       closeLocked()
       lock.unlock()

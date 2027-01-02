@@ -71,6 +71,7 @@
 		D32F980126F682041ED06860 /* NativeSpeechAnalyzerSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9149C872698CC5334332E649 /* NativeSpeechAnalyzerSession.swift */; };
 		0D25FD5E58E31AA53DC9887E /* NativeSfSpeechSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8FE12F5C504945037C1AF6A7 /* NativeSfSpeechSession.swift */; };
 		621BC8DF78BC0A152F8BB919 /* NativeSttTaskWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */; };
+		2B6F9955C55DBD77B2655A5A /* NativeSttSavedAudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */; };
 		9E4E5C63332257A55C624EFC /* NativeSpeechCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */; };
 		D2A0B2042F5E4D6C7B8A9012 /* NativeSttBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */; };
 		452A936E13A592CB4C4BA511 /* NativeSttRecordingTranscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */; };
@@ -231,6 +232,7 @@
 		9149C872698CC5334332E649 /* NativeSpeechAnalyzerSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSpeechAnalyzerSession.swift; sourceTree = "<group>"; };
 		8FE12F5C504945037C1AF6A7 /* NativeSfSpeechSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSfSpeechSession.swift; sourceTree = "<group>"; };
 		A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttTaskWords.swift; sourceTree = "<group>"; };
+		83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttSavedAudio.swift; sourceTree = "<group>"; };
 		72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSpeechCapture.swift; sourceTree = "<group>"; };
 		D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttBridge.swift; sourceTree = "<group>"; };
 		B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSttRecordingTranscription.swift; sourceTree = "<group>"; };
@@ -558,6 +560,7 @@
 				9149C872698CC5334332E649 /* NativeSpeechAnalyzerSession.swift */,
 				8FE12F5C504945037C1AF6A7 /* NativeSfSpeechSession.swift */,
 				A511F4406191451FF46B5473 /* NativeSttTaskWords.swift */,
+				83BF5D046EB5B9482393AD9D /* NativeSttSavedAudio.swift */,
 				72A28C3B396CDA742DA5D6D9 /* NativeSpeechCapture.swift */,
 				D2A0B2032F5E4D6C7B8A9012 /* NativeSttBridge.swift */,
 				B5DE9633DD5EA647339FDA52 /* NativeSttRecordingTranscription.swift */,
@@ -942,6 +945,7 @@
 				D32F980126F682041ED06860 /* NativeSpeechAnalyzerSession.swift in Sources */,
 				0D25FD5E58E31AA53DC9887E /* NativeSfSpeechSession.swift in Sources */,
 				621BC8DF78BC0A152F8BB919 /* NativeSttTaskWords.swift in Sources */,
+				2B6F9955C55DBD77B2655A5A /* NativeSttSavedAudio.swift in Sources */,
 				9E4E5C63332257A55C624EFC /* NativeSpeechCapture.swift in Sources */,
 				D2A0B2042F5E4D6C7B8A9012 /* NativeSttBridge.swift in Sources */,
 				452A936E13A592CB4C4BA511 /* NativeSttRecordingTranscription.swift in Sources */,

@@ -798,41 +798,11 @@ final class NativeDictationAudioEmitter {
   }
 }
 
-/// A dictation's recording over the inputs that it went through. The time between two of
-/// them is missing in it, as it is in the text.
-final class NativeSttSavedAudio {
-  private let emit: ([String: Any]) -> Void
-  private let lock = NSLock()
-  private var input: NativeDictationAudioEmitter?
-  private var closed = false
+extension NativeDictationAudioEmitter: NativeSttSavedInput {}
 
-  init(emit: @escaping ([String: Any]) -> Void) { self.emit = emit }
-
-  /// Null once it is closed.
-  func beginInput(_ format: AVAudioFormat) throws -> NativeDictationAudioEmitter? {
-    let next = try NativeDictationAudioEmitter(format: format, emit: emit)
-    lock.lock()
-    defer { lock.unlock() }
-    guard !closed else { return nil }
-    input = next
-    return next
-  }
-
-  /// All of the input before is out once this returns.
-  func endInput() { take()?.close() }
-
-  func close() {
-    lock.lock()
-    closed = true
-    lock.unlock()
-    endInput()
-  }
-
-  private func take() -> NativeDictationAudioEmitter? {
-    lock.lock()
-    defer { lock.unlock() }
-    defer { input = nil }
-    return input
+extension NativeSttSavedAudio {
+  convenience init(emit: @escaping ([String: Any]) -> Void) {
+    self.init { try NativeDictationAudioEmitter(format: $0, emit: emit) }
   }
 }
 
