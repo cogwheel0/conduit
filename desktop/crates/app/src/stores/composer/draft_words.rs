@@ -105,6 +105,38 @@ impl DraftWords {
     }
 }
 
+/// `text` as the daemon sends it to Open WebUI, each of `mentions` as its token. Its
+/// `composerWireText` has the same rule (`mention_wire.json`).
+pub fn wire_text(text: &str, mentions: &[ComposerMentionDto]) -> String {
+    if mentions.is_empty() {
+        return text.to_string();
+    }
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let mut places: Vec<(usize, usize, &ComposerMentionDto)> = (mentions.iter())
+        .filter_map(|m| {
+            let start = usize::try_from(m.start).ok()?;
+            let end = usize::try_from(m.end).ok()?;
+            (start < end && end <= units.len()).then_some((start, end, m))
+        })
+        .collect();
+    places.sort_by_key(|(start, ..)| *start);
+    let mut wire = String::new();
+    let mut from = 0;
+    for (start, end, m) in places {
+        let start = start.max(from);
+        if start >= end {
+            continue;
+        }
+        wire += &String::from_utf16_lossy(&units[from..start]);
+        wire += &match m.kind {
+            MentionKind::Skill => format!("<${}|{}>", m.id, m.label),
+            _ => format!("<@{}:{}|{}>", m.id_type, m.id, m.label),
+        };
+        from = end;
+    }
+    wire + &String::from_utf16_lossy(&units[from..])
+}
+
 fn stands(text: &[u16], mention: &ComposerMentionDto) -> bool {
     let (Ok(start), Ok(end)) = (usize::try_from(mention.start), usize::try_from(mention.end))
     else {
@@ -186,6 +218,23 @@ mod tests {
                     .collect();
                 let words = DraftWords::new(str_at(fields, "text").expect("a text"), &given);
                 (case.name.clone(), same(words.mentions().to_vec(), want))
+            })
+            .collect();
+        verdict(FILE, results, &[]);
+    }
+
+    #[test]
+    fn the_shared_cases_of_what_goes_out() {
+        const FILE: &str = "mention_wire.json";
+        let results = cases(FILE)
+            .iter()
+            .map(|case| {
+                let fields = case.take(&["text", "mentions", "wire"]);
+                let mentions: Vec<ComposerMentionDto> =
+                    serde_json::from_value(fields["mentions"].clone()).expect("mentions");
+                let got = wire_text(str_at(fields, "text").expect("a text"), &mentions);
+                let want = str_at(fields, "wire").expect("a wire").to_string();
+                (case.name.clone(), same(got, want))
             })
             .collect();
         verdict(FILE, results, &[]);

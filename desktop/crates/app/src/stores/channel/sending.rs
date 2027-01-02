@@ -12,10 +12,12 @@
 use std::time::Duration;
 
 use conduit_protocol::{
-    ChannelMessageRef, ChannelReplyPreview, ChannelSenderKind, ChannelUnsentDto, ChannelUser,
+    ChannelFileDto, ChannelMessageRef, ChannelReplyPreview, ChannelSenderKind, ChannelUnsentDto,
+    ChannelUser,
 };
 
 use super::*;
+use crate::stores::composer::wire_text;
 
 /// The daemon answers a post within its own limits, one after the other: given
 /// up on here first, it could be sent and shown as not sent.
@@ -26,7 +28,7 @@ const ANSWER: Duration = Duration::from_secs(600);
 pub struct Written {
     pub text: String,
     pub mentions: Vec<ComposerMentionDto>,
-    pub files: Vec<conduit_protocol::ChannelFileDto>,
+    pub files: Vec<ChannelFileDto>,
     /// The thread it is for.
     pub parent_id: Option<String>,
 }
@@ -37,6 +39,8 @@ pub struct Sending {
     pub message: ChannelMessageDto,
     pub failed: bool,
     written: Written,
+    /// Its words as the daemon and the server have them, who is mentioned among them.
+    sent: String,
     /// The message it answers.
     answers: Option<String>,
     /// The newest message there was as it was written, 0 where there was none: known
@@ -56,6 +60,7 @@ impl Sending {
     fn kept(unsent: ChannelUnsentDto) -> Self {
         let ChannelUnsentDto { message, after_ms } = unsent;
         Self {
+            sent: message.content.clone(),
             written: Written {
                 // With its mentions written out.
                 text: message.content.clone(),
@@ -89,15 +94,14 @@ impl Sending {
             && self.message.created_at_ms <= other.message.created_at_ms
             && self.written.parent_id == other.written.parent_id
             && self.can_answer(other.answers.as_ref(), list)
-            && self.says_as(&other.message)
+            && self.says_as(&other.sent, &other.written.files)
     }
 
-    /// Whether `message` has its words and files.
-    fn says_as(&self, message: &ChannelMessageDto) -> bool {
-        let sent = self.written.files.iter().map(|f| &f.id);
-        sent.eq(message.files.iter().map(|f| &f.id))
-            && (self.written.text.trim() == message.content.trim()
-                || !self.written.mentions.is_empty() && self.message.display == message.display)
+    /// Whether `sent` and `files` are its words and files. Not by what is drawn: two
+    /// people can have one name.
+    fn says_as(&self, sent: &str, files: &[ChannelFileDto]) -> bool {
+        let own = self.written.files.iter().map(|f| &f.id);
+        own.eq(files.iter().map(|f| &f.id)) && self.sent.trim() == sent.trim()
     }
 
     /// Whether the server's `message`, of the same place, can be this one.
@@ -107,7 +111,7 @@ impl Sending {
             && message.created_at_ms > self.since_ms
             && self.can_answer(message.reply_to_id.as_ref(), list)
             && !self.others.contains(&message.id)
-            && self.says_as(message)
+            && self.says_as(&message.content, &message.files)
     }
 
     /// Where it stands among the messages' times: at the end while it is on its
@@ -190,6 +194,7 @@ impl ChannelStore {
             others: vec![],
             message,
             failed: false,
+            sent: wire_text(&written.text, &written.mentions),
             written,
             answers,
             there_ms,
@@ -332,7 +337,10 @@ impl ChannelStore {
         let out: Vec<Sending> = (self.sending.iter().filter(|s| !s.failed).cloned()).collect();
         let mut found: Vec<String> = vec![];
         self.sending.retain(|s| {
-            if !s.failed || s.send_id.is_some() || out.iter().any(|o| s.says_as(&o.message)) {
+            if !s.failed
+                || s.send_id.is_some()
+                || out.iter().any(|o| s.says_as(&o.sent, &o.written.files))
+            {
                 return true;
             }
             let there = match (&s.written.parent_id, &self.thread) {
@@ -944,6 +952,66 @@ pub(crate) mod tests {
             read.release();
             cx.run_until_parked();
             assert_eq!(shown(&store, cx), expected, "gone: {is_gone}");
+        }
+    }
+
+    /// Two that read the same and ask different people of one name, and a model. Each is
+    /// known by whom it asks, as the daemon keeps it and as the server has it.
+    #[gpui_kit::test]
+    fn one_with_mentions_is_known_by_whom_it_asks(cx: &mut TestAppContext) {
+        let sent = |robin: &str| format!("Ask <@U:{robin}|Robin> and <@M:wren:4|Wren 4>");
+        for is_kept in [false, true] {
+            let daemon = FakeDaemon::new();
+            let store = open(&daemon, cx);
+            for robin in ["u2", "u3"] {
+                daemon.once::<methods::ChannelsPost>(Err(conduit_daemon::protocol::error(
+                    "rpc.timeout",
+                    "gone",
+                )));
+                let picked =
+                    |start, end, id: &str, label: &str, id_type: &str| ComposerMentionDto {
+                        start,
+                        end,
+                        id: id.into(),
+                        label: label.into(),
+                        id_type: id_type.into(),
+                        kind: conduit_protocol::MentionKind::Entity,
+                    };
+                let asks = Written {
+                    mentions: vec![
+                        picked(4, 10, robin, "Robin", "U"),
+                        picked(15, 22, "wren:4", "Wren 4", "M"),
+                    ],
+                    ..written("Ask @Robin and @Wren 4", None)
+                };
+                store.update(cx, |s, cx| drop(s.post(asks, "Juniper".into(), cx)));
+                cx.run_until_parked();
+            }
+            let first = vec![message("m1", 10, "Tide?")];
+            daemon.returns::<methods::ChannelsMessages>(match is_kept {
+                true => ChannelMessages {
+                    unsent: vec![kept("s1", &sent("u3"), i64::MAX, Some(10))],
+                    ..page(first, false)
+                },
+                false => {
+                    let mut its = message("m2", 20, &sent("u3"));
+                    its.mine = true;
+                    its.display = "Ask **@Robin** and **@Wren 4**".into();
+                    page(vec![its, first[0].clone()], false)
+                }
+            });
+            store.update(cx, |s, cx| s.fetch(cx));
+            cx.run_until_parked();
+            let left: Vec<(String, Option<String>)> = store.read_with(cx, |s, _| {
+                (s.sending.iter())
+                    .map(|s| (s.sent.clone(), s.send_id.clone()))
+                    .collect()
+            });
+            let mut expected = vec![(sent("u2"), None)];
+            if is_kept {
+                expected.push((sent("u3"), Some("s1".to_string())));
+            }
+            assert_eq!(left, expected, "the daemon kept it: {is_kept}");
         }
     }
 

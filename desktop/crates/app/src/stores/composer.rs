@@ -76,7 +76,7 @@ mod skills_left_out;
 mod terminal_skills;
 mod whose;
 pub use aside::RequestTicket;
-pub use draft_words::DraftWords;
+pub use draft_words::{DraftWords, wire_text};
 pub use event::ComposerEvent;
 pub use lasting::{Copies, NoCopy};
 pub use mcp_rest::McpRest;
