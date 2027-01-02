@@ -27,6 +27,7 @@ use crate::stores::accounts::{
 };
 use crate::stores::rpc::Rpc;
 use crate::views::privacy;
+use crate::views::workspace::{discards, kept};
 
 /// What the question over `blockedByActiveReply` is about: the reply that stops,
 /// or only messages that are lost. None is the app's own chat's reply.
@@ -101,16 +102,47 @@ pub fn leaving_all_sheet(
 /// Runs `change`; when the daemon refuses it because a reply is being
 /// written or a queued message would be lost, asks with a sheet and repeats it
 /// with `force`.
+///
+/// Leaving the workspace's unsaved edits behind is asked about first.
 pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Window, cx: &mut App) {
+    let Some(loses) = kept::lost_by(stores, &change, cx) else {
+        return change_now(stores, change, None, window, cx);
+    };
+    let (stores, handle) = (stores.clone(), window.window_handle());
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if discards(handle, Some(loses.clone()), cx).await {
+            let _ = handle.update(cx, |_, window, cx| {
+                change_now(&stores, change, Some(loses), window, cx)
+            });
+        }
+    })
+    .detach();
+}
+
+/// The workspace's edits of account `loses` go with `change`, if that goes through.
+fn change_now(
+    stores: &Stores,
+    change: AccountChange,
+    loses: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let accounts = stores.accounts.clone();
     let mut task = accounts.update(cx, |a, cx| a.change(change.clone(), false, cx));
     let handle = window.window_handle();
     let l10n = cx.l10n().clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         // Refused after a yes, too: another reply began while the daemon was away.
-        while let Ok(result) = task.await
-            && result.outcome == AccountChangeOutcome::BlockedByActiveReply
-        {
+        while let Ok(result) = task.await {
+            if result.outcome != AccountChangeOutcome::BlockedByActiveReply {
+                use AccountChangeOutcome::{Done, NeedsSignIn};
+                if matches!(result.outcome, Done | NeedsSignIn)
+                    && let Some(account) = &loses
+                {
+                    cx.update(|cx| kept::forget(account, cx));
+                }
+                return;
+            }
             let spec = leaving_sheet(change.signs_out(), result.leaving.as_ref(), &l10n);
             let Ok(ask) = handle.update(cx, |_, window, cx| present_sheet(window, spec, cx)) else {
                 return;

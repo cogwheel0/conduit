@@ -1254,7 +1254,7 @@ pub(crate) fn quit_app(cx: &mut App) {
         cx,
         std::rc::Rc::new(|cx: &mut App| {
             if !close_admin(|cx| cx.defer(quit_app), cx) {
-                cx.quit();
+                views::workspace::quit(cx);
             }
         }),
     );

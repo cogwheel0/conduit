@@ -5,6 +5,8 @@
 //! tool's settings; Import from URL… fills the form from a GitHub file
 //! (the daemon fetches only https GitHub addresses).
 
+pub mod kept;
+
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;

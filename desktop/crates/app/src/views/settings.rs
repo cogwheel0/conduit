@@ -2510,7 +2510,7 @@ impl SettingsView {
                     present_sheet(window, spec, cx)
                 });
                 let Ok(ask) = ask else { return };
-                if !ask.await {
+                if !ask.await || !super::workspace::discards(cx.window_handle(), None, cx).await {
                     return;
                 }
                 let mut force = false;

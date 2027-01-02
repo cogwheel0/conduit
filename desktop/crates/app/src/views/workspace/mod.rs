@@ -18,6 +18,7 @@
 mod columns;
 mod deleting;
 pub mod editor;
+pub(crate) mod kept;
 pub mod knowledge;
 pub mod model;
 pub mod prompt;
@@ -67,6 +68,7 @@ use crate::views::settings::controls::{self, Choice};
 use crate::views::status::EndRoom;
 
 pub use editor::{EditorEvent, ItemEditor};
+pub use kept::{discards, quit};
 
 /// The list column's width.
 pub const LIST_WIDTH: f32 = 300.;
@@ -364,6 +366,9 @@ pub struct WorkspacePane {
     /// The switches on their way, by section and item.
     pressed: Pressed,
     editor_subscriptions: HashMap<WorkspaceSection, Subscription>,
+    /// Whose workspace this is, and the window it is in.
+    whose: Option<kept::Whose>,
+    window: gpui_kit::AnyWindowHandle,
     _search: Option<Task<()>>,
     _access: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -414,14 +419,12 @@ impl WorkspacePane {
             ),
         ];
         // Another account's workspace: nothing of this one's stays.
-        let mut account = active_account(&stores, cx);
-        subscriptions.push(cx.observe(&stores.accounts, move |this, _, cx| {
-            let now = active_account(&this.stores, cx);
-            if now != account && this.stores.accounts.read(cx).list.is_some() {
-                account = now;
+        subscriptions.push(cx.observe(&stores.accounts, |this, _, cx| {
+            if this.follows_account(cx) {
                 this.reset(cx);
             }
         }));
+        let whose = kept::whose(&stores, cx);
         let mut this = Self {
             stores,
             rpc,
@@ -437,10 +440,13 @@ impl WorkspacePane {
             loads: HashMap::new(),
             pressed: Pressed::default(),
             editor_subscriptions: HashMap::new(),
+            whose,
+            window: window.window_handle(),
             _search: None,
             _access: None,
             _subscriptions: subscriptions,
         };
+        this.keeps_edits(cx);
         this.load_access(cx);
         this.load(section, false, cx);
         this
@@ -516,6 +522,7 @@ impl WorkspacePane {
         let call = self
             .rpc
             .call::<methods::WorkspaceCapabilities>(&conduit_protocol::NoParams);
+        let window = self.window;
         self._access = Some(
             cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
                 let result = call.await;
@@ -525,6 +532,13 @@ impl WorkspacePane {
                         Err(e) => log::warn!("workspace.capabilities: {e}"),
                     }
                     cx.notify();
+                });
+                let _ = window.update(cx, |_, window, cx| {
+                    this.update(cx, |s, cx| {
+                        if s.access.is_some() {
+                            s.take_edits(window, cx);
+                        }
+                    })
                 });
             }),
         );

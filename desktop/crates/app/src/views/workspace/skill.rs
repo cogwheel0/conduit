@@ -2,6 +2,8 @@
 //! instructions in Markdown (written, or previewed), as the phone's skill
 //! editor; switched on and off from the list or here.
 
+pub mod kept;
+
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
