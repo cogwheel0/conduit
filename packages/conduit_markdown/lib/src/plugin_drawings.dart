@@ -1,3 +1,4 @@
+import 'answer_parts.dart';
 import 'details_block_syntax.dart';
 import 'embed_utils.dart';
 import 'fence_repairs.dart';
@@ -121,7 +122,8 @@ bool isPluginDrawingPage(Object? embed) {
       source.contains(_start);
 }
 
-/// Whether the last line of [before] is code or in a `<details>` section.
+/// Whether the last line of [before] is code, in a `<details>` section or in
+/// what the model thinks.
 bool _isQuotedOrCode(String before) {
   final fences = readFences(before);
   bool isCode(int line) =>
@@ -134,7 +136,8 @@ bool _isQuotedOrCode(String before) {
             for (final (index, line) in lines.indexed)
               if (!isCode(index)) line,
           ]) >
-          0;
+          0 ||
+      answerParts(before).last.kind == AnswerPartKind.thinking;
 }
 
 /// [text], which stood behind a drawing set in by [indent], with its own first

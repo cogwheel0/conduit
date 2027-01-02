@@ -64,6 +64,8 @@ void main() {
       ('the example is indented', 'So:\n\n${_drawing.split('\n').map((l) => '    $l').join('\n')}\n'),
       ('the example is quoted', _drawing.split('\n').map((l) => '> $l').join('\n')),
       ('the example is thought of', '<details type="reasoning">\n$_drawing\n</details>\nDone.'),
+      for (final (open, close) in defaultReasoningTagPairs)
+        ('the example is thought of in $open', '$open\n@@@VIZ-START\n<svg>\n$close\nThe answer is 42.'),
       ('no markup follows', '@@@VIZ-START\ncomes first, and\n@@@VIZ-END\ncomes last.'),
     ]) {
       test(name, () {
@@ -101,6 +103,23 @@ void main() {
     expect(withoutPluginDrawings(_drawing), '');
     expect(withoutPluginDrawings(' As is.\n'), ' As is.\n');
     expect(withoutPluginDrawings('Some @@@VI', streaming: true), 'Some @@@VI');
+  });
+
+  test('a voice says the answer behind a marker in thinking', () {
+    for (final (open, close) in defaultReasoningTagPairs) {
+      expect(
+        spokenAroundPluginDrawings(
+          '$open\n@@@VIZ-START\n<svg>\n$close\nThe answer is 42.',
+        ),
+        endsWith('The answer is 42.'),
+        reason: open,
+      );
+    }
+    // And a drawing behind thinking is one.
+    expect(
+      spokenAroundPluginDrawings('<think>\nHm.\n</think>\nSo:\n\n$_drawing'),
+      endsWith('So:'),
+    );
   });
 
   test('a voice stops where an answer was cut off within a drawing', () {

@@ -98,6 +98,28 @@ void main() {
     });
   }
 
+  test('an answer behind a marker in thinking is said and shown', () {
+    const thought =
+        '<think>\n@@@VIZ-START\n<svg>\n</think>\nThe answer is 42.';
+    for (final place in ['Read Aloud', 'a notification']) {
+      check(because: place, _places[place]!(thought))
+          .equals('The answer is 42.');
+    }
+    check(
+      answerWordsToSpeak(thought, chatId: 'c1', model: 'wren'),
+    ).endsWith('The answer is 42.');
+    for (final streaming in [true, false]) {
+      final blocks = assistantMessageBlocks(
+        _message(thought),
+        streaming: streaming,
+      );
+      check(blocks.whereType<AssistantPluginDrawingBlock>()).isEmpty();
+      check(
+        AnswerCompactions().piecesOf(thought, null, streaming: streaming),
+      ).deepEquals([(text: thought, compaction: null)]);
+    }
+  });
+
   test('an example in code stays in the words', () {
     for (final place in ['Copy and Share', 'a call', 'a title']) {
       check(because: place, _places[place]!(_example)).contains('@@@VIZ-START');
