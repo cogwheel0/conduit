@@ -71,6 +71,63 @@ void main() {
     );
   });
 
+  testWidgets('names the files whose lines were not stored', (tester) async {
+    final named = ChatStatusUpdate(
+      action: 'hermes_tool_write_file',
+      items: [
+        hermesChangedPathsItem([for (var i = 1; i < 9; i++) '/srv/pier-$i.md']),
+      ],
+    );
+    await tester.pumpWidget(_app(HermesChangedFilesCard(statuses: [named])));
+
+    expect(find.text('8 files changed'), findsOneWidget);
+    expect(find.text('pier-8.md'), findsOneWidget);
+    expect(find.text('+0'), findsNothing);
+    expect(find.bySemanticsLabel('pier-1.md'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hermes-changed-file-0')));
+    await tester.pumpAndSettle();
+    expect(find.byType(HermesDiffSheet), findsNothing);
+  });
+
+  testWidgets('opens the files that have lines, and no others', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        HermesChangedFilesCard(
+          statuses: [
+            for (var i = 0; i < 9; i++)
+              i == 1 || i == 8
+                  ? _patch(
+                      'a/pier-$i.md → b/pier-$i.md\n@@ -1 +1 @@\n-Old $i.\n+New $i.',
+                    )
+                  : ChatStatusUpdate(
+                      items: [
+                        hermesChangedPathsItem(['pier-$i.md']),
+                      ],
+                    ),
+          ],
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('hermes-changed-file-1')));
+    await tester.pumpAndSettle();
+    expect(find.text('New 1.'), findsOneWidget);
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+
+    // The seventh and the eighth are only named: the sheet hasn't got them.
+    expect(find.text('pier-6.md'), findsOneWidget);
+    expect(find.text('pier-7.md'), findsOneWidget);
+    expect(find.text('pier-8.md'), findsNothing);
+    await tester.tap(find.text('1 more file'));
+    await tester.pumpAndSettle();
+    expect(find.text('New 8.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hermes-diff-file-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('hermes-diff-file-2')), findsNothing);
+  });
+
   testWidgets('shows nothing for a reply without diffs', (tester) async {
     await tester.pumpWidget(
       _app(

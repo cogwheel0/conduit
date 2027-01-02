@@ -38,7 +38,9 @@ use gpui_kit::{
     SharedString, Stateful, Transformation, Window, div, img, percentage, px, relative,
 };
 
-use super::activity_line::{activity_line, line_mark, line_title, wrapping, wrapping_line};
+use super::activity_line::{
+    activity_line, line_mark, line_title, timeline_step, wrapping, wrapping_line,
+};
 use super::code_runs::run_part;
 pub use super::error_words::error_text;
 use super::hermes_shown::hermes_shown_lines;
@@ -1461,26 +1463,7 @@ impl AssistantRow {
                                 .flex()
                                 .flex_col()
                                 .gap(px(3.))
-                                .when(!repeats, |d| {
-                                    d.child(
-                                        div()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(6.))
-                                            .text_size(px(m.control))
-                                            .text_color(r.text_subtle)
-                                            .child(icon(
-                                                if s.done {
-                                                    IconName::Check
-                                                } else {
-                                                    IconName::Circle
-                                                },
-                                                12.,
-                                                r.text_faint,
-                                            ))
-                                            .child(SharedString::from(said)),
-                                    )
-                                })
+                                .when(!repeats, |d| d.child(timeline_step(s, said, &t)))
                                 .when(!s.queries.is_empty(), |d| {
                                     d.child(
                                         div()

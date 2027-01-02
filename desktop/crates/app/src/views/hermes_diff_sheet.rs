@@ -20,7 +20,7 @@ use gpui_kit::{
 
 use crate::actions::SettingsChoice;
 use crate::l10n::ActiveL10n as _;
-use crate::views::chat::hermes_blocks::display_path;
+use crate::views::chat::hermes_blocks::{display_path, has_changes};
 use crate::views::forms;
 use crate::views::settings::controls::{Choice, popup};
 use crate::views::sheet::{self, SheetBody};
@@ -31,6 +31,15 @@ const LINE: f32 = 20.;
 /// The list's height.
 const LIST: f32 = 440.;
 
+/// Those of `files` that have something to read, and where the one at `index` is among
+/// them, or the next one that has.
+fn readable(files: Vec<ChangedFileDto>, index: usize) -> (Vec<ChangedFileDto>, usize) {
+    let before = files.iter().take(index).filter(|f| has_changes(f)).count();
+    let files: Vec<_> = files.into_iter().filter(has_changes).collect();
+    let index = before.min(files.len().saturating_sub(1));
+    (files, index)
+}
+
 /// Opens `files` at `index`, their paths shortened against `directory`.
 pub fn open(
     files: Vec<ChangedFileDto>,
@@ -39,11 +48,12 @@ pub fn open(
     window: &mut Window,
     cx: &mut App,
 ) {
+    let (files, index) = readable(files, index);
     if files.is_empty() {
         return;
     }
     let _ = sheet::open(window, WIDTH, cx, move |_, _| DiffSheet {
-        index: index.min(files.len() - 1),
+        index,
         files: files.into_iter().map(Rc::new).collect(),
         directory,
     });
@@ -279,5 +289,31 @@ impl Render for DiffSheet {
                     .py(px(4.))
                     .child(list),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Files that are only named are left out, and the sheet opens at the file pressed, or at
+    /// the next one with something to read.
+    #[test]
+    fn the_sheet_has_the_files_that_can_be_read() {
+        let files = |added: &[i64]| -> Vec<_> {
+            let file = |(n, added): (usize, &i64)| ChangedFileDto {
+                path: n.to_string(),
+                added: *added,
+                ..Default::default()
+            };
+            added.iter().enumerate().map(file).collect()
+        };
+        for (at, opens) in [(1, "1"), (2, "4"), (4, "4"), (5, "4")] {
+            let (shown, index) = readable(files(&[0, 2, 0, 0, 1, 0]), at);
+            let paths: Vec<_> = shown.iter().map(|f| f.path.as_str()).collect();
+            assert_eq!(paths, ["1", "4"]);
+            assert_eq!(shown[index].path, opens, "pressed at {at}");
+        }
+        assert!(readable(files(&[0, 0]), 1).0.is_empty());
     }
 }

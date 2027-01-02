@@ -125,7 +125,18 @@ fn counts(added: i64, removed: i64, t: &ConduitTheme) -> gpui_kit::Div {
         )
 }
 
-/// The changed files card.
+/// Whether Hermes told what changed in `file`, and not only its name.
+pub(crate) fn has_changes(file: &ChangedFileDto) -> bool {
+    !file.lines.is_empty() || file.added > 0 || file.removed > 0
+}
+
+/// Whether the card lists the file at `index`: one of the first, or one that is only named,
+/// as the sheet with the rest has nothing of it.
+fn is_listed(index: usize, file: &ChangedFileDto) -> bool {
+    index < LISTED || !has_changes(file)
+}
+
+/// The changed files card. A file that is only named has no counts, and nothing to open.
 #[allow(clippy::too_many_arguments)]
 pub fn changed_files(
     key: &str,
@@ -147,19 +158,22 @@ pub fn changed_files(
     let title = changed_files_title(files.len(), l10n);
     let row = |i: usize, label: AnyElement, aria: String, window: &mut Window, cx: &mut App| {
         let open = open.clone();
-        div()
+        let line = div()
             .id(ElementId::Name(format!("changed-file-{key}-{i}").into()))
-            .role(Role::Button)
             .aria_label(SharedString::from(aria))
             .min_h(px(m.row_height + 2.))
             .px(px(8.))
             .flex()
             .items_center()
             .gap(px(8.))
+            .child(label);
+        if !files.get(i).is_none_or(has_changes) {
+            return line.role(Role::ListItem).into_any_element();
+        }
+        line.role(Role::Button)
             .rounded(px(6.))
             .cursor_pointer()
             .hover(|s| s.bg(r.hover))
-            .child(label)
             .child(icon(IconName::ChevronRight, 12., r.text_faint))
             .on_click(move |_: &ClickEvent, window, cx| open(i, window, cx))
             .tip(l10n.desktop_hermes_show_changes(), None)
@@ -167,7 +181,11 @@ pub fn changed_files(
             .into_any_element()
     };
     let mut rows: Vec<AnyElement> = vec![];
-    for (i, file) in files.iter().take(LISTED).enumerate() {
+    let (listed, rest): (Vec<_>, Vec<_>) = files
+        .iter()
+        .enumerate()
+        .partition(|(i, file)| is_listed(*i, file));
+    for (i, file) in listed {
         let shown = if file.path.is_empty() {
             l10n.hermes_diff_unnamed_file()
         } else {
@@ -213,16 +231,21 @@ pub fn changed_files(
                         )
                     }),
             )
-            .child(counts(file.added, file.removed, t))
+            .when(has_changes(file), |d| {
+                d.child(counts(file.added, file.removed, t))
+            })
             .into_any_element();
-        let aria = format!(
-            "{name}, {}",
-            l10n.hermes_diff_line_counts(file.added, file.removed)
-        );
+        let aria = match has_changes(file) {
+            true => format!(
+                "{name}, {}",
+                l10n.hermes_diff_line_counts(file.added, file.removed)
+            ),
+            false => name.clone(),
+        };
         rows.push(row(i, label, aria, window, cx));
     }
-    if files.len() > LISTED {
-        let more = l10n.hermes_changed_files_more((files.len() - LISTED) as i64);
+    if let Some((first, _)) = rest.first() {
+        let more = l10n.hermes_changed_files_more(rest.len() as i64);
         let label = div()
             .flex_1()
             .pl(px(22.))
@@ -230,7 +253,7 @@ pub fn changed_files(
             .text_color(r.text_subtle)
             .child(SharedString::from(more.clone()))
             .into_any_element();
-        rows.push(row(LISTED, label, more, window, cx));
+        rows.push(row(*first, label, more, window, cx));
     }
     Some(
         div()
@@ -262,7 +285,9 @@ pub fn changed_files(
                             .text_color(r.text)
                             .child(SharedString::from(title)),
                     )
-                    .child(counts(added, removed, t)),
+                    .when(files.iter().any(has_changes), |d| {
+                        d.child(counts(added, removed, t))
+                    }),
             )
             .children(rows)
             .into_any_element(),
@@ -508,6 +533,28 @@ pub fn error_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file that Hermes only named has nothing to open, so the card lists it wherever it
+    /// stands. After the first ones, only those with changes are left to the sheet.
+    #[test]
+    fn files_that_are_only_named_are_all_listed() {
+        let named = |n: usize| ChangedFileDto {
+            path: format!("/srv/pier-{n}.md"),
+            ..Default::default()
+        };
+        let mut files: Vec<_> = (0..LISTED + 3).map(named).collect();
+        assert!(!has_changes(&files[0]));
+        let listed = |files: &[ChangedFileDto]| -> Vec<_> {
+            (0..files.len())
+                .filter(|i| is_listed(*i, &files[*i]))
+                .collect()
+        };
+        assert_eq!(listed(&files), (0..LISTED + 3).collect::<Vec<_>>());
+        files[0].added = 1;
+        files[LISTED + 1].added = 1;
+        let but_one: Vec<_> = (0..LISTED + 3).filter(|i| *i != LISTED + 1).collect();
+        assert_eq!(listed(&files), but_one);
+    }
 
     #[test]
     fn a_file_inside_the_working_directory_is_listed_from_there() {

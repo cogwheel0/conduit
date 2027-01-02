@@ -1,5 +1,8 @@
 //! One line of what an answer did: its reasoning, a tool call, a status.
 
+use conduit_components::assets::{IconName, icon};
+use conduit_components::theme::ConduitTheme;
+use conduit_protocol::{MessageStatusDto, StatusPhrase};
 use gpui_kit::prelude::*;
 use gpui_kit::{Div, SharedString, div, px};
 
@@ -46,6 +49,28 @@ pub(super) fn line_title(title: String) -> Div {
         .line_height(px(18.))
         .text_size(px(DISCLOSURE_TEXT))
         .child(SharedString::from(title))
+}
+
+/// A step of an opened line: `said` wraps beside its mark, a failed tool's the one that
+/// its own line has.
+pub(super) fn timeline_step(step: &MessageStatusDto, said: String, t: &ConduitTheme) -> Div {
+    let r = t.roles;
+    let failed = step.phrase == Some(StatusPhrase::HermesToolFailed);
+    let (glyph, tint) = match (failed, step.done) {
+        (true, _) => (IconName::CircleAlert, r.danger),
+        (false, true) => (IconName::Check, r.text_faint),
+        (false, false) => (IconName::Circle, r.text_faint),
+    };
+    let mark = div().flex_none().h(px(18.)).flex().items_center();
+    div()
+        .flex()
+        .items_start()
+        .gap(px(6.))
+        .line_height(px(18.))
+        .text_size(px(t.metrics.control))
+        .text_color(r.text_subtle)
+        .child(mark.child(icon(glyph, 12., tint)))
+        .child(div().flex_1().min_w_0().child(SharedString::from(said)))
 }
 
 #[cfg(test)]

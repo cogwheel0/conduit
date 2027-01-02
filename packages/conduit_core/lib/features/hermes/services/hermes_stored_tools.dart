@@ -83,9 +83,6 @@ void _completePersistedHermesTool(
   // rows carried it at the top level.
   final rawDiff =
       item['inline_diff'] ?? _storedToolResultMetadata(item)['inline_diff'];
-  final inlineDiff = rawDiff is String
-      ? sanitizeHermesInlineDiff(rawDiff, sensitiveValues: sensitiveValues)
-      : null;
   final result =
       item['error'] ?? item['result_text'] ?? item['result'] ?? item['content'];
   final started = statuses[pending.statusIndex];
@@ -100,7 +97,9 @@ void _completePersistedHermesTool(
       result,
       sensitiveValues: sensitiveValues,
     ),
-    if (inlineDiff != null) hermesInlineDiffItem(inlineDiff),
+    ?(rawDiff is String
+        ? _diffItem(rawDiff, sensitiveValues)
+        : _storedEditItem(tool, result, sensitiveValues)),
   ];
   statuses[pending.statusIndex] = started.copyWith(
     action: tool == asked ? started.action : 'hermes_tool_$tool',
@@ -126,4 +125,73 @@ String? _toolReached(String asked, Object? stored) {
   return _persistedHermesToolAction(stored, name) == 'hermes_tool_$name'
       ? name
       : null;
+}
+
+ChatStatusItem? _diffItem(String diff, Iterable<String> sensitiveValues) {
+  final safe = sanitizeHermesInlineDiff(diff, sensitiveValues: sensitiveValues);
+  return safe == null ? null : hermesInlineDiffItem(safe);
+}
+
+/// What an edit's own [result] tells of its files. Only the Desktop gateway
+/// stores the diff it showed (Hermes 1.0.4); elsewhere a `patch` has its diff
+/// in the result, and a `write_file` only the names.
+ChatStatusItem? _storedEditItem(
+  String tool,
+  Object? result,
+  Iterable<String> sensitiveValues,
+) {
+  if (tool != 'patch' && tool != 'write_file') return null;
+  final data = _leadingObject(result);
+  if (data == null) return null;
+  final diff = data['diff'];
+  if (tool == 'patch' && diff is String && diff.trim().isNotEmpty) {
+    return _diffItem(diff, sensitiveValues);
+  }
+  final error = data['error'];
+  if (error != null && error != '' ||
+      data['success'] == false ||
+      data['no_change'] == true) {
+    return null;
+  }
+  final modified = data['files_modified'];
+  final paths = [
+    for (final path in modified is List ? modified : [data['resolved_path']])
+      if (path is String && path.trim().isNotEmpty && !path.contains('\n'))
+        path,
+  ];
+  final safe = sanitizeHermesInlineDiff(
+    paths.take(kMaxHermesInlineDiffFiles).join('\n'),
+    sensitiveValues: sensitiveValues,
+  );
+  return safe == null ? null : hermesChangedPathsItem(safe.split('\n'));
+}
+
+/// The object that [result] is or starts with: Hermes can add notes for the
+/// model behind a tool's JSON.
+Map<Object?, Object?>? _leadingObject(Object? result) {
+  if (result is Map) return result;
+  if (result is! String) return null;
+  final text = result.trimLeft();
+  if (!text.startsWith('{')) return null;
+  var depth = 0;
+  var quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    final char = text[i];
+    if (quoted) {
+      if (char == r'\') i++;
+      if (char == '"') quoted = false;
+    } else if (char == '"') {
+      quoted = true;
+    } else if (char == '{') {
+      depth++;
+    } else if (char == '}' && --depth == 0) {
+      try {
+        final decoded = jsonDecode(text.substring(0, i + 1));
+        return decoded is Map ? decoded : null;
+      } on FormatException {
+        return null;
+      }
+    }
+  }
+  return null;
 }
