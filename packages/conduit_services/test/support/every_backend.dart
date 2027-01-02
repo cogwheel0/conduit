@@ -34,6 +34,7 @@ import 'fake_hermes_server.dart';
 import 'fake_librechat_chat.dart';
 import 'fake_owui_auth_server.dart';
 import 'scripted_openai.dart';
+import 'until.dart';
 
 /// Who can answer a chat: [harbour] is a second Open WebUI server, with an account of
 /// its own, whose chats have the same ids as the first one's.
@@ -580,11 +581,8 @@ final class EveryBackend {
   }
 
   /// Once the Mac writes no answer in chat [id] any more.
-  Future<void> quiet(String id) async {
-    for (var n = 0; n < 300 && turns.isRunning(id); n++) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-  }
+  Future<void> quiet(String id) =>
+      untilPublished(events, () => !turns.isRunning(id));
 
   Conversation? get shown => app.read(activeConversationProvider);
 

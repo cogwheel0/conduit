@@ -15471,6 +15471,11 @@ pub struct ModelSummary {
     /// Direct connection the server keeps, though that has a `connection`.
     #[serde(default)]
     pub from_device: bool,
+    /// It is not the account's own, but of another service: a Direct connection,
+    /// also one kept in the account, Apple's model, or Hermes's. Picked last in some
+    /// chat, it is no choice for a new one in an account's folder.
+    #[serde(default)]
+    pub other_service: bool,
     /// Absent for Ollama Cloud, server-relayed and non-Ollama models.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ollama: Option<OllamaModelRef>,
@@ -36303,7 +36308,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x3bc68aa0f86f, // dto ModelPromptEdit
     0x8546f174f667, // dto ModelPromptRef
     0xa28700896de5, // dto ModelSection
-    0x9fe0856786d3, // dto ModelSummary
+    0xac99bf32f524, // dto ModelSummary
     0x263b85ce2311, // dto MoveChat
     0x413360fa39d0, // dto MoveFolder
     0x216cb8e06f62, // dto NetworkReport

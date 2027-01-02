@@ -6,6 +6,7 @@
       "pinned": true,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     }
   ],

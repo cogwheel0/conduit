@@ -52,6 +52,7 @@ pub const ANSWER_CHARS: usize = 32 * 1024;
 pub(crate) fn model(id: &str, name: &str, pinned: bool) -> ModelSummary {
     ModelSummary {
         from_device: false,
+        other_service: false,
         comparable: false,
         id: id.into(),
         name: name.into(),

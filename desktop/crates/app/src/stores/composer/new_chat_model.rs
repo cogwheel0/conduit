@@ -128,8 +128,7 @@ pub struct CallGoesTo {
 
 /// Whether `model` is not the account's, nor the Default Model.
 fn is_of_another_service(list: &ModelList, model: &ModelSummary) -> bool {
-    (model.from_device || is_hermes_agent(model))
-        && list.default_id.as_deref() != Some(model.id.as_str())
+    model.other_service && list.default_id.as_deref() != Some(model.id.as_str())
 }
 
 impl ComposerStore {

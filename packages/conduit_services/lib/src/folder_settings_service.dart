@@ -286,7 +286,7 @@ final class FolderSettingsService {
         for (final model in resolved.usable) model.id,
         ?instead?.id,
       ],
-      fromAccount: instead != null,
+      fromAccount: resolved.usable.isEmpty,
       missing: resolved.missing,
       compare: resolved.compare,
       comparisonFallback: resolved.comparisonFallback,

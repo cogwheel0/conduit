@@ -1171,6 +1171,7 @@ const Map<String, String> protocolGoldens = <String, String>{
     "vision"
   ],
   "fromDevice": false,
+  "otherService": false,
   "comparable": false
 }''',
 
@@ -1183,6 +1184,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     },
     {
@@ -1192,6 +1194,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "capabilities": [],
       "connection": "Home Ollama",
       "fromDevice": false,
+      "otherService": false,
       "ollama": {
         "profileId": "home",
         "remoteModelId": "llama3"
@@ -1205,6 +1208,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "device": "Studio Mac · Garage lab",
       "comparable": false
     }
@@ -11478,6 +11482,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": true,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     }
   ],
@@ -15144,6 +15149,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     }
   ],
@@ -15161,6 +15167,7 @@ const Map<String, String> protocolGoldens = <String, String>{
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "agent": {
         "terminalId": "buildbox",
         "terminalName": "Build box",

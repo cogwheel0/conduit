@@ -6,6 +6,7 @@
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "comparable": false
     },
     {
@@ -15,6 +16,7 @@
       "capabilities": [],
       "connection": "Home Ollama",
       "fromDevice": false,
+      "otherService": false,
       "ollama": {
         "profileId": "home",
         "remoteModelId": "llama3"
@@ -28,6 +30,7 @@
       "pinned": false,
       "capabilities": [],
       "fromDevice": false,
+      "otherService": false,
       "device": "Studio Mac · Garage lab",
       "comparable": false
     }
