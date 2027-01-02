@@ -81,6 +81,42 @@ void main() {
     test(name, () => expect(answerArtifacts(content), expected));
   }
 
+  group("a plugin's drawing", () {
+    const drawing = '@@@VIZ-START\n<style>p { color: teal }</style>\n<p>Tide</p>\n'
+        '<script>draw();</script>\n@@@VIZ-END';
+    final pages = [page(html: '<b>High</b>')];
+
+    for (final (name, answer, end) in [
+      ('alone', 'So:\n\n$drawing\n\nDone.', <Artifact>[]),
+      ('before a page', '$drawing\n\n```html\n<b>High</b>\n```\nDone.', pages),
+      ('behind a page', '```html\n<b>High</b>\n```\n\n$drawing\n', pages),
+      (
+        'with a page in the text',
+        '<html><b>High</b></html>\n\n$drawing\n',
+        pages,
+      ),
+      (
+        'left unfinished',
+        'So:\n\n${drawing.substring(0, drawing.length - 4)}',
+        <Artifact>[],
+      ),
+    ]) {
+      test('$name is no page, nor while it is written', () {
+        var was = const <Artifact>[];
+        for (var at = 0; at <= answer.length; at++) {
+          final now = answerArtifacts(answer.substring(0, at));
+          expect(now, anyOf([equals(was), equals(end)]), reason: 'after $at');
+          was = now;
+        }
+        expect(was, end);
+      });
+    }
+
+    test('as an example in code is code', () {
+      expect(answerArtifacts('```html\n$drawing\n```'), [page(html: drawing)]);
+    });
+  });
+
   test('a page puts the css in the head and the js after the html', () {
     final doc = artifactPage((html: '<p>H</p>', css: 'p{}', js: 'go()'));
     final css = doc.indexOf('p{}');
