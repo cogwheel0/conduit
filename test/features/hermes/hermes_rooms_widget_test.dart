@@ -51,6 +51,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'hermes_room_info_cases.dart';
+part 'hermes_room_sending_cases.dart';
 
 const _bots = [
   HermesBot(name: 'research', title: 'Research'),
@@ -1293,87 +1294,11 @@ void main() {
       await unmount(tester);
     });
 
-    testWidgets('completes @mentions and sends', (tester) async {
-      await pumpRoom(tester, liveView());
-
-      final field = find.byKey(const ValueKey('hermes-room-composer'));
-      await tester.enterText(field, 'Hi @sc');
-      await tester.pump();
-      expect(
-        find.byKey(const ValueKey('hermes-room-mention-scout')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('hermes-room-mention-scout')));
-      await tester.pump();
-      expect(find.text('Hi @scout '), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-      await tester.pump();
-      check(room.sent).deepEquals(['Hi @scout']);
-      expect(find.text('Hi @scout '), findsNothing);
-
-      await unmount(tester);
-    });
-
-    testWidgets(
-      'a message stands in the room at the press, and the next can be '
-      'sent meanwhile',
-      (tester) async {
-        await pumpRoom(tester, liveView());
-        room.sendGate = Completer<void>();
-        final field = find.byKey(const ValueKey('hermes-room-composer'));
-        for (final text in ['First', 'Second']) {
-          await tester.enterText(field, text);
-          await tester.pump();
-          await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
-          await tester.pump();
-          check(
-            tester
-                .widget<EditableText>(
-                  find.descendant(
-                    of: field,
-                    matching: find.byType(EditableText),
-                  ),
-                )
-                .controller
-                .text,
-          ).equals('');
-        }
-        check(room.sent).deepEquals(['First', 'Second']);
-
-        final unsent = [
-          for (final text in room.sent)
-            HermesRoomUnsent(
-              send: HermesRoomSend(text: text),
-              at: DateTime(2026),
-            ),
-        ];
-        room.show(room.view.copyWith(unsent: unsent));
-        await tester.pump();
-        expect(find.text('First'), findsOneWidget);
-        expect(find.text('Second'), findsOneWidget);
-        expect(find.text('Retry'), findsNothing);
-        await unmount(tester);
-      },
+    _roomSendingTests(
+      (tester) => pumpRoom(tester, liveView()),
+      () => room,
+      unmount,
     );
-
-    testWidgets("a message that wasn't sent says why, and goes again", (
-      tester,
-    ) async {
-      await pumpRoom(tester, liveView());
-      final failed = HermesRoomUnsent(
-        send: HermesRoomSend(text: 'Ship it'),
-        at: DateTime(2026),
-        state: HermesRoomSendState.failed,
-        reason: 'The room is full.',
-      );
-      room.show(room.view.copyWith(unsent: [failed]));
-      await tester.pump();
-      expect(find.text('Not sent · The room is full.'), findsOneWidget);
-      await tester.tap(find.text('Retry'));
-      check(room.again).deepEquals([failed.id]);
-      await unmount(tester);
-    });
 
     testWidgets('stops reading the room while it is out of sight, and is '
         'not the room showing meanwhile', (tester) async {

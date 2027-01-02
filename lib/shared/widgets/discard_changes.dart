@@ -70,9 +70,10 @@ class _DiscardChangesScopeState extends State<DiscardChangesScope>
         if (didPop || widget.busy) return;
         final navigator = Navigator.of(context);
         final ask = widget.confirm ?? confirmDiscardChanges;
-        if (await ask(context)) {
-          navigator.pop(widget.discardResult);
-        }
+        final discards = await ask(context);
+        // Taken away meanwhile, as with its account: the page under it stays.
+        if (!mounted || !discards) return;
+        navigator.pop(widget.discardResult);
       },
       child: widget.child,
     );
