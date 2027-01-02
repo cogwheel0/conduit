@@ -163,6 +163,27 @@ void main() {
     });
   }
 
+  testWidgets('on a phone on its side with the keyboard up, the sheet scrolls '
+      'to a found member', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(844, 390);
+    addTearDown(tester.view.reset);
+    await _Harness.open(tester, directory: _people(1, 65));
+    await tester.tap(_sheetSearchField);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    await tester.pumpAndSettle();
+    await _search(tester, find.byType(ChannelMembersSheet), 'Person 033');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final found = find.byKey(const Key('channel-member-user-33'));
+    await tester.ensureVisible(found);
+    await tester.pumpAndSettle();
+    expect(found.hitTestable(), findsOneWidget);
+    expect(tester.getRect(found).bottom, lessThanOrEqualTo(390 - 200));
+  });
+
   testWidgets('an ordinary member can browse and search but cannot manage', (
     tester,
   ) async {

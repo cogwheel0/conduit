@@ -2782,6 +2782,35 @@ void main() {
       expect((await storedData(tester))['model_ids'], ['retired', 'm-a']);
     });
 
+    testWidgets('with large text and the keyboard up the sheet scrolls as one '
+        'to its picker and to Save', (tester) async {
+      await open(tester, project(permission: 'write'), native: true);
+      await openSheet(tester, native: true);
+      tester.platformDispatcher.textScaleFactorTestValue = 3.1;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      Future<void> tapIn(String name) async {
+        await tester.ensureVisible(key(name));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(key(name)).bottom, lessThanOrEqualTo(844 - 336));
+        await tester.tap(key(name));
+        await tester.pumpAndSettle();
+      }
+
+      // The keyboard goes and comes back: the list that scrolls changes too.
+      for (final keyboard in [336.0, 0.0, 336.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+      await tapIn('folder-project-add-model');
+      await tapIn('folder-project-option-m-b');
+      await tapIn('folder-project-picker-add');
+      await tapIn('folder-project-save');
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      expect((await storedData(tester))['model_ids'], contains('m-b'));
+    });
+
     testWidgets(
       'on the native iOS 26 sheet it edits and saves from a phone with the keyboard up',
       (tester) async {

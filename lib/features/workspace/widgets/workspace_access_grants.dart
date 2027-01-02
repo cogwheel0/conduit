@@ -31,6 +31,7 @@ import 'package:conduit/shared/widgets/conduit_loading.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/middle_ellipsis_text.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
+import 'package:conduit/shared/widgets/sheet_column.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit/shared/widgets/user_avatar.dart';
 
@@ -1518,12 +1519,9 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
   ) {
     final canSearch = widget.allowUsers || widget.allowGroups;
     return ConduitModalSheetSurface(
-      showHandle: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SheetHandle(),
+      child: SheetColumn(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        header: [
           Row(
             children: [
               Expanded(
@@ -1585,7 +1583,9 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
             ),
             const SizedBox(height: Spacing.sm),
           ],
-          Flexible(child: _body(context, l10n)),
+        ],
+        body: _body(context, l10n),
+        footer: [
           if (widget.multiple && canSearch) ...[
             const SizedBox(height: Spacing.sm),
             ConduitButton(
@@ -1746,8 +1746,9 @@ class _WorkspacePrincipalPickerState extends State<WorkspacePrincipalPicker>
     Key? key,
   }) {
     final theme = context.conduitTheme;
-    return Padding(
+    return SingleChildScrollView(
       key: key,
+      primary: false,
       padding: const EdgeInsets.all(Spacing.lg),
       child: Column(
         mainAxisSize: MainAxisSize.min,

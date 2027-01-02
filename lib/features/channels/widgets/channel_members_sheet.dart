@@ -14,6 +14,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/conduit_loading.dart';
 import 'package:conduit/shared/utils/ui_utils.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
+import 'package:conduit/shared/widgets/sheet_column.dart';
 import 'package:conduit/shared/widgets/themed_sheets.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
@@ -180,10 +181,9 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
 
     final count = state.total ?? channel?.userCount ?? state.members.length;
     return _KeyboardAwareSheet(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: SheetColumn(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        header: [
           Row(
             children: [
               Expanded(
@@ -235,8 +235,8 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
               ),
             ),
           const SizedBox(height: Spacing.sm),
-          Flexible(child: _body(context, l10n, state, management)),
         ],
+        body: _body(context, l10n, state, management),
       ),
     );
   }
@@ -259,7 +259,8 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
       case ChannelMembersPhase.ownerChanged:
         return const SizedBox.shrink();
       case ChannelMembersPhase.failed:
-        return Padding(
+        return SingleChildScrollView(
+          primary: false,
           padding: const EdgeInsets.all(Spacing.lg),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -282,7 +283,8 @@ class _ChannelMembersSheetState extends ConsumerState<ChannelMembersSheet>
         );
       case ChannelMembersPhase.ready:
         if (state.members.isEmpty) {
-          return Padding(
+          return SingleChildScrollView(
+            primary: false,
             padding: const EdgeInsets.all(Spacing.lg),
             child: Text(
               l10n.channelMembersEmpty,
