@@ -5,18 +5,40 @@ import 'package:path/path.dart' as p;
 import '../../tool/run_test_shards.dart';
 
 void main() {
-  test('non-resettable plugin registrations keep their own isolate', () {
-    final plan = planTestShards({
-      'test/browser_test.dart':
-          'InAppWebViewPlatform'
-          '.instance = fake;',
-      'test/widget_test.dart': 'testWidgets();',
-    }, shardCount: 2);
-    check(plan.standalone).deepEquals(['test/browser_test.dart']);
-    check(plan.shards.single).deepEquals(['test/widget_test.dart']);
-  });
+  test(
+    'web views and sockets share a shard of their kind, apart from the rest',
+    () {
+      final plan = planTestShards({
+        // Split so that this file is of neither kind.
+        'test/browser_test.dart':
+            'InAppWebViewPlatform'
+            '.instance = fake;',
+        'test/page_test.dart':
+            'InAppWebViewPlatform'
+            '.instance = other;',
+        'test/server_test.dart':
+            'testWidgets(); await HttpServer'
+            '.bind(host, 0);',
+        // Its requests are real ones, which a binding would refuse.
+        'test/plain_test.dart':
+            'await HttpServer'
+            '.bind(host, 0);',
+        'test/override_test.dart':
+            'TestWidgetsFlutterBinding.ensureInitialized(); Http'
+            'Overrides.global = null;',
+        'test/widget_test.dart': 'testWidgets();',
+      }, shardCount: 1);
+      check(plan.standalone).isEmpty();
+      check({for (final shard in plan.shards) shard.join(' ')}).deepEquals({
+        'test/browser_test.dart test/page_test.dart',
+        'test/override_test.dart test/server_test.dart',
+        'test/plain_test.dart',
+        'test/widget_test.dart',
+      });
+    },
+  );
 
-  test('plan keeps socket files standalone and every file once', () {
+  test('plan keeps socket files apart and every file once', () {
     final sources = {
       'test/a_test.dart': 'x' * 400,
       // Split so this file is not itself classified as opening sockets.
@@ -30,8 +52,12 @@ void main() {
 
     final plan = planTestShards(sources, shardCount: 2);
 
-    check(plan.standalone).deepEquals(['test/b_test.dart']);
-    check(plan.shards.length).equals(2);
+    final apart = plan.shards.where(
+      (shard) => shard.contains('test/b_test.dart'),
+    );
+    check(apart.single).deepEquals(['test/b_test.dart']);
+    check(plan.standalone).isEmpty();
+    check(plan.shards.length).equals(3);
     check([...plan.shards.expand((shard) => shard), ...plan.standalone]..sort())
         .deepEquals(sources.keys.toList()..sort());
     // Contiguous alphabetical runs, so adding a file only moves its
@@ -40,7 +66,8 @@ void main() {
         sources.keys.where((path) => path != 'test/b_test.dart').toList()
           ..sort();
     check(
-      (plan.shards.toList()..sort((a, b) => a.first.compareTo(b.first)))
+      (plan.shards.where((shard) => shard != apart.single).toList()
+            ..sort((a, b) => a.first.compareTo(b.first)))
           .expand((shard) => shard)
           .toList(),
     ).deepEquals(ordered);

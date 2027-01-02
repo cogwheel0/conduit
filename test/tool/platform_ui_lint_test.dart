@@ -5,7 +5,26 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../tool/platform_ui_lint.dart';
 
+final _build = Directory.systemTemp.createTempSync('platform-ui-lint-build-');
+
+/// The program, compiled once: each start from its source would compile it, with
+/// the analyzer, again.
+final Future<String> _program = () async {
+  final program = '${_build.path}/platform_ui_lint.dill';
+  final result = await Process.run('dart', [
+    'compile',
+    'kernel',
+    File('tool/platform_ui_lint.dart').absolute.path,
+    '-o',
+    program,
+  ]);
+  expect(result.exitCode, 0, reason: result.stderr.toString());
+  return program;
+}();
+
 void main() {
+  tearDownAll(() => _build.deleteSync(recursive: true));
+
   test('resolved controls, conditional imports and feature barrels cannot bypass the seam', () async {
     final root = Directory.systemTemp.createTempSync('platform-ui-lint-');
     addTearDown(() => root.deleteSync(recursive: true));
@@ -72,7 +91,7 @@ void main() {
       "import 'package:material_ui/material_ui.dart';\n",
     );
     final result = await Process.run('dart', [
-      File('tool/platform_ui_lint.dart').absolute.path,
+      await _program,
       '--root',
       root.path,
       '--inventory',
@@ -146,8 +165,8 @@ exceptions:
 ''');
       }
 
-      Future<ProcessResult> lint(String base) => Process.run('dart', [
-        File('tool/platform_ui_lint.dart').absolute.path,
+      Future<ProcessResult> lint(String base) async => Process.run('dart', [
+        await _program,
         '--root',
         root.path,
         '--base-ref',

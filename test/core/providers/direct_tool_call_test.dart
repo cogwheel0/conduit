@@ -232,6 +232,8 @@ void main() {
 
   setUp(() async {
     // The test binding refuses real HTTP; the tool server is on loopback.
+    final blocked = HttpOverrides.current;
+    addTearDown(() => HttpOverrides.global = blocked);
     HttpOverrides.global = null;
     PreferencesStore.debugOverride(InMemoryKeyValueStore());
     host = await _ToolHost.start();

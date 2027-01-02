@@ -10,11 +10,15 @@
 // Options other than --package and --shards go to `flutter test` or `dart test`
 // unchanged.
 //
-// Files sharing an entrypoint share an isolate. Custom test bindings, global
-// IO/HTTP overrides, library-level test annotations, and plugin singletons that
-// cannot be reset need their own isolate. In Flutter packages, real socket
-// tests also keep their own: the test binding answers every request with 400.
-// Other tests must set up the preferences and statics they rely on.
+// Files sharing an entrypoint share an isolate. Custom test bindings, another
+// current directory, global IO overrides, and library-level test annotations need
+// an isolate of their own. In Flutter packages, files that open real sockets share
+// one apart from the others: the test binding answers every request with 400, and
+// they lift that. Those without a binding, which count on the real thing, share
+// another. So do files that replace the web view's platform, which can't be put
+// back.
+// Every test must set up the preferences and statics it relies on, and put back
+// what it changed.
 //
 // Run a single file with plain `flutter test <file>` or `dart test <file>`.
 import 'dart:async';
@@ -24,15 +28,31 @@ final RegExp _customTestBinding = RegExp(
   r'\bextends\s+(?:\w+\.)?(?:Automated|Live)?TestWidgetsFlutterBinding\b',
 );
 
-final RegExp _requiresOwnIsolateFlutter = RegExp(
+final RegExp _opensSockets = RegExp(
   r'HttpServer\.bind|ServerSocket\.bind|SecureServerSocket|HttpClient\(|'
   r'Socket\.connect|WebSocket\.connect|RawDatagramSocket|HttpOverrides|'
-  r'InAppWebViewPlatform\.instance\s*=',
+  r'AudioPlaybackPort\.hostFactory\s*=',
 );
 
-final RegExp _requiresOwnIsolateGlobal = RegExp(
-  r'HttpOverrides\.global\s*=|IOOverrides\.global\s*=|Directory\.current\s*=|'
-  r'AudioPlaybackPort\.hostFactory\s*=',
+/// Whether a file has a test binding, which refuses real HTTP in its isolate from
+/// then on.
+final RegExp _hasBinding = RegExp(r'\btestWidgets\b|TestWidgetsFlutterBinding');
+
+final RegExp _replacesWebView = RegExp(r'InAppWebViewPlatform\.instance\s*=');
+
+/// The kinds of files of a Flutter package that share an isolate apart.
+final List<bool Function(String source)> _sharedApart = [
+  _replacesWebView.hasMatch,
+  (source) => _opensSockets.hasMatch(source) && _hasBinding.hasMatch(source),
+  _opensSockets.hasMatch,
+];
+
+final RegExp _requiresOwnIsolate = RegExp(
+  r'IOOverrides\.global\s*=|Directory\.current\s*=',
+);
+
+final RegExp _requiresOwnIsolateDart = RegExp(
+  r'HttpOverrides\.global\s*=|AudioPlaybackPort\.hostFactory\s*=',
 );
 
 // Library-level package:test annotations apply only when the file is run as
@@ -210,7 +230,8 @@ Map<String, String> isolatedTempEnvironment(
 class TestShardPlan {
   const TestShardPlan(this.shards, this.standalone);
 
-  /// Each shard's test file paths, heaviest shard first.
+  /// Each shard's test file paths, heaviest shard first. Those that share an
+  /// isolate apart are shards too.
   final List<List<String>> shards;
 
   /// Files that run as their own entrypoint.
@@ -220,29 +241,34 @@ class TestShardPlan {
 /// Splits [sources] (test file path to contents) into at most [shardCount]
 /// runs of alphabetically adjacent files with similar total size. Adding a
 /// file then moves only files near a shard boundary, so each file keeps
-/// nearly the same neighbours from run to run. Every file is scheduled
-/// exactly once.
+/// nearly the same neighbours from run to run. Files that share an isolate apart
+/// come on top, a shard for each kind. Every file is scheduled exactly once.
 TestShardPlan planTestShards(
   Map<String, String> sources, {
   required int shardCount,
   bool isFlutter = true,
 }) {
   bool needsOwnIsolate(String source) =>
-      _requiresOwnIsolateGlobal.hasMatch(source) ||
+      _requiresOwnIsolate.hasMatch(source) ||
       _libraryTestAnnotation.hasMatch(source) ||
-      (isFlutter &&
-          (_requiresOwnIsolateFlutter.hasMatch(source) ||
-              _customTestBinding.hasMatch(source)));
+      (isFlutter ? _customTestBinding : _requiresOwnIsolateDart).hasMatch(
+        source,
+      );
 
   final paths = sources.keys.toList()..sort();
   final standalone = [
     for (final path in paths)
       if (needsOwnIsolate(sources[path]!)) path,
   ];
-  final shardable = [
-    for (final path in paths)
-      if (!standalone.contains(path)) path,
-  ];
+  final apart = [for (final _ in _sharedApart) <String>[]];
+  final shardable = <String>[];
+  for (final path in paths) {
+    if (standalone.contains(path)) continue;
+    final kind = isFlutter
+        ? _sharedApart.indexWhere((isOfKind) => isOfKind(sources[path]!))
+        : -1;
+    (kind < 0 ? shardable : apart[kind]).add(path);
+  }
 
   final total = shardable.fold(0, (sum, path) => sum + sources[path]!.length);
   final shards = <({int size, List<String> paths})>[];
@@ -264,6 +290,13 @@ TestShardPlan planTestShards(
     cumulative += length;
   }
   if (current.isNotEmpty) shards.add((size: size, paths: current));
+  for (final paths in apart) {
+    if (paths.isEmpty) continue;
+    shards.add((
+      size: paths.fold(0, (sum, path) => sum + sources[path]!.length),
+      paths: paths,
+    ));
+  }
   shards.sort((a, b) => b.size.compareTo(a.size));
 
   final plan = TestShardPlan([
