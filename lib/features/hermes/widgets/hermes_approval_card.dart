@@ -29,6 +29,7 @@ class HermesApprovalCard extends StatelessWidget {
     this.onChoice,
     this.given,
     this.onSendAgain,
+    this.held,
     this.cost,
   });
 
@@ -50,6 +51,9 @@ class HermesApprovalCard extends StatelessWidget {
 
   /// [ComposerPromptAnswered.onSendAgain].
   final VoidCallback? onSendAgain;
+
+  /// Why the last answer did not go out.
+  final String? held;
 
   /// A paid tool's price and the chat's spend, shown as chips.
   final HermesApprovalCost? cost;
@@ -77,6 +81,7 @@ class HermesApprovalCard extends StatelessWidget {
         title: l10n.hermesApprovalRequired,
         answer: [?summary, label(given)].join('\n'),
         unsure: state == HermesApprovalState.unsure,
+        failed: held,
         onSendAgain: onSendAgain,
       );
     }
@@ -174,6 +179,10 @@ class HermesApprovalCard extends StatelessWidget {
                 ),
               ],
             ),
+          if (held case final held?) ...[
+            const SizedBox(height: Spacing.sm),
+            ComposerPromptError(held),
+          ],
         ],
       ),
     );
