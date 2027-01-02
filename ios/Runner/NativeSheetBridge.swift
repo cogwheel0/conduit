@@ -3757,7 +3757,9 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
             return
         }
         NativeSheetHaptics.success()
-        onCommit(name == profile.displayName ? [:] : ["name": name])
+        // Typed back to what the server has, refused words are let go of.
+        let same = name == profile.displayName && profile.refusedName == nil
+        onCommit(same ? [:] : ["name": name])
         dismiss(animated: true)
     }
 }
@@ -3831,7 +3833,8 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
     @objc private func saveTapped() {
         NativeSheetHaptics.success()
         let bio = textView.text ?? ""
-        onCommit(bio == profile.bio ? [:] : ["bio": bio])
+        let same = bio == profile.bio && profile.refusedBio == nil
+        onCommit(same ? [:] : ["bio": bio])
         dismiss(animated: true)
     }
 }
@@ -4025,11 +4028,15 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
         NativeSheetHaptics.success()
         var changes: [String: String] = [:]
         let gender = resolvedGenderPayload()
-        if gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines) {
+        if profile.refusedGender != nil
+            || gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines)
+        {
             changes["gender"] = gender
         }
         let birth = birthIso.trimmingCharacters(in: .whitespacesAndNewlines)
-        if birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" {
+        if profile.refusedDateOfBirth != nil
+            || birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        {
             changes["dateOfBirth"] = birth
         }
         onCommit(changes)

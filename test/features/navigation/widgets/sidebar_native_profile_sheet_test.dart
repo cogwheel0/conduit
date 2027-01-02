@@ -102,6 +102,10 @@ class _Profiles extends AccountProfile {
   AccountProfileChange? refused;
 
   @override
+  void letGo(AccountProfileChange change) =>
+      refused = refused?.typedWithout(change);
+
+  @override
   bool get saving => _onTheirWay.isNotEmpty;
 
   @override
@@ -907,6 +911,16 @@ void main() {
     check(about()).equals('From elsewhere');
     // Its editor has the words that were typed.
     check(harness.profileUpdates.last['refusedBio']).equals('Lost');
+
+    // Saved with what the server has, it has them no more, and nothing is sent.
+    var sent = 0;
+    harness.profiles.takes = (_) {
+      sent++;
+      return _profile(bio: 'From elsewhere');
+    };
+    await writes('From elsewhere');
+    check(sent).equals(0);
+    check(harness.profileUpdates.last['refusedBio']).isNull();
 
     // Before the server answers, an editor opened again starts from it.
     final answer = Completer<AccountMetadata>();

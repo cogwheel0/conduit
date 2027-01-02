@@ -978,6 +978,16 @@ class AccountProfile extends _$AccountProfile {
     if (refused case final words?) _refuse(session, words.typedWithout(change));
   }
 
+  /// Lets go of the refused words that [change] types back to what the server has.
+  /// Whether that is all it does, and nothing is left to save.
+  bool typedBack(AccountProfileChange change) {
+    final held = profileOn(session.$3 ?? '');
+    if (held == null || refused == null) return false;
+    final same = change.typedAsOn(withEdits(held));
+    letGo(same);
+    return change.profileImageUrl == null && change.typedWithout(same).isEmpty;
+  }
+
   /// The last edit: each waits for the one before, so it reads what that saved.
   Future<void> _edits = Future<void>.value();
 

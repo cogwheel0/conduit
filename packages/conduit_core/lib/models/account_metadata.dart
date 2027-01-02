@@ -172,6 +172,18 @@ final class AccountProfileChange {
     );
   }
 
+  /// What was typed in this that [profile] has already.
+  AccountProfileChange typedAsOn(AccountMetadata profile) {
+    String? same(String? to, String? from) =>
+        to != null && to.trim() == (from ?? '').trim() ? to : null;
+    return AccountProfileChange(
+      name: same(name, profile.name),
+      bio: same(bio, profile.bio),
+      gender: same(gender, profile.gender),
+      dateOfBirth: same(dateOfBirth, profile.dateOfBirth),
+    );
+  }
+
   /// [newer] over this.
   AccountProfileChange then(AccountProfileChange newer) => AccountProfileChange(
     name: newer.name ?? name,
