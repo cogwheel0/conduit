@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, Bounds, ElementId, Entity, FontWeight, Pixels, Role, ScrollHandle,
-    SharedString, Window, div, point, px, relative,
+    AnyElement, App, Bounds, ElementId, Entity, Focusable as _, FontWeight, Pixels, Role,
+    ScrollHandle, SharedString, Window, div, point, px, relative,
 };
 
 use crate::announce::{Priority, live_text};
@@ -168,6 +168,40 @@ fn question_keys(
             cx.stop_propagation();
         }
     }
+}
+
+/// `keys` of a group of answers, where one that has nothing else to choose shows `current`:
+/// it can have been scrolled away from.
+fn showing(
+    keys: impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static,
+    current: Option<usize>,
+    count: usize,
+    scrolls: Scrolls,
+) -> impl Fn(&gpui_kit::KeyDownEvent, &mut Window, &mut App) + 'static {
+    move |ev, window, cx| {
+        let k = &ev.keystroke;
+        let is_choosing = matches!(
+            k.key.as_str(),
+            "left" | "right" | "up" | "down" | "home" | "end"
+        );
+        if let Some(at) = current
+            && is_choosing
+            && !k.modifiers.modified()
+            && radio_step(&k.key, at, count).is_none()
+        {
+            scrolls.show(at);
+            window.refresh();
+        }
+        keys(ev, window, cx);
+    }
+}
+
+/// What a card keeps while it is drawn.
+#[derive(Default)]
+struct Places {
+    of_step: HashMap<usize, Scrolls>,
+    /// The field for own words had the keyboard in the last frame.
+    in_field: bool,
 }
 
 /// Where a card's answers stand: in their own list, and in the card, which scrolls
@@ -380,16 +414,15 @@ impl RenderOnce for ApprovalCard {
         let on_option = self.on_option.clone();
         // Under the card's id alone: what a frame doesn't ask for is dropped, and a
         // question is there again after another one.
-        let scrolls = window
-            .use_keyed_state(
-                ElementId::Name(format!("approval-scrolls-{id}").into()),
-                cx,
-                |_, _| HashMap::<usize, Scrolls>::new(),
-            )
-            .update(cx, |of_step, _| {
-                let scrolls = of_step.entry(self.step.unwrap_or(0)).or_default();
-                scrolls.clone()
-            });
+        let places = window.use_keyed_state(
+            ElementId::Name(format!("approval-scrolls-{id}").into()),
+            cx,
+            |_, _| Places::default(),
+        );
+        let scrolls = places.update(cx, |places, _| {
+            let scrolls = places.of_step.entry(self.step.unwrap_or(0)).or_default();
+            scrolls.clone()
+        });
         let by_key = on_option.clone().map(|choose| -> SelectHandler {
             let scrolls = scrolls.clone();
             std::rc::Rc::new(move |i, window, cx| {
@@ -459,6 +492,7 @@ impl RenderOnce for ApprovalCard {
                     .then(|| control_focus_handle(&group_id, window, cx).tab_stop(true));
                 let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
                 let keys = radio_keys(*selected, count, by_key);
+                let keys = showing(keys, Some(*selected), count, scrolls.clone());
                 (
                     IconName::ListChecks,
                     div()
@@ -570,6 +604,17 @@ impl RenderOnce for ApprovalCard {
                     *selected
                 };
                 let keys = question_keys(current, count, by_key);
+                let keys = showing(keys, current, count, scrolls.clone());
+                // The field is chosen as it has the keyboard. One that was clicked is in
+                // sight, and stays under the pointer.
+                if let Some((field, _)) = other {
+                    let is_in = field.read(cx).focus_handle(cx).is_focused(window);
+                    let was_in =
+                        places.update(cx, |p, _| std::mem::replace(&mut p.in_field, is_in));
+                    if is_in && !was_in && window.last_input_was_keyboard() {
+                        scrolls.show(options.len());
+                    }
+                }
                 let row = |i: usize,
                            on: bool,
                            label: SharedString,

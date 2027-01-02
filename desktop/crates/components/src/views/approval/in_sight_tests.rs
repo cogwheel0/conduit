@@ -3,7 +3,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{Context, TestAppContext, VisualTestContext};
+use gpui_kit::component::Root;
+use gpui_kit::component::input::InputEvent;
+use gpui_kit::{Context, Focusable as _, Modifiers, TestAppContext, VisualTestContext};
 
 use super::*;
 
@@ -16,6 +18,8 @@ struct Bench {
     chosen: usize,
     /// Which of two questions is shown, where a request asks both.
     step: Option<usize>,
+    /// The field for own words, the last answer where there is one.
+    own: Option<Entity<InputState>>,
 }
 
 impl Render for Bench {
@@ -30,9 +34,9 @@ impl Render for Bench {
             ApprovalKind::Question {
                 question: "Which harbour is the boat in?".into(),
                 options,
-                selected: Some(self.chosen),
-                other: None,
-                other_selected: false,
+                selected: Some(self.chosen).filter(|chosen| *chosen < COUNT),
+                other: self.own.clone().map(|own| (own, "Another one".into())),
+                other_selected: self.chosen == COUNT,
             }
         } else {
             ApprovalKind::Select {
@@ -63,6 +67,17 @@ fn is_seen(vcx: &mut VisualTestContext, answer: usize, within: &'static str) -> 
     answer.top() >= view.top() - px(0.5) && answer.bottom() <= view.bottom() + px(0.5)
 }
 
+fn dress(cx: &mut App) {
+    cx.set_global(crate::theme::ConduitTheme::new_on(
+        "conduit",
+        false,
+        crate::theme::DesignPrefs::default(),
+        gpui_kit::blue(),
+        true,
+    ));
+    cx.set_global(crate::strings::Strings::default());
+}
+
 /// The answers have the keyboard.
 fn bench(
     question: bool,
@@ -71,19 +86,13 @@ fn bench(
     cx: &mut TestAppContext,
 ) -> (Entity<Bench>, &mut VisualTestContext) {
     let (bench, vcx) = cx.add_window_view(move |_, cx| {
-        cx.set_global(crate::theme::ConduitTheme::new_on(
-            "conduit",
-            false,
-            crate::theme::DesignPrefs::default(),
-            gpui_kit::blue(),
-            true,
-        ));
-        cx.set_global(crate::strings::Strings::default());
+        dress(cx);
         Bench {
             question,
             room,
             chosen: 0,
             step,
+            own: None,
         }
     });
     vcx.run_until_parked();
@@ -152,6 +161,80 @@ fn the_chosen_answer_is_seen_as_its_question_is_there_again(cx: &mut TestAppCont
                     "room {room:?}: question {step}, {chosen} in {view}"
                 );
             }
+        }
+    }
+}
+
+/// Chosen before, and scrolled away from: the key has nothing else to choose.
+#[gpui_kit::test]
+fn a_key_shows_what_is_chosen_already(cx: &mut TestAppContext) {
+    for question in [true, false] {
+        let (bench, vcx) = bench(question, Some(260.), None, cx);
+        for (key, chosen) in [("end", COUNT - 1), ("home", 0), ("down", COUNT - 1)] {
+            bench.update(vcx, |b, cx| {
+                b.chosen = chosen;
+                cx.notify();
+            });
+            vcx.run_until_parked();
+            assert!(!is_seen(vcx, chosen, "approval-scroll"));
+            vcx.simulate_keystrokes(key);
+            vcx.run_until_parked();
+            assert_eq!(bench.read_with(vcx, |b, _| b.chosen), chosen);
+            assert!(
+                is_seen(vcx, chosen, "approval-scroll"),
+                "a question: {question}, {key}"
+            );
+        }
+    }
+}
+
+/// The field for own words is chosen as it has the keyboard, which Tab gives it. A click
+/// gives it too, and moves nothing from under the pointer.
+#[gpui_kit::test]
+fn own_words_are_seen_as_tab_reaches_their_field(cx: &mut TestAppContext) {
+    let mut bench = None;
+    let (_, vcx) = cx.add_window_view(|window, cx| {
+        gpui_kit::init(cx);
+        dress(cx);
+        let own = cx.new(|cx| InputState::new(window, cx));
+        let view = cx.new(|cx: &mut Context<Bench>| {
+            cx.subscribe(&own, |b, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Focus) {
+                    b.chosen = COUNT;
+                    cx.notify();
+                }
+            })
+            .detach();
+            Bench {
+                question: true,
+                room: Some(260.),
+                chosen: 0,
+                step: None,
+                own: Some(own.clone()),
+            }
+        });
+        bench = Some((view.clone(), own));
+        Root::new(view, window, cx)
+    });
+    let (bench, own) = bench.expect("made");
+    // A field tells of its focus in the window in front only.
+    vcx.update(|window, _| window.activate_window());
+    vcx.run_until_parked();
+
+    vcx.simulate_mouse_move(point(px(1.), px(1.)), None, Modifiers::default());
+    own.update_in(vcx, |own, window, cx| {
+        window.focus(&own.focus_handle(cx), cx)
+    });
+    vcx.run_until_parked();
+    assert_eq!(bench.read_with(vcx, |b, _| b.chosen), COUNT);
+    assert!(!is_seen(vcx, COUNT, "approval-scroll"));
+
+    for keys in ["shift-tab tab", "shift-tab home tab"] {
+        vcx.simulate_keystrokes(keys);
+        vcx.run_until_parked();
+        assert_eq!(bench.read_with(vcx, |b, _| b.chosen), COUNT, "{keys}");
+        for view in ["approval-answers", "approval-scroll"] {
+            assert!(is_seen(vcx, COUNT, view), "{keys}: in {view}");
         }
     }
 }
