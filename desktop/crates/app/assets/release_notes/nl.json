@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Nieuw",
-      "intro": "Instellingen laten je minder wachten, en je tekst blijft staan als je server een wijziging weigert.",
+      "intro": "Berichten houden hun regels, vragen van Hermes zijn makkelijker te beantwoorden en er gaat minder verloren van wat je typt.",
       "bullets": [
         {
-          "text": "Je systeemprompt en je profiel tonen een wijziging zodra je die bewaart. Weigert je Open WebUI-server die, dan staat wat je typte weer in het veld.",
+          "text": "Een bericht dat je over meer regels typt, houdt die in de chat.",
           "icon": "polish"
         },
         {
-          "text": "Op de Mac komt Snelle vraag terug met het toetsenbord in het formulier dat je open had.",
+          "text": "Bij Open WebUI neemt een nieuwe notitie meteen op wat je typt. Tot nu toe konden de eerste woorden verloren gaan.",
+          "icon": "direct"
+        },
+        {
+          "text": "Je systeemprompt en je profiel tonen een wijziging zodra je die bewaart. Weigert je Open WebUI-server die, dan staat wat je typte weer in het veld.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "Bij LibreChat beëindigt Stoppen een antwoord meteen, ook terwijl Conduit wacht om je bericht opnieuw te sturen.",
-          "icon": "direct"
-        },
-        {
-          "text": "Nieuw vertelt wat een update brengt: meteen na de update en later in Instellingen › Over.",
+          "text": "Op de Mac zegt een spraakoproep het als het antwoord in de chat op je wacht.",
           "icon": "polish"
         }
       ]

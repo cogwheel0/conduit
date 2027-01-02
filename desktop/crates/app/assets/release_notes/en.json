@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "What's new",
-      "intro": "Settings keep you waiting less, and your words stay when your server refuses a change.",
+      "intro": "Messages keep their lines, Hermes's questions are easier to answer, and less of what you type is lost.",
       "bullets": [
         {
-          "text": "Your system prompt and your profile show a change as you save it. If your Open WebUI server refuses it, what you typed is in its field again.",
+          "text": "A message you type over several lines keeps them in the chat.",
           "icon": "polish"
         },
         {
-          "text": "On the Mac, Quick Ask comes back with the keyboard in the form you had open.",
+          "text": "With Open WebUI, a new note takes what you type at once. Until now the first words could be lost.",
+          "icon": "direct"
+        },
+        {
+          "text": "Your system prompt and your profile show a change as you save it. If your Open WebUI server refuses it, what you typed is in its field again.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "With LibreChat, Stop ends an answer at once, also while Conduit is waiting to send your message again.",
-          "icon": "direct"
-        },
-        {
-          "text": "What's New tells what an update brings: right after the update, and later in Settings › About.",
+          "text": "On the Mac, a voice call tells you when its answer waits for you in the chat.",
           "icon": "polish"
         }
       ]

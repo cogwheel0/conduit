@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Novedades",
-      "intro": "Los ajustes te hacen esperar menos, y tu texto se conserva cuando tu servidor rechaza un cambio.",
+      "intro": "Los mensajes conservan sus líneas, es más fácil responder a las preguntas de Hermes y se pierde menos de lo que escribes.",
       "bullets": [
         {
-          "text": "Tu prompt del sistema y tu perfil muestran un cambio en cuanto lo guardas. Si tu servidor de Open WebUI lo rechaza, lo que escribiste vuelve a estar en su campo.",
+          "text": "Un mensaje que escribes en varias líneas las conserva en la conversación.",
           "icon": "polish"
         },
         {
-          "text": "En el Mac, Pregunta rápida vuelve con el teclado en el formulario que tenías abierto.",
+          "text": "Con Open WebUI, una nota nueva recoge al momento lo que escribes. Hasta ahora podían perderse las primeras palabras.",
+          "icon": "direct"
+        },
+        {
+          "text": "Tu prompt del sistema y tu perfil muestran un cambio en cuanto lo guardas. Si tu servidor de Open WebUI lo rechaza, lo que escribiste vuelve a estar en su campo.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "Con LibreChat, Detener termina una respuesta al momento, también mientras Conduit espera para volver a enviar tu mensaje.",
-          "icon": "direct"
-        },
-        {
-          "text": "Novedades cuenta qué trae una actualización: justo después de ella y, más tarde, en Ajustes › Acerca de.",
+          "text": "En el Mac, una llamada de voz te avisa cuando su respuesta te espera en la conversación.",
           "icon": "polish"
         }
       ]
