@@ -80,9 +80,11 @@ import 'package:conduit_core/features/terminal/providers/terminal_providers.dart
         chatTerminalPicksProvider,
         chatsHaveTheirOwnTerminalProvider,
         terminalAvailableServersProvider,
+        terminalListReadAgainProvider,
         terminalSaidBy,
         terminalServiceProvider,
         terminalSessionScopeIdProvider;
+import 'package:conduit_core/features/terminal/services/terminal_list_standing.dart';
 import 'package:conduit_core/features/tools/providers/tools_providers.dart'
     show selectedTerminalIdProvider;
 import 'package:conduit_core/models/model_controls.dart';
@@ -446,6 +448,15 @@ final class ModelsService {
   /// (the core's `defaultModelSettingSelectionProvider`, kept alive here as
   /// mobile keeps it), and the composers show it.
   void _announceChanges(EventBus events) {
+    bool unread(AsyncValue<List<TerminalServerInfo>>? servers) =>
+        servers != null &&
+        (servers.hasError || servers.value is HalfReadTerminalServers);
+    // Since when the terminals can be read again, as the windows were told.
+    Object? told;
+    Object? comeback() => switch (_container.read(terminalServiceProvider)) {
+      final service? => TerminalListStanding.of(service).cameBack,
+      null => null,
+    };
     _watches.addAll(<ProviderSubscription<Object?>>[
       _container.listen<void>(defaultModelSettingSelectionProvider, (_, _) {}),
       // As mobile keeps it, so that it is worked out anew with each list: a
@@ -487,10 +498,19 @@ final class ModelsService {
       _container.listen<AsyncValue<List<TerminalServerInfo>>>(
         terminalAvailableServersProvider,
         (previous, next) {
-          bool unread(AsyncValue<List<TerminalServerInfo>>? servers) =>
-              servers != null &&
-              (servers.hasError || servers.value is HalfReadTerminalServers);
-          if (unread(previous) && next.hasValue && !unread(next)) _announce();
+          if (unread(previous) && next.hasValue && !unread(next)) {
+            told = comeback();
+            _announce();
+          }
+        },
+      ),
+      // So does a chat's, which has a read of its own, where that list is fine.
+      _container.listen<Object?>(
+        terminalListReadAgainProvider.select((terminals) => terminals.value),
+        (_, cameBack) {
+          if (cameBack == null || identical(cameBack, told)) return;
+          if (unread(_container.read(terminalAvailableServersProvider))) return;
+          _announce();
         },
       ),
       watchLibreChatRead(_container, _announce),

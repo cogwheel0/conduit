@@ -22,6 +22,7 @@ import 'package:conduit_core/utils/json_normalization.dart';
 import '../models/terminal_models.dart';
 import 'begun_shells.dart';
 import 'terminal_list_reads.dart';
+import 'terminal_list_standing.dart';
 import 'terminal_port_preview.dart';
 
 part 'terminal_service_shells.dart';
@@ -397,7 +398,12 @@ class TerminalService with _TerminalShellsApi {
   final ApiService api;
   @override
   late final begun = BegunShells(api.serverConfig.id);
-  late final _listReads = TerminalListReads(api, _readAvailableServers);
+  late final _listReads = TerminalListReads(
+    api,
+    (session) => TerminalListStanding.of(
+      this,
+    ).follow(_readAvailableServers(session)),
+  );
 
   /// Uses the selected terminal's existing credentials and chat context for
   /// Computer endpoints, including personal connections and server proxies.
@@ -589,15 +595,15 @@ class TerminalService with _TerminalShellsApi {
         api.isDisposed ||
         !api.authSnapshotIsCurrent(session);
     // Both to their end, also where one fails: the next read begins then.
-    StackTrace? failure;
+    (Object, StackTrace)? failure;
     final Map<String, dynamic> settings;
     final List<TerminalServerInfo> systemServers;
     try {
       (settings, systemServers) = await (
         api.getUserSettings(authSnapshot: session),
         _readSystemTerminalServers(session).catchError(
-          (Object _, StackTrace stackTrace) {
-            failure = stackTrace;
+          (Object error, StackTrace stackTrace) {
+            failure = (error, stackTrace);
             return const <TerminalServerInfo>[];
           },
           test: (error) => !givenUp(error),
@@ -613,7 +619,11 @@ class TerminalService with _TerminalShellsApi {
     final direct = parseDirectTerminalServers(settings);
     return switch (failure) {
       null => <TerminalServerInfo>[...direct, ...systemServers],
-      final failure => HalfReadTerminalServers(direct, failure),
+      (final error, final stackTrace) => HalfReadTerminalServers(
+        direct,
+        stackTrace,
+        error: error,
+      ),
     };
   }
 
