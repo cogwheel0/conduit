@@ -11,6 +11,7 @@ import '../../../providers/app_providers.dart';
 import '../../../utils/debug_logger.dart';
 import '../../chat/composer/composer_draft_context.dart';
 import '../../chat/composer/composer_draft_store.dart' show draftIsBlank;
+import 'channel_answer_gone.dart' show channelDeletedMessagesProvider;
 
 final channelDraftsProvider = Provider<ChannelDrafts>(ChannelDrafts.new);
 
@@ -105,10 +106,13 @@ class ChannelDrafts {
   );
 
   /// Message [messageId] was deleted: what is written in its thread goes along.
-  Future<void> threadGone(String channelId, String messageId) => _inTurn(
-    'thread-words-not-deleted',
-    (drafts) => drafts.deleteDraft(channelDraftScope(channelId), messageId),
-  );
+  Future<void> threadGone(String channelId, String messageId) {
+    _ref.read(channelDeletedMessagesProvider.notifier).add(messageId);
+    return _inTurn(
+      'thread-words-not-deleted',
+      (drafts) => drafts.deleteDraft(channelDraftScope(channelId), messageId),
+    );
+  }
 
   /// After what the boxes stored by now, and before the database closes.
   Future<T?> _inTurn<T>(

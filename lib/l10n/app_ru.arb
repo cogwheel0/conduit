@@ -2050,6 +2050,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "Сообщение, на которое вы отвечаете, удалено",
   "replyingToUser": "Ответ пользователю {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

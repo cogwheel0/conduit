@@ -41,6 +41,7 @@ class ChannelComposer extends ConsumerWidget {
     required this.overflowButtonBuilder,
     this.lookupFailed = false,
     this.replyTo,
+    this.replyIsGone = false,
     this.onClearReply,
   });
 
@@ -55,6 +56,9 @@ class ChannelComposer extends ConsumerWidget {
   /// The message a post would reply to: its banner shows only while the
   /// channel takes posts.
   final ChannelMessage? replyTo;
+
+  /// It was deleted: a post answers nothing then.
+  final bool replyIsGone;
   final VoidCallback? onClearReply;
 
   @override
@@ -94,7 +98,7 @@ class ChannelComposer extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (reply != null && enabled)
-          _ReplyBanner(reply, onClear: onClearReply)
+          _ReplyBanner(reply, isGone: replyIsGone, onClear: onClearReply)
         else
           const SizedBox.shrink(),
         input,
@@ -156,14 +160,16 @@ class _ChannelReadOnlyGateState extends State<ChannelReadOnlyGate> {
 }
 
 class _ReplyBanner extends StatelessWidget {
-  const _ReplyBanner(this.message, {this.onClear});
+  const _ReplyBanner(this.message, {required this.isGone, this.onClear});
 
   final ChannelMessage message;
+  final bool isGone;
   final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
     final theme = context.conduitTheme;
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: Spacing.md,
@@ -175,12 +181,18 @@ class _ReplyBanner extends StatelessWidget {
           Icon(Icons.reply, size: 16, color: theme.textSecondary),
           const SizedBox(width: Spacing.sm),
           Expanded(
-            child: Text(
-              AppLocalizations.of(context)!.replyingToUser(message.userName),
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textSecondary,
+            child: Semantics(
+              liveRegion: isGone,
+              child: Text(
+                isGone
+                    ? l10n.replyMessageDeleted
+                    : l10n.replyingToUser(message.userName),
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textSecondary,
+                ),
+                maxLines: isGone ? null : 1,
+                overflow: isGone ? null : TextOverflow.ellipsis,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
           ConduitIconButton(

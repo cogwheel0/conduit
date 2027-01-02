@@ -2037,6 +2037,7 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "你正在回覆的訊息已被刪除",
   "replyingToUser": "正在回覆 {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

@@ -5335,6 +5335,10 @@
   "@editPhoto": {
     "description": "Action to edit the profile photo."
   },
+  "replyMessageDeleted": "The message you're replying to was deleted",
+  "@replyMessageDeleted": {
+    "description": "Shown above a channel's message box in place of 'Replying to ...' once the message being answered was deleted. What is written is then sent as an ordinary message."
+  },
   "replyingToUser": "Replying to {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

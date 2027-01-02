@@ -46,6 +46,7 @@ import 'package:conduit_core/features/channels/providers/channel_app_replies.dar
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_members_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_answer_gone.dart';
 import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/providers/channel_sends.dart';
@@ -189,22 +190,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   /// How often the message to answer was chosen, or taken back.
   int _replyChoices = 0;
 
-  /// Whether a [_replyToMessage] that was kept is still there, while that is asked.
-  Future<bool>? _replyIsThere;
-
   void _setReplyTo(ChannelMessage message) => _chooseReply(message);
 
   void _clearReplyTo() => _chooseReply(null);
 
   void _chooseReply(ChannelMessage? message) {
     _replyChoices += 1;
-    _replyIsThere = null;
     setState(() => _replyToMessage = message);
     unawaited(ref.read(channelDraftsProvider).answer(widget.channelId, message));
   }
 
-  /// The words kept for the channel answer the message they did. One that is gone by
-  /// now leaves them as an ordinary message.
+  /// The words kept for the channel answer the message they did.
   Future<void> _bringReply() async {
     final (channelId, choices, operation) = (
       widget.channelId,
@@ -216,16 +212,26 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         widget.channelId == channelId &&
         _replyChoices == choices &&
         _operationGeneration == operation;
-    final drafts = ref.read(channelDraftsProvider);
-    final kept = await drafts.answered(channelId);
+    final kept = await ref.read(channelDraftsProvider).answered(channelId);
     if (kept == null || !isOurs()) return;
-    final asked = drafts.stillThere(channelId, kept);
-    _replyIsThere = asked.then((now) => now != null);
     setState(() => _replyToMessage = kept);
-    final now = await asked;
-    if (!isOurs()) return;
-    _replyIsThere = null;
-    now == null ? _clearReplyTo() : setState(() => _replyToMessage = now);
+  }
+
+  /// Whether the message to answer is gone, which its line above the box says.
+  NotifierProvider<ChannelAnswerGone, bool> _goneOf(ChannelMessage reply) =>
+      channelAnswerGoneProvider((
+        channelId: widget.channelId,
+        messageId: reply.id,
+      ));
+
+  /// What a message sent now answers, [reply] being chosen: nothing that is gone.
+  ({ChannelMessage? message, Future<bool>? isThere}) _answers(
+    ChannelMessage? reply,
+  ) {
+    if (reply == null || ref.read(_goneOf(reply))) {
+      return (message: null, isThere: null);
+    }
+    return (message: reply, isThere: ref.read(_goneOf(reply).notifier).asked);
   }
 
   void _showThreadParent(ChannelMessage message) =>
@@ -247,7 +253,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     void reset() {
       _threadParent = null;
       _replyToMessage = null;
-      _replyIsThere = null;
       _closeEditors();
       _isSending = false;
       _isLoadingMore = false;
@@ -423,10 +428,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   Future<bool> _sendMessage(String text) async {
     final content = text.trim();
     if (content.isEmpty || ref.read(apiServiceProvider) == null) return false;
+    final answers = _answers(_replyToMessage);
     _send(
       content: content,
-      replyTo: _replyToMessage,
-      replyToIsThere: _replyIsThere,
+      replyTo: answers.message,
+      replyToIsThere: answers.isThere,
     );
     if (_replyToMessage != null) _clearReplyTo();
     return true;
@@ -693,9 +699,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
       if (files.isEmpty) return;
 
+      final answers = _answers(replyTo);
       _send(
         content: '',
-        replyTo: replyTo,
+        replyTo: answers.message,
+        replyToIsThere: answers.isThere,
         parentId: parentMessageId,
         files: files,
       );
@@ -1789,6 +1797,10 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                 overflowButtonBuilder: _buildAttachmentButton,
                 lookupFailed: _details.hasError,
                 replyTo: _replyToMessage,
+                replyIsGone: switch (_replyToMessage) {
+                  final reply? => ref.watch(_goneOf(reply)),
+                  null => false,
+                },
                 onClearReply: _clearReplyTo,
               ),
             ],
