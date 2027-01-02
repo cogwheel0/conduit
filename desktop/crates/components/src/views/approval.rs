@@ -445,6 +445,7 @@ impl RenderOnce for ApprovalCard {
                                 .child(
                                     div()
                                         .flex_1()
+                                        .min_w_0()
                                         .flex()
                                         .flex_col()
                                         .child(
@@ -525,6 +526,7 @@ impl RenderOnce for ApprovalCard {
                         .aria_position_in_set(i + 1)
                         .aria_size_of_set(count)
                         .when(on && focused, |d| d.aria_active_descendant())
+                        .flex_none()
                         .min_h(px(m.row_height + 10.))
                         .px(px(10.))
                         .py(px(6.))
@@ -544,6 +546,7 @@ impl RenderOnce for ApprovalCard {
                             Some(field) => field,
                             None => div()
                                 .flex_1()
+                                .min_w_0()
                                 .flex()
                                 .flex_col()
                                 .child(
