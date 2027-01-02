@@ -54,39 +54,60 @@ Future<void> editSettingsProfileField(
     UiUtils.showMessage(context, l10n.unableToLoadProfile, isError: true);
     return;
   }
+  final surface = ref.read(settingsSurfaceProvider);
+  // Words the server refused are in their editor again.
+  final typed = profiles.refused?.on(profile) ?? profile;
   final edit = switch (rowId) {
-    'profile-name' => _editName(context, l10n, profile),
-    'profile-about' => _editAbout(context, l10n, profile),
-    'profile-details' => _editDetails(context, l10n, profile),
+    'profile-name' => _editName(context, l10n, typed),
+    'profile-about' => _editAbout(context, l10n, typed),
+    'profile-details' => _editDetails(context, l10n, typed),
     'profile-photo' => _editPhoto(context, ref, l10n, profile),
     _ => Future<AccountProfileChange?>.value(),
   };
   final change = await edit;
-  if (change == null || !_differs(change, profile) || !context.mounted) return;
+  // What it opened with may have been on its way and refused since. A photo is picked
+  // anew each time.
+  final again =
+      change != null &&
+      context.mounted &&
+      session == profiles.session &&
+      (change.profileImageUrl != null || _inBoth(change, profiles.refused));
+  final from = again ? _profileHeld(ref) ?? profile : profile;
+  if (change == null || !_differs(change, from)) {
+    // Left, or typed back to what the server has: refused words are let go of.
+    if (session == profiles.session) {
+      profiles.letGo(change ?? _fieldsOf(rowId));
+    }
+    return;
+  }
+  if (!context.mounted) return;
   // The edit is for the sign-in the editor opened in, or for none.
   if (session != profiles.session) {
     UiUtils.showMessage(context, l10n.unableToLoadProfile, isError: true);
     return;
   }
+  // This page only: the native sheet's editors hold a profile of their own.
+  void draw(AccountMetadata shown) => ref
+      .read(settingsPagesProvider.notifier)
+      .patch(
+        detailId: NativeSheetRoutes.profile,
+        title: nativeProfileTitle(l10n),
+        items: const [],
+        clearSubtitle: true,
+        sections: buildNativeProfileDetailSections(
+          l10n,
+          displayName: shown.name,
+          accountProfile: shown,
+        ),
+      );
   try {
-    final saved = profiles.withEdits(await profiles.edit(change));
+    final edited = profiles.edit(change);
+    draw(_profileHeld(ref) ?? profiles.withEdits(profile));
+    final saved = profiles.withEdits(await edited);
     // Settings is gone, or another account took over while it was sent: its
     // Profile page is not this one's.
     if (!context.mounted || session != profiles.session) return;
-    // This page only: the native sheet's editors hold a profile of their own.
-    ref
-        .read(settingsPagesProvider.notifier)
-        .patch(
-          detailId: NativeSheetRoutes.profile,
-          title: nativeProfileTitle(l10n),
-          items: const [],
-          clearSubtitle: true,
-          sections: buildNativeProfileDetailSections(
-            l10n,
-            displayName: saved.name,
-            accountProfile: saved,
-          ),
-        );
+    draw(saved);
     UiUtils.showMessage(context, l10n.profileUpdated);
   } catch (error, stackTrace) {
     DebugLogger.error(
@@ -95,9 +116,14 @@ Future<void> editSettingsProfileField(
       error: error,
       stackTrace: stackTrace,
     );
-    if (!context.mounted) return;
-    UiUtils.showMessage(context, l10n.artifactSaveFailed, isError: true);
     if (session != profiles.session) return;
+    // At once, each field for itself: reading the server again can take long.
+    if (context.mounted) {
+      draw(_profileHeld(ref) ?? profiles.withEdits(profile));
+    }
+    // Shown as saved until now: said also where Settings was left since.
+    await surface.say(l10n, l10n.artifactSaveFailed, isError: true);
+    if (!context.mounted || session != profiles.session) return;
     // What the server still has.
     await ref
         .read(nativeSheetHydrationServiceProvider)
@@ -105,7 +131,22 @@ Future<void> editSettingsProfileField(
   }
 }
 
-/// Whether [change] is more than what its editor opened with, in [profile].
+/// The fields that the editor behind Profile row [rowId] has.
+AccountProfileChange _fieldsOf(String rowId) => switch (rowId) {
+  'profile-name' => const AccountProfileChange(name: ''),
+  'profile-about' => const AccountProfileChange(bio: ''),
+  'profile-details' => const AccountProfileChange(gender: '', dateOfBirth: ''),
+  _ => const AccountProfileChange(),
+};
+
+/// Whether [refused] has a field that [change] has.
+bool _inBoth(AccountProfileChange change, AccountProfileChange? refused) =>
+    (change.name != null && refused?.name != null) ||
+    (change.bio != null && refused?.bio != null) ||
+    (change.gender != null && refused?.gender != null) ||
+    (change.dateOfBirth != null && refused?.dateOfBirth != null);
+
+/// Whether [change] is more than what [profile] has.
 bool _differs(AccountProfileChange change, AccountMetadata profile) {
   bool other(String? to, String? from) =>
       to != null && to != (from ?? '').trim();
@@ -141,6 +182,7 @@ Future<AccountProfileChange?> _editName(
     title: l10n.name,
     hintText: l10n.name,
     initialValue: profile.name,
+    takesUnchanged: true,
     textCapitalization: TextCapitalization.words,
   );
   if (name == null || !context.mounted) return null;
@@ -161,6 +203,7 @@ Future<AccountProfileChange?> _editAbout(
     title: l10n.bioLabel,
     hintText: l10n.bioHint,
     initialValue: profile.bio ?? '',
+    takesUnchanged: true,
   );
   if (bio == null) return null;
   return AccountProfileChange(bio: bio.trim());
@@ -231,6 +274,7 @@ Future<AccountProfileChange?> _editDetails(
     title: l10n.customGenderLabel,
     hintText: l10n.customGenderHint,
     initialValue: current.custom,
+    takesUnchanged: true,
   );
   if (custom == null || !context.mounted) return null;
   if (custom.trim().isEmpty) {

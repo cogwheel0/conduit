@@ -157,6 +157,42 @@ final class AccountProfileChange {
   final String? gender;
   final String? dateOfBirth;
 
+  bool get isEmpty =>
+      (name ?? profileImageUrl ?? bio ?? gender ?? dateOfBirth) == null;
+
+  /// What was typed in this of fields that [newer] doesn't change too. A photo is
+  /// picked, not typed.
+  AccountProfileChange typedWithout(AccountProfileChange newer) {
+    String? kept(String? mine, String? theirs) => theirs == null ? mine : null;
+    return AccountProfileChange(
+      name: kept(name, newer.name),
+      bio: kept(bio, newer.bio),
+      gender: kept(gender, newer.gender),
+      dateOfBirth: kept(dateOfBirth, newer.dateOfBirth),
+    );
+  }
+
+  /// What was typed in this that [profile] has already.
+  AccountProfileChange typedAsOn(AccountMetadata profile) {
+    String? same(String? to, String? from) =>
+        to != null && to.trim() == (from ?? '').trim() ? to : null;
+    return AccountProfileChange(
+      name: same(name, profile.name),
+      bio: same(bio, profile.bio),
+      gender: same(gender, profile.gender),
+      dateOfBirth: same(dateOfBirth, profile.dateOfBirth),
+    );
+  }
+
+  /// [newer] over this.
+  AccountProfileChange then(AccountProfileChange newer) => AccountProfileChange(
+    name: newer.name ?? name,
+    profileImageUrl: newer.profileImageUrl ?? profileImageUrl,
+    bio: newer.bio ?? bio,
+    gender: newer.gender ?? gender,
+    dateOfBirth: newer.dateOfBirth ?? dateOfBirth,
+  );
+
   /// [profile] with this change made to it.
   AccountMetadata on(AccountMetadata profile) {
     String? changed(String? to, String? from) =>

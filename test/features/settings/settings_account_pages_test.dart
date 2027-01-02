@@ -129,14 +129,24 @@ final class _Profile extends AccountProfile {
   /// What a password change is refused with, when set.
   Object? passwordRefusal;
 
+  /// Holds a refresh back until completed, when set.
+  Completer<void>? readGate;
+
   /// Holds a profile save back until completed, when set.
   Completer<void>? saveGate;
+
+  @override
+  AccountProfileChange? refused;
+
+  @override
+  void letGo(AccountProfileChange change) => refused = null;
 
   @override
   Future<AccountMetadata?> build() async => cached;
 
   @override
   Future<void> refresh() async {
+    await readGate?.future;
     final fresh = this.fresh;
     state = fresh == null
         ? AsyncError(StateError('offline'), StackTrace.empty)
@@ -168,8 +178,12 @@ final class _Profile extends AccountProfile {
     final name = change.name ?? cached?.name ?? '';
     savedNames.add(name);
     _onTheirWay.add(change);
+    refused = null;
     try {
       await saveGate?.future;
+    } catch (_) {
+      refused = change;
+      rethrow;
     } finally {
       _onTheirWay.remove(change);
     }

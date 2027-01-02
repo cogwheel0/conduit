@@ -958,6 +958,36 @@ class AccountProfile extends _$AccountProfile {
       if (owner == session) change,
   ].fold(profile, (profile, change) => change.on(profile));
 
+  /// What was typed last of each field and refused, and the [session] it was typed in.
+  ((String?, String?, String?), AccountProfileChange)? _refused;
+
+  /// What this [session] typed and the server didn't take, until its field is changed
+  /// once more or [letGo]: its editor starts from that. Null where there is nothing.
+  AccountProfileChange? get refused => switch (_refused) {
+    (final owner, final change) when owner == session => change,
+    _ => null,
+  };
+
+  void _refuse(
+    (String?, String?, String?) owner,
+    AccountProfileChange? change,
+  ) => _refused = change == null || change.isEmpty ? null : (owner, change);
+
+  /// The refused words of the fields that [change] has are wanted no more.
+  void letGo(AccountProfileChange change) {
+    if (refused case final words?) _refuse(session, words.typedWithout(change));
+  }
+
+  /// Lets go of the refused words that [change] types back to what the server has.
+  /// Whether that is all it does, and nothing is left to save.
+  bool typedBack(AccountProfileChange change) {
+    final held = profileOn(session.$3 ?? '');
+    if (held == null || refused == null) return false;
+    final same = change.typedAsOn(withEdits(held));
+    letGo(same);
+    return change.profileImageUrl == null && change.typedWithout(same).isEmpty;
+  }
+
   /// The last edit: each waits for the one before, so it reads what that saved.
   Future<void> _edits = Future<void>.value();
 
@@ -967,6 +997,7 @@ class AccountProfile extends _$AccountProfile {
   Future<AccountMetadata> edit(AccountProfileChange change) {
     final asked = session;
     final sent = (asked, change);
+    letGo(change);
     _sent.add(sent);
     final edited = _edits.then((_) async {
       ApiService mine() {
@@ -987,6 +1018,18 @@ class AccountProfile extends _$AccountProfile {
           gender: next.gender,
           dateOfBirth: next.dateOfBirth,
         );
+      } catch (_) {
+        // A field asked for once more since ends as that edit does.
+        final words = [
+          for (final (owner, newer) in _sent.skip(_sent.indexOf(sent) + 1))
+            if (owner == asked) newer,
+        ].fold(
+          change.typedWithout(const AccountProfileChange()),
+          (words, newer) => words.typedWithout(newer),
+        );
+        final before = _refused?.$1 == asked ? _refused!.$2 : null;
+        _refuse(asked, before?.then(words) ?? words);
+        rethrow;
       } finally {
         _sent.remove(sent);
       }

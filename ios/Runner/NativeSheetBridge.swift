@@ -55,40 +55,6 @@ func applyNativeAvatarImage(
     initialsLabel.isHidden = true
 }
 
-private struct NativeSheetProfile {
-    let displayName: String
-    let email: String
-    let initials: String
-    let avatarUrl: String?
-    let avatarData: Data?
-    let avatarIsTemplate: Bool
-    let avatarHeaders: [String: String]
-    let bio: String
-    let gender: String
-    let dateOfBirth: String?
-    let savedProfileImageUrl: String?
-}
-
-private extension NativeSheetProfile {
-    init(payload profilePayload: [String: Any]) {
-        self.init(
-            displayName: (profilePayload["displayName"] as? String)
-                ?? nativeLocalized("native.user", "User"),
-            email: (profilePayload["email"] as? String)
-                ?? nativeLocalized("native.noEmail", "No email"),
-            initials: (profilePayload["initials"] as? String) ?? "U",
-            avatarUrl: profilePayload["avatarUrl"] as? String,
-            avatarData: (profilePayload["avatarBytes"] as? FlutterStandardTypedData)?.data,
-            avatarIsTemplate: (profilePayload["avatarIsTemplate"] as? Bool) ?? false,
-            avatarHeaders: (profilePayload["avatarHeaders"] as? [String: String]) ?? [:],
-            bio: (profilePayload["bio"] as? String) ?? "",
-            gender: (profilePayload["gender"] as? String) ?? "",
-            dateOfBirth: profilePayload["dateOfBirth"] as? String,
-            savedProfileImageUrl: profilePayload["profileImageUrl"] as? String
-        )
-    }
-}
-
 private struct NativeEditProfileSheetCopy {
     let title: String
     let saveLabel: String
@@ -3724,7 +3690,7 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
         )
 
         let row = inputContainer(caption: copy.nameLabel, field: textField)
-        textField.text = profile.displayName
+        textField.text = profile.refusedName ?? profile.displayName
         textField.placeholder = copy.nameLabel
         textField.returnKeyType = .done
         textField.addAction(UIAction { [weak self] _ in self?.saveTapped() }, for: .primaryActionTriggered)
@@ -3748,7 +3714,9 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
             return
         }
         NativeSheetHaptics.success()
-        onCommit(name == profile.displayName ? [:] : ["name": name])
+        // Typed back to what the server has, refused words are let go of.
+        let same = name == profile.displayName && profile.refusedName == nil
+        onCommit(same ? [:] : ["name": name])
         dismiss(animated: true)
     }
 }
@@ -3795,7 +3763,7 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
         caption.textColor = NativeSheetTheme.shared.secondaryForeground
         caption.adjustsFontForContentSizeCategory = true
 
-        textView.text = profile.bio
+        textView.text = profile.refusedBio ?? profile.bio
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.backgroundColor = NativeSheetTheme.shared.surface
@@ -3822,7 +3790,8 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
     @objc private func saveTapped() {
         NativeSheetHaptics.success()
         let bio = textView.text ?? ""
-        onCommit(bio == profile.bio ? [:] : ["bio": bio])
+        let same = bio == profile.bio && profile.refusedBio == nil
+        onCommit(same ? [:] : ["bio": bio])
         dismiss(animated: true)
     }
 }
@@ -3847,7 +3816,8 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
         self.profile = profile
         self.copy = copy
         self.onCommit = onCommit
-        self.birthIso = profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.birthIso = (profile.refusedDateOfBirth ?? profile.dateOfBirth)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         super.init(nibName: nil, bundle: nil)
         applyGenderSelectionFromProfile()
     }
@@ -3916,7 +3886,8 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
     }
 
     private func applyGenderSelectionFromProfile() {
-        let gender = profile.gender.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gender = (profile.refusedGender ?? profile.gender)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if gender.isEmpty {
             selectedGenderKey = ""
             customGenderField.text = ""
@@ -4014,11 +3985,15 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
         NativeSheetHaptics.success()
         var changes: [String: String] = [:]
         let gender = resolvedGenderPayload()
-        if gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines) {
+        if profile.refusedGender != nil
+            || gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines)
+        {
             changes["gender"] = gender
         }
         let birth = birthIso.trimmingCharacters(in: .whitespacesAndNewlines)
-        if birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" {
+        if profile.refusedDateOfBirth != nil
+            || birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        {
             changes["dateOfBirth"] = birth
         }
         onCommit(changes)
