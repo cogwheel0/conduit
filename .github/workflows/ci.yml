@@ -237,25 +237,12 @@ jobs:
           mode: save
           scope: all
           primary-key: ${{ steps.codegen-cache.outputs.cache-primary-key }}
-      # Analysis + seam lint run sequentially in one branch beside the sharded
-      # Dart tests (concurrency=3) so the 4-vCPU runner does not thrash across
-      # three heavy processes at once; both still finish well before tests end.
-      # The analyzer skips the test runner's temporary test/.shards_*/
-      # entrypoints, as it does every dot-directory.
-      - parallel:
-          - name: Enforce platform UI seam and analyze app
-            shell: bash
-            run: |
-              dart tool/platform_ui_lint.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
-              # Errors fail the job; warnings and infos do not yet. The app
-              # carries riverpod_lint findings from before this workflow existed
-              # (main has the same ones), which want their own clean-up. The
-              # packages below are clean and stay held to --fatal-infos.
-              flutter analyze --no-fatal-warnings --no-fatal-infos
-          # Compiling and loading each test file separately was most of this
-          # step; the runner groups the files into a few entrypoints.
-          - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name != 'pull_request' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
-            timeout-minutes: 30
+      # Compiling and loading each test file separately was most of this step;
+      # the runner groups the files into a few entrypoints. The analysis this
+      # job is named for is in Web-safe packages: beside the tests, it slowed
+      # them by a third. The name stays, as main's rules require it.
+      - run: dart tool/run_test_shards.dart --concurrency=3 ${{ github.event_name != 'pull_request' && '--file-reporter=json:$RUNNER_TEMP/results-app.json' || '' }}
+        timeout-minutes: 30
       # In the runs on main, each test's name and outcome, and nothing else,
       # for tool/known_failures.dart. Neither step can fail the job.
       - name: Record test results
@@ -718,7 +705,7 @@ jobs:
   # dio, drift or conduit_core: cheap to check, expensive to discover late.
   web-safety:
     name: Web-safe packages
-    needs: main-due
+    needs: [changes, main-due]
     if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.main-due.outputs.due == 'true') }}
     runs-on: ubuntu-latest
     steps:
@@ -755,6 +742,43 @@ jobs:
       - name: Enforce native screen styling
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
         run: dart tool/native_styling_lint.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
+      # The app's analysis, on the condition of the mobile job. It is here as
+      # this job runs on every pull request, is required, and ends early.
+      - id: analyzes
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.mobile != 'false' || needs.changes.outputs.full == 'true') }}
+        run: echo 'The app is analyzed.'
+      # Before anything runs the build hooks, as in the mobile job, which also
+      # saves the cache.
+      - if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+        uses: ./.github/actions/sqlite3-library
+      - if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+        uses: ./.github/actions/build-runner-cache
+        with:
+          mode: restore
+          scope: all
+      # The packages' too: the app is analyzed against what it imports.
+      - parallel:
+          - name: Generate code (app)
+            if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+            run: dart run build_runner build
+          - name: Generate code (conduit_core)
+            if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+            working-directory: packages/conduit_core
+            run: dart run build_runner build
+          - name: Generate code (conduit_protocol)
+            if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+            working-directory: packages/conduit_protocol
+            run: dart run build_runner build
+      - name: Enforce platform UI seam
+        if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+        run: dart tool/platform_ui_lint.dart --base-ref "${{ github.event_name != 'pull_request' && needs.main-due.outputs.since || 'HEAD^1' }}"
+      # Errors fail the job; warnings and infos do not yet. The app carries
+      # riverpod_lint findings from before this workflow existed (main has the
+      # same ones), which want their own clean-up. The packages are clean, and
+      # held to --fatal-infos in their own job.
+      - name: Analyze app
+        if: ${{ !cancelled() && steps.analyzes.outcome == 'success' }}
+        run: flutter analyze --no-fatal-warnings --no-fatal-infos
 
   localization:
     name: Localization
