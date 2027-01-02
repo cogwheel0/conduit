@@ -2,6 +2,8 @@ import 'package:conduit_core/database/database_manager.dart' show KeptOnlyHere;
 import 'package:conduit_core/providers/kept_only_here.dart';
 import 'package:conduit_core/providers/openwebui_accounts_controller.dart'
     show fullSignOutReplyGuardProvider, waitingMessagesProvider;
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -50,23 +52,25 @@ Future<bool> confirmSignOutStopsReply(
 }
 
 /// Whether everything may be signed out of: at once when no reply is being written,
-/// else once the user agrees to stop it.
-Future<bool> maySignOutOfEverything(BuildContext context) async =>
-    !ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(fullSignOutReplyGuardProvider)() ||
-    await confirmSignOutStopsReply(context);
+/// else once the user agrees to stop it. Not where somebody else is in charge by then.
+Future<bool> maySignOutOfEverything(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (!container.read(fullSignOutReplyGuardProvider)()) return true;
+  final askedOf = container.read(chatRefusalOwnerProvider);
+  return await confirmSignOutStopsReply(context) &&
+      container.read(chatRefusalOwnerProvider) == askedOf;
+}
 
 /// Shows the sign-out confirmation, and asks again where a reply is still being
 /// written, unless whoever takes the answer does ([asksOfReply]). Returns whether
 /// server connection details should remain on this device. A null result means the
-/// user cancelled.
+/// user cancelled, or somebody else is in charge by then.
 Future<bool?> showSignOutOptionsDialog(
   BuildContext context, {
   bool asksOfReply = true,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
+  final askedOf = container.read(chatRefusalOwnerProvider);
   final onlyHere = await container.read(keptOnlyHereProvider.notifier).read();
   if (!context.mounted) return null;
   final waiting = container.read(waitingMessagesProvider)();
@@ -79,7 +83,9 @@ Future<bool?> showSignOutOptionsDialog(
   );
   if (keepServerDetails == null || !context.mounted) return null;
   final goesOn = !asksOfReply || await maySignOutOfEverything(context);
-  return goesOn ? keepServerDetails : null;
+  return goesOn && container.read(chatRefusalOwnerProvider) == askedOf
+      ? keepServerDetails
+      : null;
 }
 
 class _SignOutOptionsDialog extends StatefulWidget {
