@@ -30,12 +30,18 @@ class HermesClarifyFormCard extends StatefulWidget {
     required this.questions,
     required this.onSubmit,
     this.held,
+    this.answers = const {},
+    this.onAnswers,
   });
 
   final List<HermesClarifyQuestion> questions;
 
   /// Why the last answers were held back; null when they failed otherwise.
   final String? held;
+
+  /// What was chosen and typed before, by question, and what is now.
+  final Map<String, HermesClarifyDraft> answers;
+  final ValueChanged<Map<String, HermesClarifyDraft>>? onAnswers;
 
   /// Sends the answers of the questions still open, by id (null skips
   /// one).
@@ -49,8 +55,11 @@ class HermesClarifyFormCard extends StatefulWidget {
 }
 
 class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
-  final Map<String, HermesClarifyDraft> _drafts = {};
-  final Map<String, TextEditingController> _text = {};
+  late final Map<String, HermesClarifyDraft> _drafts = {...widget.answers};
+  late final Map<String, TextEditingController> _text = {
+    for (final MapEntry(key: id, :value) in _drafts.entries)
+      id: TextEditingController(text: value.text),
+  };
   bool _submitting = false;
   bool _sent = false;
   bool _failed = false;
@@ -80,6 +89,7 @@ class _HermesClarifyFormCardState extends State<HermesClarifyFormCard> {
       _drafts[question.id] = draft;
       _failed = false;
     });
+    widget.onAnswers?.call({..._drafts});
   }
 
   void _toggleChoice(HermesClarifyQuestion question, String choice) {

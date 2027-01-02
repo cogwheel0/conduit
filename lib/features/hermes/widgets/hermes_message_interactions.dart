@@ -17,6 +17,9 @@ import 'package:conduit_core/features/chat/providers/chat_providers.dart'
         hermesCardIsOpenChats,
         pendingHermesApprovalOf,
         resolveHermesApproval;
+import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart'
+    show HermesClarifyDraft, kHermesSingleClarifyQuestionId;
+import 'package:conduit_core/features/hermes/providers/hermes_answers_aside.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_sessions_on_screen.dart'
     show hermesConnectionIdentityInUseProvider;
@@ -232,11 +235,22 @@ class _HermesComposerPromptOverlayState
     final key = ValueKey(
       '${pending.runtimeId}\u0000${pending.requestId}\u0000${pending.isForm ? 'clarify' : pending.kind.name}',
     );
+    final aside = ref.read(hermesAnswersAsideProvider);
+    final answers = aside.of(owner, pending);
+    void over(HermesDecisionAnswerOutcome outcome) {
+      if (outcome == HermesDecisionAnswerOutcome.answered ||
+          outcome == HermesDecisionAnswerOutcome.settled) {
+        aside.forget(owner, pending);
+      }
+    }
+
     if (pending.isForm) {
       return HermesClarifyFormCard(
         key: key,
         questions: pending.questions,
         held: _whyHeld(pending.promptKey),
+        answers: answers,
+        onAnswers: (answers) => aside.keep(owner, pending, answers),
         onSubmit: (answers) async {
           final again = _unsure.contains(pending.promptKey);
           final outcome = await _send(
@@ -250,6 +264,7 @@ class _HermesComposerPromptOverlayState
             ),
             says: false,
           );
+          over(outcome);
           _sayLate(outcome, again: again);
           return outcome;
         },
@@ -263,6 +278,13 @@ class _HermesComposerPromptOverlayState
       mcpAction: pending.mcpAction,
       choices: pending.choices,
       multiSelect: pending.multiSelect,
+      answer:
+          answers[kHermesSingleClarifyQuestionId] ?? const HermesClarifyDraft(),
+      onAnswer: pending.sensitive
+          ? null
+          : (answer) => aside.keep(owner, pending, {
+              kHermesSingleClarifyQuestionId: answer,
+            }),
       onSubmit: (value) async {
         final again = _unsure.contains(pending.promptKey);
         final outcome = await _send(
@@ -275,6 +297,7 @@ class _HermesComposerPromptOverlayState
             isCurrent: () => mounted,
           ),
         );
+        over(outcome);
         _sayLate(outcome, again: again);
         return outcome;
       },

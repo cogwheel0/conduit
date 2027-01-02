@@ -618,6 +618,83 @@ void main() {
     });
   }
 
+  for (final (kind, question) in [
+    (HermesDecisionKind.clarification, null),
+    (HermesDecisionKind.clarification, 'Which colour?'),
+    (HermesDecisionKind.secret, null),
+    (HermesDecisionKind.sudo, null),
+  ]) {
+    final kept = kind == HermesDecisionKind.clarification;
+    testWidgets('what is typed in a ${kind.name}'
+        "${question == null ? '' : "'s form"} is ${kept ? '' : 'not '}there "
+        'again once its chat was left', (tester) async {
+      PreferencesStore.debugOverride(InMemoryKeyValueStore());
+      addTearDown(PreferencesStore.debugReset);
+      final gateway = _Gateway()..refuses = true;
+      addTearDown(gateway.service.close);
+      // A session opened anew asks again under ids of its own.
+      ChatMessage asks(String run) => ChatMessage(
+        id: 'decision',
+        role: 'assistant',
+        content: '',
+        timestamp: DateTime(2026),
+        metadata: {
+          'transport': kHermesTransport,
+          kHermesDecisionMeta: {
+            'state': 'pending',
+            'kind': kind.name,
+            'prompt': ?question,
+            'requestId': 'request-$run',
+            'runtimeId': 'runtime-$run',
+            'storedSessionId': 'session',
+            'expiresAt': DateTime.now()
+                .add(const Duration(hours: 1))
+                .toUtc()
+                .toIso8601String(),
+          },
+        },
+      );
+      final shown = ValueNotifier<ChatMessage?>(asks('1'));
+      addTearDown(shown.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeConversationProvider.overrideWith(_DecisionConversation.new),
+            chatMessagesProvider.overrideWith(
+              () => _DecisionMessages(const []),
+            ),
+            hermesApiServiceProvider.overrideWithValue(gateway.service),
+          ],
+          child: CupertinoApp(
+            localizationsDelegates: conduitLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Theme(
+              data: AppTheme.light(TweakcnThemes.t3Chat),
+              child: ValueListenableBuilder(
+                valueListenable: shown,
+                builder: (_, message, _) => message == null
+                    ? const SizedBox.shrink()
+                    : HermesComposerPromptOverlay(message: message),
+              ),
+            ),
+          ),
+        ),
+      );
+      String typed() => tester
+          .widget<EditableText>(find.byType(EditableText))
+          .controller
+          .text;
+      await tester.enterText(find.byType(EditableText), 'blue paint');
+      await tester.pump();
+      shown.value = null;
+      await tester.pump();
+      shown.value = asks('2');
+      await tester.pump();
+      expect(typed(), kept ? 'blue paint' : '');
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('a question has no Skip', (tester) async {
     await tester.pumpWidget(
       CupertinoApp(
