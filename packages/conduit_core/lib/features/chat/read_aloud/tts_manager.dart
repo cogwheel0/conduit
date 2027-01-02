@@ -239,6 +239,7 @@ class TtsManager {
 
   /// Which chunks are no part of the reply ([TtsAside.sayAside]).
   final _asides = <int>[];
+  String _streamingText = '';
   final List<File> _serverTempFiles = <File>[];
   final List<(TtsClipStore, Uri)> _storedClips = <(TtsClipStore, Uri)>[];
   String? _serverBackgroundLeaseId;
@@ -1333,6 +1334,7 @@ class TtsManager {
   }) async {
     if (_activeSession?.id != session.id) return;
 
+    _streamingText = accumulatedText;
     final advance = advanceStreamingChunks(
       chunks: splitTextForSpeech(accumulatedText),
       fedChunkCount: _streamingFedChunkCount,
@@ -2083,6 +2085,7 @@ class TtsManager {
   void _resetPlaybackState() {
     _watch.end();
     _asides.clear();
+    _streamingText = '';
     _currentChunkIndex = -1;
     _deviceWordBase = 0;
     _deviceWordStart = 0;

@@ -68,8 +68,9 @@ void _waitsTests() {
   Future<_QuietCall> asked({
     bool bargeIn = false,
     String words = 'I will ask first.',
+    String language = 'en',
   }) async {
-    final call = _QuietCall(bargeIn: bargeIn);
+    final call = _QuietCall(bargeIn: bargeIn, language: language);
     call.container
         .read(activeConversationProvider.notifier)
         .set(
@@ -113,23 +114,94 @@ void _waitsTests() {
     });
   }
 
-  for (final (moment, over) in [
-    ('while the rest of the answer is spoken', false),
-    ('once the answer is over', true),
-  ]) {
-    test('the line that says so is not the person\'s, heard back $moment',
-        () async {
-      final call = await asked(bargeIn: true);
+  group('the line that says so, heard back,', () {
+    late DateTime now;
+    Future<void> at(Future<void> Function() body) {
+      now = DateTime.utc(2026, 1, 1, 9);
+      return withClock(Clock(() => now), body);
+    }
+
+    /// The answer waited, and the line was played behind its first sentence.
+    Future<_QuietCall> said([String language = 'en']) async {
+      final call = await asked(bargeIn: true, language: language);
+      call.tts.emitChunkStarted(0);
       await socketSays(call, 'confirmation');
+      call.tts.emitChunkStarted(-1);
+      await pumpEventQueue();
       await socketSays(call, 'request:interaction:done');
-      await call.answer(words: 'I will ask first. The boat is moored.');
-      if (over) await call.endSpeech();
-      await call.say(line(call));
-      check(call.sent).deepEquals(['moor the boat']);
-      await call.say('and the small one');
-      check(call.sent).deepEquals(['moor the boat', 'and the small one']);
-    });
-  }
+      return call;
+    }
+
+    for (final (moment, over) in [
+      ('while the rest of the answer is spoken', false),
+      ('once the answer is over', true),
+    ]) {
+      test('is not the person\'s $moment', () => at(() async {
+        final call = await said();
+        await call.answer(words: 'I will ask first. The boat is moored.');
+        if (over) await call.endSpeech();
+        await call.say(line(call));
+        check(call.sent).deepEquals(['moor the boat']);
+        await call.say('and the small one');
+        check(call.sent).deepEquals(['moor the boat', 'and the small one']);
+      }));
+    }
+
+    for (final language in ['en', 'ja']) {
+      test('is not the person\'s sentence by sentence, either: $language', () =>
+          at(() async {
+            final call = await said(language);
+            final sentences = line(call)
+                .split(RegExp(r'(?<=[.。])'))
+                .where((sentence) => sentence.trim().isNotEmpty);
+            check(sentences).length.isGreaterThan(1);
+            for (final sentence in sentences) {
+              await call.say(sentence.replaceAll(RegExp('[.。]'), '').trim());
+            }
+            check(call.sent).deepEquals(['moor the boat']);
+          }));
+    }
+
+    test('is not the person\'s in one caption with the answer around it', () =>
+        at(() async {
+          final call = await said();
+          const rest = ['The boat is moored.', 'It lies well there.'];
+          await call.answer(words: 'I will ask first. ${rest.join(' ')}');
+          call.tts
+            ..emitChunkStarted(1)
+            ..emitChunkStarted(2);
+          await pumpEventQueue();
+          await call.input.completeCurrent(
+            'I will ask first. ${line(call)} ${rest.join(' ')}',
+            stillCaption: true,
+            close: false,
+          );
+          await pumpEventQueue();
+          check(call.sent).deepEquals(['moor the boat']);
+        }));
+
+    for (final (moment, later) in [
+      ('two sentences after it', false),
+      ('long after it, with nothing said since', true),
+    ]) {
+      test('is the person\'s own word $moment', () => at(() async {
+        final call = await said();
+        if (later) {
+          now = now.add(const Duration(seconds: 20));
+        } else {
+          await call.answer(
+            words: 'I will ask first. The boat is moored. It lies well there.',
+          );
+          call.tts
+            ..emitChunkStarted(1)
+            ..emitChunkStarted(2);
+          await pumpEventQueue();
+        }
+        await call.say('wait');
+        check(call.sent).deepEquals(['moor the boat', 'wait']);
+      }));
+    }
+  });
 
   for (final begun in [true, false]) {
     test('while it is said, no sentence of the answer is shown as spoken, '
@@ -152,6 +224,41 @@ void _waitsTests() {
       if (begun) return;
       await call.answer(words: 'I will ask first.', more: true);
       check(call.state.spokenResponse).isEmpty();
+    });
+  }
+
+  for (final (where, waits) in [
+    (
+      'Hermes',
+      {
+        'transport': kHermesTransport,
+        kHermesApprovalMeta: {'state': 'pending', 'approvalId': 'x'},
+      },
+    ),
+    (
+      'a Direct connection',
+      {
+        kDirectMcpApprovalMetadataKey: {'state': 'pending', 'id': 'x'},
+      },
+    ),
+  ]) {
+    test('an answer of $where stopped in the chat as it waited is over', () async {
+      final call = await asked();
+      Future<void> shows({required bool streaming}) async {
+        final messages = call.container.read(chatMessagesProvider.notifier);
+        messages.updateMessageById(
+          'reply',
+          (answer) => answer.copyWith(isStreaming: streaming, metadata: waits),
+        );
+        await pumpEventQueue();
+      }
+
+      await shows(streaming: true);
+      check(call.state.waitsInChat).isTrue();
+      await shows(streaming: false);
+      check(call.state.waitsInChat).isFalse();
+      await call.endSpeech();
+      check(call.state.phase).equals(ChatVoiceModePhase.listening);
     });
   }
 

@@ -522,6 +522,9 @@ final class GptLiveCallEngine implements RealtimeCallEngine {
   void _onTurnChanged(_Delegation delegation) {
     final turn = delegation.turn;
     if (turn == null || delegation.settled) return;
+    if (turn.state == DelegatedTurnState.working) {
+      delegation.askedForApproval = false;
+    }
     switch (turn.state) {
       case DelegatedTurnState.approval:
         if (!delegation.askedForApproval) {

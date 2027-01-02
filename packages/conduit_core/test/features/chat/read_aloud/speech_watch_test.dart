@@ -170,6 +170,31 @@ void main() {
     });
   });
 
+  for (final (held, spoken) in [
+    ('I will ask first.', ['I will ask first.', 'Look there.', 'Done.']),
+    ('先に確認します。', ['先に確認します。', 'Look there.', 'Done.']),
+    ('I will ask', ['Look there.', 'I will ask first.', 'Done.']),
+  ]) {
+    test('words beside the reply come after its last sentence, if that is '
+        'whole: $held', () async {
+      await inCall((engine, events) async {
+        await say(held, whole: false);
+        check(engine.spoken).isEmpty();
+        time.run((_) => unawaited(manager.sayAside('Look there.')));
+        await go();
+        final whole = held == 'I will ask' ? '$held first.' : held;
+        await say('$whole\n\nDone.');
+        for (var said = 0; said < 3; said++) {
+          engine
+            ..emit('start')
+            ..emit('complete');
+          await go();
+        }
+        check(engine.spoken).deepEquals(spoken);
+      });
+    });
+  }
+
   test('a cancel nobody asked for', () async {
     await inCall((engine, events) async {
       await say('Ferry at noon.');

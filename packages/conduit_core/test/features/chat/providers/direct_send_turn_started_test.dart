@@ -636,24 +636,29 @@ void main() {
       check(changes).length.equals(2);
     });
 
-    test('one still open when the reply ends is settled', () async {
-      final adapter = _WaitingAdapter();
-      final container = _directContainer(adapter);
-      final changes = <WaitingPromptChange>[];
-      container.read(waitingPromptChangesProvider).stream.listen(changes.add);
-      final send = durableSend(container, 'Water the beds', null);
-      await adapter.asked.future;
-      adapter.events.add(const DirectMcpApprovalRequested(approval));
-      await pumpEventQueue();
+    for (final end in ['ends', 'is stopped']) {
+      test('one still open when the reply $end is settled', () async {
+        final adapter = _WaitingAdapter();
+        final container = _directContainer(adapter);
+        final changes = <WaitingPromptChange>[];
+        container.read(waitingPromptChangesProvider).stream.listen(changes.add);
+        final send = durableSend(container, 'Water the beds', null);
+        await adapter.asked.future;
+        adapter.events.add(const DirectMcpApprovalRequested(approval));
+        await pumpEventQueue();
 
-      adapter.events.add(const DirectStreamDone());
-      await adapter.finish();
-      await send;
-      check(changes.last)
-          .isA<WaitingPromptSettled>()
-          .has((it) => it.key, 'key')
-          .equals(approval.id);
-    });
+        if (end != 'ends') container.read(stopGenerationProvider)();
+        adapter.events.add(const DirectStreamDone());
+        await adapter.finish();
+        await send;
+        check(changes.last)
+            .isA<WaitingPromptSettled>()
+            .has((it) => it.key, 'key')
+            .equals(approval.id);
+        final card = container.read(chatMessagesProvider).last.metadata;
+        check((card!['directMcpApproval'] as Map)['state']).equals('denied');
+      });
+    }
   });
 
   // Sign-out and an app data clear cancel every run this way.

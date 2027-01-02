@@ -347,10 +347,12 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   int _activeAssistantSpeechChunkIndex = -1;
   bool _sayingAside = false;
 
-  /// The last chunks of a reply the recognizer heard play out, and what was
-  /// said beside it, and when they stop counting as its echo.
+  /// What was said beside the reply last, after which of its chunks, and when.
+  ({String words, int after, DateTime at})? _asidePlayed;
+
+  /// The last chunks of a reply the recognizer heard play out, and when they
+  /// stop counting as its echo.
   List<String> _finishedReplyChunks = const <String>[];
-  String _finishedReplyAside = '';
   DateTime? _finishedReplyAt;
   RealtimeCallBlock? _realtimeBlock;
   bool _realtimeAudioMissing = false;
@@ -1977,6 +1979,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       final tts = _textToSpeech!;
       _assistantMessageIdsBeforeTurn = _answerIds(ref.read(chatMessagesProvider));
       _sayingAside = false;
+      _asidePlayed = null;
       ref.read(streamingContentProvider.notifier).set(null);
       await _speech!.prepare(openChatSpeech(ref.read));
       if (!_isCurrent(token)) {
@@ -2134,7 +2137,6 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     _showWaits(false);
     _awaitingAssistant = false;
-    _finishedReplyAside = _speech?.aside ?? '';
     _speech?.drop();
     _facts.bargeInFailed = false;
     _doing = ChatVoiceModePhase.starting;
@@ -2146,7 +2148,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     // from its start, before the microphone counts as open.
     final heardReply = _voiceInput?.isListening ?? false;
     _finishedReplyChunks = heardReply
-        ? _spokenChunks(playedOut: playedOut)
+        ? _asPlayed(_spokenChunks(playedOut: playedOut))
         : const <String>[];
     _finishedReplyAt = heardReply ? clock.now() : null;
     _assistantSpeechChunks = const <String>[];
@@ -2588,6 +2590,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
 
     _sayingAside = chunkIndex < 0;
     if (_sayingAside) {
+      _noteAside();
       state = state.copyWith(clearSpokenResponse: true);
       return;
     }

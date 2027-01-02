@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/l10n/core_strings_locale.dart'
-    show coreStringsProvider;
+    show coreStringsLocaleProvider, coreStringsProvider;
 import 'package:conduit_core/auth/auth_state_manager.dart';
 import 'package:conduit_core/auth/messages_on_their_way.dart';
 import 'package:conduit_core/auth/openwebui_account_owner_marker.dart';
@@ -4529,8 +4529,10 @@ ProviderContainer _callContainer(
   ChatVoiceSend? send,
   AppSettings settings = const AppSettings(),
   VoiceBackgroundPort? background,
+  String language = 'en',
 ]) => ProviderContainer(
   overrides: [
+    coreStringsLocaleProvider.overrideWithValue(language),
     if (send != null) chatVoiceSendProvider.overrideWithValue(send),
     ...openWebUiStorageOpenOverrides(),
     authNavigationStateProvider.overrideWithValue(

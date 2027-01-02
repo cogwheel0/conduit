@@ -222,10 +222,11 @@ final class ChatVoiceSpeech {
   }
 
   Future<void> _give() async {
-    final aside = _asideGiven || _whole ? '' : _aside;
-    if (_text.isEmpty && !_whole && aside.isEmpty) return;
+    String waiting() => _asideGiven || _whole ? '' : _aside;
+    if (_text.isEmpty && !_whole && waiting().isEmpty) return;
     final named = _nameWriter();
     if (named is bool ? !named : !await named) return;
+    final aside = waiting();
     if (_whole) {
       if (_finished) return;
       _finished = true;

@@ -8,8 +8,11 @@ import 'package:conduit_core/models/openwebui_chat_prompt.dart';
 /// a question it asked. Both are given in the chat. [asksHere] is the chat's
 /// `openWebUiAsksHereProvider`.
 bool answerWaitsForPerson(ChatMessage answer, {required bool asksHere}) {
-  if (asksHere && answer.isStreaming) return true;
   if (findPendingOpenWebUiToolPrompt([answer]) != null) return true;
+  // The others ask only while their run goes on: a stopped answer keeps what it
+  // asked last.
+  if (!answer.isStreaming) return false;
+  if (asksHere) return true;
   final metadata = answer.metadata;
   final direct = metadata?[kDirectMcpApprovalMetadataKey];
   if (direct is Map && direct['state'] == 'pending') return true;

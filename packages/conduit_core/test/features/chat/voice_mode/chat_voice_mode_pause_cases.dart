@@ -2,7 +2,7 @@ part of 'chat_voice_mode_controller_test.dart';
 
 /// A call whose replies and speech are the test's to begin and end.
 final class _QuietCall {
-  _QuietCall({bool bargeIn = false}) {
+  _QuietCall({bool bargeIn = false, String language = 'en'}) {
     input
       ..nativeLocalStt = bargeIn
       ..willUseNativeLocalSttOverride = bargeIn;
@@ -23,6 +23,8 @@ final class _QuietCall {
         sent.add(text);
       },
       AppSettings(voiceBargeInEnabled: bargeIn),
+      null,
+      language,
     );
     addTearDown(container.dispose);
   }

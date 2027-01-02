@@ -1800,8 +1800,12 @@ Future<void> _dispatchDirectRunFromChatWithTrackedOwner(
           signedFileAnnotations;
     }
     if (accumulator.mcpApproval != null) {
-      completedMetadata[kDirectMcpApprovalMetadataKey] =
-          accumulator.mcpApproval;
+      completedMetadata[kDirectMcpApprovalMetadataKey] = {
+        ...?accumulator.mcpApproval,
+        // The run that asked is over: nobody can answer it any more.
+        if (accumulator.mcpApproval?['state'] == 'pending')
+          'state': directToolApprovalState(DirectToolApprovalDecision.deny),
+      };
     }
     final completed = base.copyWith(
       content: completedContent,

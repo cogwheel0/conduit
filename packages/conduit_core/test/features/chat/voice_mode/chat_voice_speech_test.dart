@@ -175,6 +175,19 @@ void main() {
       });
     }
 
+    test('what is said beside it while its speaker is begun comes after '
+        'it', () async {
+      writer = (known: true, speaker: _Voice(ServerSpeechSource.hermes));
+      final gate = engine.gate = Completer<void>();
+      final said = speech.say('The kettle');
+      await speech.sayAside('Look there.');
+      engine.gate = null;
+      gate.complete();
+      await said;
+      check(engine.told)
+          .deepEquals(['start hermes', 'feed The kettle', 'aside Look there.']);
+    });
+
     test('held while its speaker is begun waits, and is said on the way '
         'back', () async {
       writer = (known: true, speaker: _Voice(ServerSpeechSource.hermes));
