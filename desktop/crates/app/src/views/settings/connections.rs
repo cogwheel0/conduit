@@ -41,7 +41,7 @@ pub struct PersonalConnectionsPane {
     pending: BTreeMap<String, bool>,
     leaving_tools: Leaving<PersonalConnectionDto>,
     leaving_terminals: Leaving<PersonalConnectionDto>,
-    /// Why the last switch was refused.
+    /// Why the last switch or delete was refused.
     pub error: Option<String>,
 }
 
@@ -155,7 +155,7 @@ impl PersonalConnectionsPane {
     }
 
     /// Deletes `entry`: gone from the list at once, and back in its place where that is
-    /// refused, which is told, also once this pane is gone.
+    /// refused, which the pane says, or a notice once it is gone.
     fn delete(
         pane: &WeakEntity<Self>,
         stores: Stores,
@@ -164,6 +164,7 @@ impl PersonalConnectionsPane {
         cx: &mut App,
     ) {
         let first = pane.update(cx, |p, cx| {
+            p.error = None;
             let first = p.leaving(entry.kind).leave(&entry.identity);
             p.hide_leaving();
             cx.notify();
@@ -224,7 +225,13 @@ impl PersonalConnectionsPane {
                 let l10n = cx.l10n().clone();
                 let why = save_error(&e, &l10n);
                 let text = format!("{}\n{why}", l10n.delete_refused(&entry.name));
-                (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                let said = pane.update(cx, |p, cx| {
+                    p.error = Some(text.clone());
+                    cx.notify();
+                });
+                if said.is_err() {
+                    (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+                }
             });
         })
         .detach();
@@ -713,7 +720,8 @@ mod tests {
     }
 
     /// A connection deleted is out of its list at once, over one read meanwhile too, and
-    /// back in its place, which is told, where that is refused.
+    /// back in its place where that is refused, which the page says. Without the page, a
+    /// notice does.
     #[gpui_kit::test]
     fn a_connection_deleted_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
         let (daemon, stores, vcx) = bench(cx);
@@ -757,9 +765,21 @@ mod tests {
             drop(held);
             vcx.run_until_parked();
             assert_eq!(shown(vcx), "loom kiln dock shed", "refused");
-            let told =
-                (stores.toasts).read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
-            assert!(told.is_some_and(|t| t.contains(&name)));
+            let told = pane.read_with(vcx, |p, _| p.error.clone());
+            assert!(told.is_some_and(|t| t.contains(&name)), "{name}");
+            stores
+                .toasts
+                .read_with(vcx, |t, _| assert!(t.toasts.is_empty(), "told twice"));
         }
+        daemon.once::<methods::IntegrationsSave>(Err(RpcError::internal("no")));
+        vcx.update(|_, cx| {
+            let gone = gpui_kit::WeakEntity::new_invalid();
+            let entry = list.terminals[1].clone();
+            PersonalConnectionsPane::delete(&gone, stores.clone(), "p1".into(), entry, cx)
+        });
+        vcx.run_until_parked();
+        let told =
+            (stores.toasts).read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
+        assert!(told.is_some_and(|t| t.contains("shed")));
     }
 }

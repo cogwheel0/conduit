@@ -33,7 +33,7 @@ use crate::stores::navigation::AreaItem;
 use crate::views::forms;
 use crate::views::hermes_faces;
 use crate::views::hermes_room::format_elapsed;
-use crate::views::hermes_rooms::{self, failure_text};
+use crate::views::hermes_rooms;
 use crate::views::settings::controls::checkbox;
 use crate::views::sheet::{self, SheetBody};
 

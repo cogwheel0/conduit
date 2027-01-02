@@ -156,8 +156,15 @@ impl LibreChatMemoriesView {
 
     /// The list a call answered, or none where a change was made and it could not be
     /// read after it.
-    fn take(&mut self, mut list: Option<LibreChatMemories>) {
-        self.said = list.clone();
+    fn take(&mut self, list: Option<LibreChatMemories>) {
+        self.failed = false;
+        self.said = list;
+        self.show_said();
+    }
+
+    /// The memories as last read, with what was asked for since.
+    fn show_said(&mut self) {
+        let mut list = self.said.clone();
         if let Some(list) = &mut list {
             for (_, edit) in &self.saving {
                 lay_over(&mut list.memories, edit);
@@ -285,8 +292,7 @@ impl LibreChatMemoriesView {
                         Err(e) => {
                             log::warn!("librechat.memories.save: {e}");
                             if s.said.is_some() {
-                                let said = s.said.clone();
-                                s.take(said);
+                                s.show_said();
                             }
                             let l10n = cx.l10n().clone();
                             let why = refusal_text(l10n.artifact_save_failed(), &e, &l10n);
@@ -874,6 +880,40 @@ mod tests {
         drop(held);
         vcx.run_until_parked();
         assert!(vcx.debug_bounds("librechat-memory-error").is_some());
+    }
+
+    /// The list can't be read again, which is said under it. Not any more once a memory
+    /// was saved, whose answer has the list; still where that is refused.
+    #[gpui_kit::test]
+    fn a_failed_read_is_said_until_a_list_has_come(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let refused = || RpcError::new(conduit_daemon::protocol::ErrorCode::ServerError);
+        daemon.once::<methods::LibrechatMemoriesList>(Ok(LibreChatMemories::default()));
+        daemon.once::<methods::LibrechatMemoriesList>(Err(refused()));
+        daemon.once::<methods::LibrechatMemoriesSave>(Err(refused()));
+        daemon.once::<methods::LibrechatMemoriesSave>(Ok(LibreChatMemories::default()));
+        cx.update(crate::views::test_globals);
+        let stores = stores_of(&daemon, cx);
+        let (view, vcx) =
+            cx.add_window_view(move |window, cx| LibreChatMemoriesView::new(stores, window, cx));
+        vcx.run_until_parked();
+        view.update_in(vcx, |v, window, cx| v.refresh(window, cx));
+        vcx.run_until_parked();
+        for (saved, said) in [(false, true), (true, false)] {
+            view.update_in(vcx, |v, window, cx| {
+                v.open_editor(None, window, cx);
+                v.key.update(cx, |s, cx| s.set_value("home", window, cx));
+                v.value.update(cx, |s, cx| s.set_value("x", window, cx));
+                v.save(window, cx);
+            });
+            vcx.run_until_parked();
+            view.update(vcx, |v, cx| {
+                let l10n = cx.l10n().clone();
+                let footer = v.footer(v.memories.as_ref().expect("the list"), &l10n);
+                let failed = footer == l10n.desktop_action_failed();
+                assert_eq!(failed, said, "saved: {saved}");
+            });
+        }
     }
 
     /// A memory deleted is gone at the press, over a list read meanwhile too, and back in

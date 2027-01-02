@@ -29,8 +29,13 @@ impl NotePane {
             // Outside the window: a title that is taken in goes through it.
             let Ok(stands) = this.update(cx, |this, cx| {
                 let known = this.detail.as_ref().map(|d| &d.summary.title);
-                let stands = editable_note(&stored)
-                    .is_some_and(|stored| Some(&stored.summary.title) == known);
+                // With a save of this page's under way, what was read can be from before
+                // or after it.
+                let saves = this.saves_landed != since.landed || this.saving_rev.is_some();
+                let stands = editable_note(&stored).is_some_and(|stored| {
+                    Some(&stored.summary.title) == known
+                        && (saves || this.shows_text_of(stored, cx))
+                });
                 this.model_done(stored, &since, cx);
                 stands && this.editable()
             }) else {

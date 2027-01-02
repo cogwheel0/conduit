@@ -377,6 +377,66 @@ fn an_answer_for_a_note_no_longer_ones_own_to_edit_goes_nowhere(cx: &mut TestApp
     }
 }
 
+/// The right to edit goes while the page rests after it was written in, with the model at
+/// work or not: it is locked as that is heard, not after the rest.
+#[gpui_kit::test]
+fn a_page_just_written_in_locks_as_the_right_to_edit_goes(cx: &mut TestAppContext) {
+    for enhanced in [true, false] {
+        let mut note = Shared::open(cx);
+        note.pane.update(note.vcx, |p, cx| {
+            p.editor.update(cx, |e, cx| e.insert_text("Cairn. ", cx))
+        });
+        note.wait(SAVE_DELAY);
+        let mine = note.text();
+        let model = enhanced.then(|| note.asks(AiAction::Enhance));
+        note.store(|note| note.summary.can_edit = false);
+        note.says_changed();
+        drop(model);
+        // A change just after the page's own save is looked at a little later.
+        note.wait(Duration::from_secs(2));
+        assert!(!note.can_be_typed_in(), "enhanced: {enhanced}");
+        assert_eq!(note.text(), mine);
+    }
+}
+
+/// A title is written for the text that the model was given: somebody else's words come
+/// meanwhile, and it is left out. One's own, saved or on their way, don't keep it out.
+#[gpui_kit::test]
+fn a_title_for_a_text_changed_elsewhere_is_left_out(cx: &mut TestAppContext) {
+    for (what, title) in [
+        ("theirs", "Trail log"),
+        ("mine", "Better title"),
+        ("mine, on its way", "Better title"),
+    ] {
+        let mut note = Shared::open(cx);
+        let model = note.asks(AiAction::Title);
+        let write = |note: &mut Shared| {
+            note.pane.update(note.vcx, |p, cx| {
+                p.editor.update(cx, |e, cx| e.insert_text("Cairn. ", cx))
+            });
+        };
+        let save = (what == "mine, on its way").then(|| note.daemon.hold::<methods::NotesSave>());
+        if what == "theirs" {
+            note.store_text(THEIRS);
+            note.says_changed();
+        } else {
+            write(&mut note);
+            note.wait(SAVE_DELAY);
+            assert_eq!(note.saves().len(), 1);
+            if save.is_some() {
+                write(&mut note);
+            }
+        }
+        note.lets_go(model);
+        assert_eq!(note.title(), title, "{what}");
+        let failed = (what == "theirs").then(|| words().failed_to_generate_title());
+        assert_eq!(note.last_said(), failed, "{what}");
+        if what == "theirs" {
+            assert_eq!(note.text(), THEIRS);
+        }
+    }
+}
+
 /// A title typed, or changed elsewhere, while the model writes one stays.
 #[gpui_kit::test]
 fn a_title_that_comes_while_the_model_writes_one_stays(cx: &mut TestAppContext) {

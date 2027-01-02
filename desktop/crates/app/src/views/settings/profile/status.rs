@@ -70,7 +70,11 @@ impl ProfilePane {
                             if s.typed_status(cx) == sent {
                                 s.fill_status(&profile, window, cx);
                             }
-                            s.profile = Some(profile);
+                            // The rest of it can be from before another change.
+                            if let Some(shown) = &mut s.profile {
+                                shown.status_emoji = profile.status_emoji;
+                                shown.status_message = profile.status_message;
+                            }
                             s.status_note = Some(true);
                             s.stores.accounts.update(cx, |a, cx| a.refresh(cx));
                         }
