@@ -92,6 +92,9 @@ final class _Api implements ApiService {
     };
   }
 
+  /// Whether its pages can't be read.
+  var isUnreadable = false;
+
   final posts = <String>[];
   final _arrivals = StreamController<String>.broadcast(sync: true);
   var refuses = false;
@@ -158,7 +161,9 @@ final class _Api implements ApiService {
     String channelId, {
     int skip = 0,
     int limit = 50,
-  }) => _page(channelId, null, skip, limit);
+  }) => isUnreadable
+      ? Future.error(_lost)
+      : _page(channelId, null, skip, limit);
 
   @override
   Future<List<Map<String, dynamic>>> getMessageThread(
@@ -571,6 +576,63 @@ void main() {
     await run.sends.again(id);
     check(alone).deepEquals([hello.id]);
   });
+
+  // It got there without an answer to its post.
+  for (final way in ['the socket', 'a page', 'a page read while it was out']) {
+    for (final asReply in [false, true]) {
+      test('one that $way brings is told of ${asReply ? 'never where it '
+          'answers still' : 'once where it went out as an ordinary one'}', () async {
+        final run = start()..api.answers = fails;
+        await run.open();
+        final hello = run.messages().last;
+        await run.send('Yes', replyTo: hello);
+        server.rows.removeWhere((row) => row['id'] == hello.id);
+        final alone = <String>[];
+        run.sends.sentAlone.add((_, replyToId) => alone.add(replyToId));
+        final id = run.app.read(channelSendsProvider).single.id;
+        final answer = Completer<void>();
+        run.api
+          ..posts.clear()
+          ..answers = (_) async {
+            await answer.future;
+            throw _lost;
+          };
+        final over = run.sends.again(id).then((_) {}, onError: (_) {});
+        await run.api.arrival('Yes');
+        Map<String, dynamic> arrives() => server.store(
+          'Yes',
+          by: 'ada',
+          replyToId: asReply ? hello.id : null,
+        );
+        Future<void> readPage() async {
+          run.app.invalidate(channelMessagesProvider('c'));
+          await run.open();
+        }
+
+        if (way == 'a page read while it was out') {
+          arrives();
+          await readPage();
+          check(run.app.read(channelSendsProvider).single.foundAs).isNotNull();
+          run.api.isUnreadable = true;
+          answer.complete();
+          await over;
+        } else {
+          answer.complete();
+          await over;
+          check(run.app.read(channelSendsProvider).single.failed).isTrue();
+          check(alone).isEmpty();
+          final row = arrives();
+          way == 'the socket'
+              ? run.sends.heard(id, ChannelMessage.fromJson(row))
+              : await readPage();
+        }
+        run.api.isUnreadable = false;
+        await readPage();
+        check(run.app.read(channelSendsProvider)).isEmpty();
+        check(alone).deepEquals([if (!asReply) hello.id]);
+      });
+    }
+  }
 
   test('one that went out as an ordinary one is found as that', () async {
     var run = start()..api.answers = fails;

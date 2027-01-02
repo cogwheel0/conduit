@@ -97,14 +97,14 @@ void main() {
 
   group('a new channel asked for without a client, by a signed-in account,',
       () {
-    late _NewChannels api;
+    late NewChannels api;
     late Completer<ServerConfig?> configRead;
     late ProviderContainer container;
     late ChannelsService channels;
     var back = false;
 
     setUp(() {
-      api = _NewChannels();
+      api = NewChannels();
       back = false;
       configRead = Completer<ServerConfig?>();
       final session = Object();
@@ -856,6 +856,25 @@ void main() {
         expect(saidGone(), isEmpty);
       });
 
+      test('chosen while the account signs in again is told of once that is '
+          'there, and not once it is another', () async {
+        final account =
+            container.read(settledActiveAccountIdProvider.notifier)
+                as SettledAccount;
+        final own = container.read(settledActiveAccountIdProvider);
+        for (final (next, isTold) in [(own, true), ('another', false)]) {
+          account.settle(null);
+          await answers('m1');
+          account.settle(next);
+          heard.clear();
+          container.read(channelDeletedMessagesProvider.notifier).add('m1');
+          await pumpEventQueue();
+          expect(saidGone(), [if (isTold) ('m1', true)]);
+          container.invalidate(channelDeletedMessagesProvider);
+          await pumpEventQueue();
+        }
+      });
+
       test('stays as another channel of the window closes', () async {
         await answers('m1');
         channels.answering(
@@ -1462,34 +1481,4 @@ final class _Api extends ApiService {
     required String messageId,
     required String actionId,
   }) => interaction.future;
-}
-
-class _NewChannels extends ApiService {
-  _NewChannels()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'garden',
-          name: 'Garden',
-          url: 'https://garden.invalid',
-        ),
-        workerManager: WorkerManager(),
-      );
-
-  final created = <String>[];
-
-  @override
-  Future<Map<String, dynamic>> createChannel({
-    required String name,
-    String? type,
-    String? description,
-    bool? isPrivate,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? meta,
-    List<Map<String, dynamic>>? accessGrants,
-    List<String>? groupIds,
-    List<String>? userIds,
-  }) async {
-    created.add(name);
-    return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
-  }
 }

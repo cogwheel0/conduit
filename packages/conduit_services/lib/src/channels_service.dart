@@ -88,11 +88,12 @@ final class ChannelsService {
     this.keepsChannelList = true,
     this.announcesPosts = true,
   }) : _events = events {
+    _account = _container.read(settledActiveAccountIdProvider);
     _watches.add(
       _container.listen<String?>(settledActiveAccountIdProvider, (_, next) {
         // None while an account is signed in again: it keeps its channel.
         if (next != null && next != _focusedAccount) _setFocused(null);
-        if (next != null) _forgetAnswers(but: next);
+        if (next != null) _forgetAnswers(but: _account = next);
       }),
     );
     _watches.add(
@@ -197,6 +198,9 @@ final class ChannelsService {
   /// and those of them that are in a list already ([_answered]).
   final Map<String, ChannelMessage?> _answering = <String, ChannelMessage?>{};
   final EventBus? _events;
+
+  /// The account in use, also while it is signed in again.
+  String? _account;
 
   /// The message that each window's next one answers, and the account it is in.
   final _answers = <String, _Answer>{};

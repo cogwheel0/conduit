@@ -23,7 +23,7 @@ extension ChannelAnswers on ChannelsService {
     );
     _answers[window] = (
       channelId: channelId,
-      account: _container.read(settledActiveAccountIdProvider),
+      account: _account,
       watch: watch,
     );
     if (watch.read()) _tellGone(channelId, messageId, gone: true);

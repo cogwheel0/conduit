@@ -558,12 +558,6 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
       // The event can be the only word of it that comes.
       final message = await Future.any([posted, named.future]);
       if (!stillOurs()) throw const OpenWebUiAccountChangedException();
-      final answered = isGone ? replyToId : send.former?.replyToId;
-      if (answered != null && message.replyToId == null) {
-        for (final tell in sentAlone) {
-          tell(send, answered);
-        }
-      }
       return _store(send, message);
     } catch (_) {
       if (stillOurs()) {
@@ -641,7 +635,14 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _ours[message.id] = id;
     final send = _find(id) ?? _going.remove(id);
     unawaited(_put([...state.where((send) => send.id != id)]));
-    if (send != null && send.failed) {
+    if (send == null) return;
+    if (send.former case (:final replyToId, after: _)
+        when message.replyToId == null) {
+      for (final tell in sentAlone) {
+        tell(send, replyToId);
+      }
+    }
+    if (send.failed) {
       for (final tell in foundLate) {
         tell(send);
       }
