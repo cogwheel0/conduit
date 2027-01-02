@@ -107,7 +107,9 @@ final class IntentsService {
         outcome: outcome,
         text: _copyable(
           progress.text,
-          streaming: outcome == IntentAskOutcome.timedOut,
+          streaming:
+              outcome == IntentAskOutcome.timedOut ||
+              outcome == IntentAskOutcome.failed,
         ),
         detail: outcome == IntentAskOutcome.failed ? progress.detail : null,
         title: await _titleOf(chatId),
