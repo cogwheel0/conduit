@@ -1744,7 +1744,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                   : unsentMessageActions(
                       l10n!,
                       failed: send.failed,
-                      text: send.message.content,
+                      text: stripMentions(send.message.content),
                       onRetry: () => _sendAgain(send),
                       onDrop: () =>
                           ref.read(channelSendsProvider.notifier).drop(send.id),

@@ -10,6 +10,8 @@
 //! * An app's **private answer** follows its message.
 //! * **Older** heads the list while earlier messages are left to load.
 
+use std::fmt::Display;
+
 use chrono::{DateTime, NaiveDate, TimeZone};
 use conduit_protocol::{ChannelAppReplyEvent, ChannelMessageDto};
 
@@ -241,6 +243,11 @@ pub fn strip_mentions(content: &str) -> String {
     }
     out.push_str(&content[copied..]);
     out
+}
+
+/// What VoiceOver gets of a message: who and when, and a mention by its name.
+pub fn spoken(name: &impl Display, time: &impl Display, content: &str) -> String {
+    format!("{name}, {time}: {}", strip_mentions(content))
 }
 
 #[cfg(test)]

@@ -307,7 +307,7 @@ void main() {
           inner: const {
             'id': 'msg-2',
             'parent_id': 'msg-1',
-            'content': 'Here',
+            'content': 'Here, <@U:me-123|Me> and <@M:gpt>',
             'user': {'id': 'other-456', 'name': 'Ada'},
           },
         ),
@@ -315,6 +315,7 @@ void main() {
         scope: scope,
       );
       check(reply!.threadId).equals('msg-1');
+      check(reply.body).equals('Here, @Me and @gpt');
     });
 
     test('DM channel title omits the channel-name suffix', () {
