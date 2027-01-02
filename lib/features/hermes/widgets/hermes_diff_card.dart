@@ -335,23 +335,30 @@ class _LineCounts extends StatelessWidget {
   }
 }
 
-/// Opens the lines of [files], starting at the one at [initialIndex].
+/// Opens the lines of [files], starting at the one at [initialIndex], or the
+/// next that has any. A file that is only named has nothing to read there.
 Future<void> showHermesDiffSheet(
   BuildContext context, {
   required List<HermesDiffFile> files,
   int initialIndex = 0,
-}) => ThemedSheets.showSurface<void>(
-  context: context,
-  routeSettings: const ClosesForChat(),
-  isScrollControlled: true,
-  useSafeArea: true,
-  constraints: BoxConstraints(
-    maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-  ),
-  padding: EdgeInsets.zero,
-  showHandle: false,
-  builder: (_) => HermesDiffSheet(files: files, initialIndex: initialIndex),
-);
+}) async {
+  bool hasLines(HermesDiffFile file) => file.lines.isNotEmpty;
+  final readable = files.where(hasLines).toList(growable: false);
+  if (readable.isEmpty) return;
+  final before = files.take(initialIndex).where(hasLines).length;
+  await ThemedSheets.showSurface<void>(
+    context: context,
+    routeSettings: const ClosesForChat(),
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+    ),
+    padding: EdgeInsets.zero,
+    showHandle: false,
+    builder: (_) => HermesDiffSheet(files: readable, initialIndex: before),
+  );
+}
 
 /// One changed file's lines at a time, coloured by what changed, with the
 /// line numbers Hermes' hunk headers give. Other files are a tap away.

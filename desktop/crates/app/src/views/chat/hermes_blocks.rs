@@ -126,7 +126,7 @@ fn counts(added: i64, removed: i64, t: &ConduitTheme) -> gpui_kit::Div {
 }
 
 /// Whether Hermes told what changed in `file`, and not only its name.
-fn has_changes(file: &ChangedFileDto) -> bool {
+pub(crate) fn has_changes(file: &ChangedFileDto) -> bool {
     !file.lines.is_empty() || file.added > 0 || file.removed > 0
 }
 
