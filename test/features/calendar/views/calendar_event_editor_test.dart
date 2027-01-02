@@ -1,3 +1,5 @@
+import 'package:conduit/l10n/app_localizations.dart';
+import 'package:conduit/shared/widgets/utility_components.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/calendar/views/calendar_event_sheet.dart';
 import 'package:conduit/features/calendar/views/calendar_event_editor.dart';
@@ -426,6 +428,57 @@ void main() {
       expect(
         (session.wire.writes.last.data as Map<String, dynamic>)['calendar_id'],
         'cal-new-1',
+      );
+    });
+
+    testWidgets('a calendar chosen in place of a new one asks first, and waits '
+        'while that is made', (tester) async {
+      final session = await pumpCalendar(tester);
+      await openAdd(tester);
+      await tester.tap(find.byKey(const Key('calendar-editor-calendar')));
+      await tester.pumpAndSettle();
+      final other = find.byKey(const Key('calendar-pick-cal-rw'));
+      final l10n = AppLocalizations.of(tester.element(other))!;
+      await tester.tap(find.byKey(const Key('calendar-new-calendar')));
+      await tester.pumpAndSettle();
+      final name = find.byKey(const Key('calendar-new-name'));
+      await tester.enterText(name, 'Gym');
+      await tester.pump();
+      await tester.tap(other);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+      await tester.pumpAndSettle();
+      expect(find.text('Gym'), findsOneWidget);
+
+      final made = session.wire.holdWrites = Completer<void>();
+      await tester.tap(find.byKey(const Key('calendar-create-calendar')));
+      await tester.pump();
+      await tester.tap(other, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(name, findsOneWidget);
+      expect(find.text(l10n.workspaceEditorDiscardTitle), findsNothing);
+      made.complete();
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
+
+      await tester.tap(find.byKey(const Key('calendar-editor-calendar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar-new-calendar')));
+      await tester.pumpAndSettle();
+      await tester.enterText(name, 'Gym again');
+      await tester.pump();
+      final title = tester.widget<UtilitySelectionRow>(other).title;
+      await tester.tap(other);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+      await tester.pumpAndSettle();
+      expect(other, findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('calendar-editor-calendar')),
+          matching: find.text(title),
+        ),
+        findsOneWidget,
       );
     });
   });

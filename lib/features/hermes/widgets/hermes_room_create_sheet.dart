@@ -199,8 +199,8 @@ class _HermesRoomCreateSheetState extends ConsumerState<HermesRoomCreateSheet> {
       return;
     }
     final l10n = AppLocalizations.of(context)!;
-    // The sheet can go while Hermes creates the room, as with its page; the
-    // list still learns of it.
+    // Nothing closes the sheet by then, but it can go with its page: the list
+    // still learns of the room.
     final container = ProviderScope.containerOf(context, listen: false);
     setState(() {
       _creating = true;

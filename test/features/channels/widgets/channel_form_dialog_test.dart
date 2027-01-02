@@ -97,6 +97,16 @@ void main() {
       check(find.byType(TextField).evaluate()).isEmpty();
     }
 
+    // The switch alone counts too.
+    final private = showCreateChannelFormDialog(context);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(AdaptiveSwitch));
+    await tester.pumpAndSettle();
+    await beside();
+    await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+    await tester.pumpAndSettle();
+    check(await private).isNull();
+
     final empty = showCreateChannelFormDialog(context);
     await tester.pumpAndSettle();
     await beside();

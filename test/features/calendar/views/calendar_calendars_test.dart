@@ -170,6 +170,29 @@ void main() {
       expect(frame, findsNothing);
     });
 
+    testWidgets('a colour chosen for a new calendar asks too, until the form is '
+        'cancelled', (tester) async {
+      await pumpCalendar(tester);
+      await openCalendars(tester);
+      final frame = find.byType(CalendarSheetFrame);
+      final l10n = AppLocalizations.of(tester.element(frame))!;
+      await tester.tap(find.byKey(const Key('calendar-new-calendar')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('calendar-new-color-#22c55e')));
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+      await tester.pumpAndSettle();
+      expect(frame, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('calendar-new-cancel')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(frame, findsNothing);
+    });
+
     testWidgets('on iOS 26 a colour from the system picker is written like '
         'the presets', (tester) async {
       PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.iOS;

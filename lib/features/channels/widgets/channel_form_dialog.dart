@@ -97,6 +97,7 @@ Future<ChannelFormResult?> showChannelFormDialog(
           listenable: Listenable.merge([nameController, descriptionController]),
           builder: (context, dialog) => DiscardChangesScope(
             dirty:
+                isPrivate != initialIsPrivate ||
                 nameController.text.trim() != initialName.trim() ||
                 descriptionController.text.trim() != initialDescription.trim(),
             busy: submitting,
