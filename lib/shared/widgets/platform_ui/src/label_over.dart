@@ -37,21 +37,23 @@ class _LabelOverState extends State<LabelOver> {
     if (!large || PlatformUiCapabilities.isIOS && !widget.onIOS) {
       return KeyedSubtree(key: _field, child: widget.builder(widget.label));
     }
+    final drawn = Padding(
+      padding: const EdgeInsets.only(bottom: Spacing.xs),
+      child: Text(
+        widget.label,
+        style: AppTypography.standard.copyWith(
+          color: context.conduitTheme.textSecondary,
+        ),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: Spacing.xs),
-            child: Text(
-              widget.label,
-              style: AppTypography.standard.copyWith(
-                color: context.conduitTheme.textSecondary,
-              ),
-            ),
-          ),
-        ),
+        // The field is named by it, but where the system can't be told a field's name.
+        PlatformUiCapabilities.namesTextFields
+            ? ExcludeSemantics(child: drawn)
+            : Semantics(container: true, child: drawn),
         Semantics(
           label: widget.label,
           textField: true,
