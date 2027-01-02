@@ -879,6 +879,52 @@ void main() {
         await end(tester);
       });
 
+      testWidgets('another text shows with Stop, also where it was due while a '
+          'file was still being taken out', (tester) async {
+        api.files = [
+          {'type': 'file', 'id': 'f1', 'name': 'tide.pdf', 'url': 'f1'},
+        ];
+        final l10n = await open(tester);
+        final removal = Completer<void>();
+        unawaited(
+          container
+              .read(noteLocksProvider)
+              .runExclusive(_tides, () => removal.future),
+        );
+        tester
+            .widget<NoteFileAttachment>(find.byType(NoteFileAttachment))
+            .onDelete!();
+        await settle(tester);
+        await tester.tap(find.text(l10n.delete));
+        await settle(tester);
+        await enhance(tester);
+        api
+          ..text = 'High at seven'
+          ..updatedAt += 60000000000;
+        await db.notesDao.mergeServerNote(
+          serverRaw: await api.getNoteById(_tides),
+          readerId: 'ada',
+        );
+        await settle(tester);
+        await tester.pump(kNoteRest);
+        await settle(tester);
+
+        // The device can't store that the file goes.
+        await db.customStatement(
+          'CREATE TRIGGER full BEFORE UPDATE ON notes '
+          "BEGIN SELECT RAISE(ABORT, 'full'); END",
+        );
+        removal.complete();
+        await settle(tester);
+        await db.customStatement('DROP TRIGGER full');
+        expect(shown(tester), 'High at six');
+        // What says so lies over Stop.
+        actions(tester).onStopEnhancing();
+        await settle(tester);
+        expect(shown(tester), 'High at seven');
+        await end(tester);
+      });
+
       for (final title in [false, true]) {
         testWidgets('closing it drops the ${title ? 'title' : 'text'}', (
           tester,
