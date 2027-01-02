@@ -20,19 +20,19 @@ class CreateFolderDialog {
   /// the folder via the API and updates the local cache.
   ///
   /// [context] is used for dialog presentation and localization.
-  /// [ref] is used for reading providers (API service, folders).
   /// [onError] is called with an error message if creation fails.
   /// [parentId] optionally nests the new folder beneath an existing folder.
   ///
   /// Returns the created folder, or null when the user cancels or creation
   /// fails.
   static Future<Folder?> show(
-    BuildContext context,
-    WidgetRef ref, {
+    BuildContext context, {
     required Future<void> Function(String message) onError,
     String? parentId,
   }) async {
     final l10n = AppLocalizations.of(context)!;
+    // What asked can be gone once the name is typed.
+    final container = ProviderScope.containerOf(context, listen: false);
     final name = await ThemedDialogs.promptTextInput(
       context,
       title: l10n.newFolder,
@@ -45,7 +45,7 @@ class CreateFolderDialog {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) return null;
     try {
-      final folder = await ref
+      final folder = await container
           .read(foldersProvider.notifier)
           .createFolder(trimmedName, parentId: parentId);
       ConduitHaptics.lightImpact();

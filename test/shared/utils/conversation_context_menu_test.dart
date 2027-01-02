@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:checks/checks.dart';
+import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/utils/conversation_context_menu.dart';
@@ -14,6 +16,8 @@ import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart
 import 'package:conduit_core/models/conversation.dart';
 import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/providers/primary_account_providers.dart'
+    show chatRefusalOwnerProvider;
 import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/sync/chat_locks.dart';
@@ -95,6 +99,39 @@ final class _Client extends ApiService {
   @override
   Future<void> archiveConversation(String id, bool archived) async =>
       changes.add('Archive $archived');
+
+  @override
+  Future<(List<Map<String, dynamic>>, bool)> getFolders({
+    ApiAuthSnapshot? authSnapshot,
+  }) async => (const <Map<String, dynamic>>[], true);
+
+  /// The folder being made, answered when the test says so.
+  final folderMade = Completer<Map<String, dynamic>>();
+
+  @override
+  Future<Map<String, dynamic>> createFolder({
+    ApiAuthSnapshot? authSnapshot,
+    required String name,
+    String? parentId,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+  }) {
+    changes.add('Make $name');
+    return folderMade.future;
+  }
+
+  /// What moving fails with, when it does.
+  Object? moveFails;
+
+  @override
+  Future<void> moveConversationToFolder(
+    String id,
+    String? folderId, {
+    ApiAuthSnapshot? authSnapshot,
+  }) async {
+    if (moveFails case final error?) throw error;
+    changes.add('Move to $folderId');
+  }
 }
 
 void main() {
@@ -259,6 +296,8 @@ void main() {
     ApiService? Function(Ref ref) client, {
     AppDatabase? database,
     Future<ServerConfig?>? server,
+    Object Function()? owner,
+    bool folders = false,
   }) async {
     late ProviderContainer container;
     late ConduitContextMenuAction action;
@@ -271,8 +310,12 @@ void main() {
           conversationsProvider.overrideWith(_Listed.new),
           activeServerProvider.overrideWith((ref) => server ?? Future.value()),
           apiServiceProvider.overrideWith(client),
+          if (folders) foldersAvailableProvider.overrideWithValue(true),
+          if (owner != null)
+            chatRefusalOwnerProvider.overrideWith((ref) => owner()),
         ],
         child: MaterialApp(
+          navigatorKey: NavigationService.navigatorKey,
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
@@ -485,4 +528,102 @@ void main() {
       expect(client.changes, ['$label true']);
     });
   }
+
+  group('a chat moved into a new folder, whose row goes while the server makes '
+      'that', () {
+    final failed = lookupAppLocalizations(const Locale('en')).failedToMoveChat;
+
+    /// Asks for it, and takes the page away before the folder is made.
+    Future<(Future<void>, ProviderContainer)> moveAndLeave(
+      WidgetTester tester,
+      _Client client, {
+      Object Function()? owner,
+    }) async {
+      addTearDown(client.dispose);
+      final (:container, :action) = await pumpAction(
+        tester,
+        'Move',
+        (_) => client,
+        owner: owner,
+        folders: true,
+      );
+      final page = tester.element(find.byType(Scaffold));
+      final moving = action.onSelected();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('New Folder'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(EditableText), 'Seed swap');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+      check(client.changes).deepEquals(['Make Seed swap']);
+      unawaited(
+        Navigator.of(page).pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (moving, container);
+    }
+
+    const made = {'id': 'folder-seeds', 'name': 'Seed swap'};
+
+    testWidgets('is moved', (tester) async {
+      final client = _Client((_) {});
+      final (moving, _) = await moveAndLeave(tester, client);
+      client.folderMade.complete(made);
+      await tester.pumpAndSettle();
+      await moving;
+      check(client.changes).deepEquals([
+        'Make Seed swap',
+        'Move to folder-seeds',
+      ]);
+    });
+
+    testWidgets('says so where that fails', (tester) async {
+      final client = _Client((_) {})..moveFails = StateError('no');
+      final (moving, _) = await moveAndLeave(tester, client);
+      client.folderMade.complete(made);
+      await tester.pumpAndSettle();
+      check(find.text(failed).evaluate()).length.equals(1);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await moving;
+    });
+
+    testWidgets('says so where the folder could not be made', (tester) async {
+      final client = _Client((_) {});
+      final (moving, _) = await moveAndLeave(tester, client);
+      client.folderMade.completeError(StateError('no'));
+      await tester.pumpAndSettle();
+      check(
+        find
+            .text(
+              lookupAppLocalizations(const Locale('en')).failedToCreateFolder,
+            )
+            .evaluate(),
+      ).length.equals(1);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await moving;
+      check(client.changes).deepEquals(['Make Seed swap']);
+    });
+
+    testWidgets('is left alone, and nothing said, once another account is in '
+        'use', (tester) async {
+      var account = Object();
+      final client = _Client((_) {})..moveFails = StateError('no');
+      final (moving, container) = await moveAndLeave(
+        tester,
+        client,
+        owner: () => account,
+      );
+      account = Object();
+      container.invalidate(chatRefusalOwnerProvider);
+      client.folderMade.complete(made);
+      await tester.pumpAndSettle();
+      await moving;
+      check(client.changes).deepEquals(['Make Seed swap']);
+      check(find.text(failed).evaluate()).isEmpty();
+    });
+  });
 }

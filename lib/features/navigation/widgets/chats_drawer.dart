@@ -1137,7 +1137,7 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         iconColor: theme.iconSecondary,
         isCompact: true,
         onPressed: () =>
-            CreateFolderDialog.show(context, ref, onError: _showDrawerError),
+            CreateFolderDialog.show(context, onError: _showDrawerError),
       ),
     );
   }
@@ -1340,7 +1340,6 @@ class _ChatsDrawerState extends ConsumerState<ChatsDrawer>
         _setFolderExpanded(folderId, true);
         await CreateFolderDialog.show(
           context,
-          ref,
           onError: _showDrawerError,
           parentId: folderId,
         );
