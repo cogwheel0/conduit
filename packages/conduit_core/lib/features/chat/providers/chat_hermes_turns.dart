@@ -1690,12 +1690,11 @@ Future<void> _dispatchRegisteredHermesRunFromChat(
       (message) => withCorrectedText(message, content),
       () {
         notifier.replaceMessageContentById(assistantMessageId, content);
-        final thoughts = hermesThoughtsOf(projection.message.metadata);
-        if (thoughts.isEmpty) return;
+        final settled = projection.message.metadata;
         notifier.updateMessageById(
           assistantMessageId,
           (message) => message.copyWith(
-            metadata: withHermesThoughts(message.metadata, thoughts),
+            metadata: withHermesPlacesOf(message.metadata, settled),
           ),
         );
       },
@@ -2763,17 +2762,17 @@ Future<void> _followQueuedHermesAnswer(
           if (message.role == 'assistant') message,
       ];
       final reply = steps.last;
-      final (:content, :thoughts) = joinHermesSteps(steps);
+      final (:content, :thoughts, :ends) = joinHermesSteps(steps);
       update(
         (message) => message.copyWith(
           content: content,
           files: reply.files,
           attachmentIds: reply.attachmentIds,
           // The answer's response id, so the next turn continues from it.
-          metadata: withHermesThoughts({
-            ...?message.metadata,
-            ...?reply.metadata,
-          }, thoughts),
+          metadata: withHermesThoughts(
+            withHermesSteps({...?message.metadata, ...?reply.metadata}, ends),
+            thoughts,
+          ),
           statusHistory: [
             ...settled(
               message.statusHistory,

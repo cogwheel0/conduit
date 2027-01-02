@@ -53,6 +53,7 @@ export 'src/reference_definitions.dart' show continuesParagraph;
 export 'src/section_groups.dart';
 export 'src/semantic_details.dart';
 export 'src/speech_text.dart';
+export 'src/step_definitions.dart' show StepDefinitions;
 export 'src/streaming_markdown_completion.dart';
 export 'src/tool_calls_parser.dart';
 export 'src/tool_results.dart' show toolResultText;

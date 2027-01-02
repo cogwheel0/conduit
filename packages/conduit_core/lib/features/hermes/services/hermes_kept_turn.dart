@@ -589,9 +589,9 @@ List<ChatMessage> _withKept(
         ...last.statusHistory,
       ],
       metadata: {
-        // The places of its thoughts are those in the text of all rows.
+        // The places of its thoughts and steps are those in the text of all rows.
         ...?rows.length > 1
-            ? withHermesThoughts(answer.metadata, const [])
+            ? withHermesPlacesOf(answer.metadata, null)
             : answer.metadata,
         ...?last.metadata,
       }..remove(kHermesRestoredDesktopRunningMetadataKey),

@@ -147,7 +147,7 @@ void main() {
       sensitiveValues: const ['key-heron-9'],
     ).skip(1).toList();
     ChatMessage joined() {
-      final (:content, :thoughts) = joinHermesSteps(steps);
+      final (:content, :thoughts, ends: _) = joinHermesSteps(steps);
       return _answer().copyWith(
         content: content,
         versions: const [],
