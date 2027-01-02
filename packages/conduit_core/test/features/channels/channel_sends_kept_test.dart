@@ -828,8 +828,10 @@ void main() {
     ]) {
       test('stays away once $what', () async {
         final (run, id) = await dropped();
+        // As the notice holds it: after a change of account nobody has asked anew.
+        final sends = run.sends;
         await goes(run, id);
-        check(await run.sends.restore(id)).isFalse();
+        check(await sends.restore(id)).isFalse();
         check(run.app.read(channelSendsProvider).map((it) => it.id))
             .not((it) => it.contains(id));
       });
@@ -1282,6 +1284,28 @@ void main() {
       check(run.shown()).length.equals(shown.length);
     });
   }
+
+  test('one that is let go of can be back though the one before could not be '
+      'deleted', () async {
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    final run = start(on: device)..api.answers = fails;
+    await run.open();
+    await run.send('One');
+    await run.send('Two');
+    final [one, two] = [
+      for (final send in run.app.read(channelSendsProvider)) send.id,
+    ];
+    final held = slow.held = Completer();
+    slow.refuses = 1;
+    final drops = [run.sends.drop(one), run.sends.drop(two)];
+    slow.held = null;
+    held.complete();
+    check(await Future.wait(drops)).deepEquals([false, true]);
+    check(await run.sends.restore(two)).isTrue();
+    check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!', 'Two!']);
+  });
 
   for (final backwards in [false, true]) {
     test('two that could not be deleted are back in their order, the '

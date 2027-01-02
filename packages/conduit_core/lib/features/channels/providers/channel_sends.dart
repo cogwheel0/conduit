@@ -182,6 +182,10 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// The one let go of last ([restore]): until the next is, or nothing is left to undo.
   ChannelSend? _dropped;
 
+  /// The session it was let go of in. [build] can come long after that has changed:
+  /// with its next reader.
+  Object? _droppedIn;
+
   @override
   List<ChannelSend> build() {
     ref.watch(openWebUiAuthSessionEpochProvider);
@@ -458,6 +462,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     final at = state.indexWhere((send) => send.id == id && send.failed);
     if (at < 0) return true;
     final send = _dropped = _going[id] = state[at];
+    _droppedIn = ref.read(openWebUiAuthSessionEpochProvider);
     state = [...state]..removeAt(at);
     var isBack = false;
     await _keep(
@@ -481,7 +486,11 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// place. It answers whether it is.
   Future<bool> restore(String id) async {
     final send = _dropped;
-    if (send == null || send.id != id) return false;
+    if (send == null ||
+        send.id != id ||
+        !identical(_droppedIn, ref.read(openWebUiAuthSessionEpochProvider))) {
+      return false;
+    }
     final isBack = _putBack(send);
     await _keepOrLater(send.channelId);
     return isBack;
@@ -490,7 +499,7 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
   /// Shows [send] again, which was being let go of. It answers whether it is there: a page
   /// read meanwhile can have it.
   bool _putBack(ChannelSend send) {
-    _dropped = null;
+    if (_dropped?.id == send.id) _dropped = null;
     _going.remove(send.id);
     final place = _order.indexOf(send.id);
     state = [
