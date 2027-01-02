@@ -120,8 +120,9 @@ final class _Row {
         identical(before.content, row.content)) {
       return;
     }
-    // While it is written an answer only grows, unless its places change too.
+    // While it is written an answer with places only grows, or they change too.
     if (before != null &&
+        steps.length > 1 &&
         before.isStreaming &&
         row.isStreaming &&
         before.model == row.model &&

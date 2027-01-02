@@ -63,6 +63,10 @@ List<String> _pieces(
     ...row,
 ];
 
+/// Where the first definition of [name] in [text] leads.
+String? _leadsTo(String name, String text) =>
+    RegExp('^ *\\[$name\\]: (\\S+)', multiLine: true).firstMatch(text)?[1];
+
 const _kinds = {
   'words': 'The tide turns at six.',
   'a heading': '## Tides',
@@ -160,9 +164,9 @@ void main() {
             '> [t]: https://tides.example',
       ];
       check(_pieces([_fresh(steps)])).deepEquals([
-        '[^1]: By the harbour.\n\n'
+        '[t]: https://tides.example\n\n'
+            '[^1]: By the harbour.\n\n'
             '[^b]: See [the table][t].\n    And [^c].\n\n'
-            '[t]: https://tides.example\n\n'
             '[^c]: Checked.\n\n'
             '${steps[0]}',
         steps[1],
@@ -183,18 +187,58 @@ void main() {
       check(_pieces([_fresh(steps)]).join().length).isLessThan(120000);
     });
 
-    test('that is long is still the one that counts, where a step has a later '
-        'one of its name', () {
-      final first = '[t]: https://tides.example/${'a' * 60000}';
-      final pieces = _pieces([
-        _fresh([
-          first,
-          for (var step = 0; step < 4; step++)
-            'In [t].\n\n[t]: https://second.example',
-        ]),
-      ]);
-      check(pieces.skip(1)).every((it) => it.startsWith(first));
-    });
+    test(
+      'in a footnote brought to a step gives way to the first of its name',
+      () {
+        for (final own in [true, false]) {
+          final named = _pieces([
+            _fresh([
+              if (!own) '[n]: https://right.example',
+              '${own ? '[n]: https://right.example\n\n' : ''}'
+                  'See [the table][n].[^1]',
+              '[^1]: A note.\n\n    [n]: https://other.example',
+            ]),
+          ]).singleWhere((piece) => piece.contains('See'));
+          check(because: '$own', named).contains('A note.');
+          check(
+            because: '$own',
+            _leadsTo('n', named),
+          ).equals('https://right.example');
+        }
+      },
+    );
+
+    test(
+      'that is too long to bring to each step gives way to no later one',
+      () {
+        final address = 'https://tides.example/${'a' * 90000}';
+        final texts = [
+          '[t]: $address\n\nSee [t].',
+          for (var step = 0; step < 400; step++) 'In [t].\n\n[t]: /$step',
+        ];
+        final pieces = _pieces([_fresh(texts)]);
+        check(pieces.join().length).isLessThan(4 * texts.join().length);
+        for (final piece in pieces) {
+          check([address, 'about:blank']).contains(_leadsTo('t', piece)!);
+        }
+      },
+    );
+
+    test(
+      'is looked for in time that grows with the text, be there formulas',
+      () {
+        for (final part in [r'\[', r'\[ x_1 \] ', '[', r'[\[', '[a ']) {
+          final watch = Stopwatch()..start();
+          _pieces([
+            _fresh(['See [t].', part * 20000, '[t]: https://tides.example']),
+          ]);
+          check(
+            because: part,
+            watch.elapsed,
+          ).isLessThan(const Duration(seconds: 2));
+        }
+      },
+    );
 
     test('still being written counts once its line is there', () {
       final pieces = HermesAnswerPieces();
@@ -298,6 +342,16 @@ void main() {
         ]),
       ).deepEquals([text.trim()]);
     }
+  });
+
+  test('a text that changes at its start while it is written is read anew', () {
+    final pieces = HermesAnswerPieces();
+    String of(String text) => pieces
+        .of([_row(text, streaming: true)], chatId: _session, shown: true)
+        .single
+        .single;
+    check(of('\n\nLow')).equals('Low');
+    check(of('Low at five.')).equals('Low at five.');
   });
 
   test(

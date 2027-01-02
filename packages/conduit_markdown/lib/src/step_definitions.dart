@@ -77,34 +77,51 @@ final class StepDefinitions {
 
   String _pieceOf(int index, _Step step) {
     final own = {for (final it in step.defines) '${it.footnote} ${it.name}'};
-    final brought = StringBuffer();
+    // The links before the footnotes: one of these can have a definition in it,
+    // and the first that is read counts.
+    final links = StringBuffer();
+    final footnotes = StringBuffer();
+    final brought = <String>[];
     final seen = <String>{};
-    final texts = [step.text];
-    while (texts.isNotEmpty) {
-      for (final label in _labels.allMatches(texts.removeLast())) {
-        final written = label[1]!;
+    // One long definition named in every step would make an answer many times its
+    // size.
+    bool take(StringBuffer into, String source) {
+      if (source.length > _room) return false;
+      _room -= source.length;
+      step.taken += source.length;
+      into.write('$source\n\n');
+      return true;
+    }
+
+    void look(String text, {required bool isBrought}) {
+      for (final match in _labels.allMatches(text)) {
+        final written = match[1];
+        if (written == null) continue;
         final footnote = written.startsWith('^');
         final name = footnote
             ? written.substring(1).toLowerCase()
             : referenceName(written);
         final key = '$footnote $name';
-        if (footnote && own.contains(key) || !seen.add(key)) {
-          continue;
-        }
+        if (seen.contains(key) || footnote && own.contains(key)) continue;
         final found = (footnote ? _footnotes : _links)[name];
-        if (found == null || found.$1 == index) continue;
-        // One long definition named in every step would make an answer many
-        // times its size. Left out, it must not give way to a later one.
-        if (found.$2.length > _room && !own.contains(key)) continue;
-        _room -= found.$2.length;
-        step.taken += found.$2.length;
-        brought
-          ..write(found.$2)
-          ..write('\n\n');
-        texts.add(found.$2);
+        if (found == null || found.$1 == index && !isBrought) continue;
+        if (footnote) {
+          if (!take(footnotes, found.$2)) continue;
+          brought.add(found.$2);
+        } else if (!take(links, found.$2)) {
+          // Left out, it must not give way to a later one of its name.
+          if (!isBrought && !own.contains(key)) continue;
+          links.write('[$written]: about:blank\n\n');
+        }
+        seen.add(key);
       }
     }
-    return brought.isEmpty ? step.text : '$brought${step.text}';
+
+    look(step.text, isBrought: false);
+    while (brought.isNotEmpty) {
+      look(brought.removeLast(), isBrought: true);
+    }
+    return '$links$footnotes${step.text}';
   }
 
   /// As much as `package:markdown` allows the links of any text.
@@ -126,9 +143,10 @@ final class _Step {
   int taken = 0;
 }
 
-/// What may name a definition. One more than does is no matter: a definition
-/// that nothing names draws nothing.
-final _labels = RegExp(r'\[((?:[^\[\]\\]|\\.)+)\]', dotAll: true);
+/// What may name a definition, and what is escaped, which begins no name. One
+/// more than does is no matter: a definition that nothing names draws nothing.
+/// Markdown allows a name this length.
+final _labels = RegExp(r'\\.|\[((?:[^\[\]\\]|\\.){1,999})\]', dotAll: true);
 
 /// The definitions that Markdown reads in [text], in its order, without the
 /// marks of a list or a quote they stand in. Still [growing], one that its end
