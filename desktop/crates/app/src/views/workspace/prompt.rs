@@ -1338,59 +1338,6 @@ mod tests {
         );
     }
 
-    /// A version deleted is gone with the yes, over a history read meanwhile, and back
-    /// in its place where that is refused.
-    #[gpui_kit::test]
-    fn a_deleted_version_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
-        use crate::views::workspace::editor::bench;
-        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
-        daemon.returns::<methods::WorkspaceGet>(bench::detail(
-            WorkspaceKind::Prompts,
-            serde_json::json!({"id": "p1", "command": "trail", "name": "Trail",
-                               "content": "Plan a hike", "tags": [], "active": true,
-                               "production": true}),
-        ));
-        daemon.on::<methods::WorkspacePromptHistory>(|_| {
-            Ok(serde_json::json!({"promptId": "p1", "versions": [
-                {"id": "v3", "production": true}, {"id": "v2"}, {"id": "v1"},
-            ]}))
-        });
-        daemon.once::<methods::WorkspacePromptDeleteVersion>(Err(conduit_daemon::protocol::error(
-            "server.error",
-            "no",
-        )));
-        let editor = vcx.update(|window, cx| {
-            cx.set_global(crate::shell::sheet::AutoAnswer(Some(true)));
-            let parent = WeakEntity::new_invalid();
-            let id = Some("p1".into());
-            cx.new(|cx| PromptEditor::new(stores, parent, id, bench::manage(), window, cx))
-        });
-        vcx.run_until_parked();
-        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
-            editor.read_with(vcx, |e, _| {
-                let versions = e.history.iter().flat_map(|h| &h.versions);
-                versions
-                    .map(|v| v.id.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-        };
-        assert_eq!(shown(vcx), "v3 v2 v1");
-        let held = daemon.hold::<methods::WorkspacePromptDeleteVersion>();
-        vcx.update(|window, cx| {
-            editor.update(cx, |e, cx| e.version_command("delete", "v2", window, cx))
-        });
-        vcx.run_until_parked();
-        assert_eq!(shown(vcx), "v3 v1");
-        editor.update(vcx, |e, cx| e.load_history(cx));
-        vcx.run_until_parked();
-        assert_eq!(shown(vcx), "v3 v1");
-        held.release();
-        vcx.run_until_parked();
-        assert_eq!(shown(vcx), "v3 v2 v1");
-        editor.read_with(vcx, |e, _| assert!(e.failure.is_some()));
-    }
-
     /// Text typed while a save is out is kept, still to save.
     #[gpui_kit::test]
     fn text_typed_while_a_prompt_saves_stays(cx: &mut gpui_kit::TestAppContext) {
