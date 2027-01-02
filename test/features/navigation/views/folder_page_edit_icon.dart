@@ -283,10 +283,12 @@ void _editIconTests() {
       NativeSheetHostApi.pigeonChannelCodec,
     );
     final shown = <String>[];
+    final again = Completer<void>();
     messenger.setMockDecodedMessageHandler<Object?>(present, (message) async {
       final root =
           ((message! as List).single as PlatformNativeSheetResultRequest).root;
       shown.add(root.items.single.value! as String);
+      if (shown.length == 2) await again.future;
       return <Object?>[
         PlatformNativeSheetActionResult(
           actionId: 'save-folder-system-prompt',
@@ -320,6 +322,15 @@ void _editIconTests() {
     await tester.tap(find.text('System Prompt'));
     await tester.pumpAndSettle();
     expect(shown, ['Be helpful', 'Answer in metres']);
+    // What waits for the page to be free waits for this sheet too.
+    var uncovered = false;
+    final page = tester.state(find.byType(FolderPage)) as UncoveredPage;
+    unawaited(page.untilUncovered().then((_) => uncovered = true));
+    await tester.pump();
+    expect(uncovered, isFalse);
+    again.complete();
+    await tester.pumpAndSettle();
+    expect(uncovered, isTrue);
     expect(api.lastUpdatedData?['system_prompt'], 'Answer in metres');
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpWidget(const SizedBox.shrink());

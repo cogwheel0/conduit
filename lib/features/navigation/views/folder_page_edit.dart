@@ -48,6 +48,10 @@ abstract base class _FolderChange {
           .firstOrNull ??
       _folder;
 
+  /// The page knows that the form [shown] is over it, also as its notice opens it.
+  Future<R> _covering<R>(Future<R> shown) =>
+      _page.mounted ? _page.covering(shown) : shown;
+
   /// The notice of a refusal, whose [action] opens the form as it was filled in.
   void _sayRefused(
     String Function(AppLocalizations l10n) why, {
@@ -89,7 +93,7 @@ final class _NativeFolderPrompt extends _FolderChange {
     const field = 'folder-system-prompt-value';
     final NativeSheetActionResult? result;
     try {
-      result = await NativeSheetBridge.instance.presentSheet(
+      final sheet = NativeSheetBridge.instance.presentSheet(
         root: NativeSheetDetailConfig(
           id: 'folder-system-prompt-sheet',
           title: l10n.folderSystemPromptTitle(latest.name),
@@ -109,6 +113,7 @@ final class _NativeFolderPrompt extends _FolderChange {
         ),
         rethrowErrors: true,
       );
+      result = await _covering(sheet);
     } catch (_) {
       return false;
     }
@@ -157,7 +162,7 @@ final class _FolderEditing extends _FolderChange {
   Future<void> open([_FolderEdit? typed]) async {
     if (!_isMeant) return;
     final form = _form(typed);
-    final edit = await (_page.mounted ? _page.covering(form) : form);
+    final edit = await _covering(form);
     if (edit != null) await _save(edit);
   }
 
