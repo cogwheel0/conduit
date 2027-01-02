@@ -37,6 +37,9 @@ final class _Web implements HttpClientAdapter {
   final String own;
   final asked = <RequestOptions>[];
   bool terminalsFail = false;
+
+  /// Runs as the terminals are asked for.
+  void Function()? onTerminals;
   bool ownIsOn = true;
 
   /// The machine skills were asked of, and for which chat.
@@ -53,6 +56,7 @@ final class _Web implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     asked.add(options);
+    if (options.uri.path == '/api/v1/terminals/') onTerminals?.call();
     final Object body = switch (options.uri.path) {
       '/api/v1/skills/list' => {
         'items': [
@@ -264,7 +268,7 @@ void main() {
         apiServiceProvider.overrideWithValue(api),
         activeServerProvider.overrideWith((ref) async => null),
         isAuthenticatedProvider2.overrideWithValue(true),
-        openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+        openWebUiAuthSessionEpochProvider.overrideWith((_) => Object()),
         foldersProvider.overrideWith(_NoFolders.new),
         optimizedStorageServiceProvider.overrideWithValue(_NothingKept()),
         userPermissionsProvider.overrideWith((ref) => <String, dynamic>{}),
@@ -674,6 +678,18 @@ void main() {
       // The server's own can't be read: this one is none of them.
       web.terminalsFail = true;
       check(await ticked('chat-1')).equals(ChatTerminal(id: everyones));
+    });
+
+    test('the terminal that is switched on is ticked for the account that asked '
+        'alone', () async {
+      web.ownIsOn = true;
+      container.read(selectedTerminalIdProvider.notifier).clear();
+      var asked = 0;
+      web.onTerminals = () {
+        if (++asked == 1) container.invalidate(openWebUiAuthSessionEpochProvider);
+      };
+      await check(ticked('chat-1')).throws<RpcError>();
+      check(asked).isGreaterOrEqual(1);
     });
 
     test('a pick stays ticked while the terminals can\'t be read', () async {

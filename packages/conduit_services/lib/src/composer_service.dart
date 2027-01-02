@@ -321,6 +321,11 @@ final class ComposerService {
     final chatTerminal = held == null && chatId != null
         ? await _terminalOfChat(chatId, conversation)
         : null;
+    final ticked =
+        chatTerminal?.id ??
+        (chatTerminal != null && _saidBy(conversation) == null
+            ? await _switchedOn()
+            : null);
     // The interpreter as the + menu offers it with nothing chosen yet; why it
     // would not run, for a choice the window holds.
     final block = codeInterpreterBlockFor(
@@ -386,10 +391,7 @@ final class ComposerService {
             ),
       chatTerminal: chatTerminal == null
           ? null
-          : ChatTerminal(
-              id: chatTerminal.id ??
-                  (_saidBy(conversation) == null ? await _switchedOn() : null),
-            ),
+          : ChatTerminal(id: ticked),
       agentChat: agentChat,
       ownEffortControl:
           isTerminalAgentModel(model) || modelHasReasoningEffortControl(model),
