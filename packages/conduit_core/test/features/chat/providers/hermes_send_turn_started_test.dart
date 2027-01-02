@@ -12,11 +12,14 @@ import 'package:conduit_core/features/chat/providers/attached_files_provider.dar
 import 'package:conduit_core/features/chat/providers/chat_connection_notes.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_chat_input.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
+import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/services/hermes_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_backend_service.dart';
@@ -59,6 +62,19 @@ final class _FixedHermesConnectionConfig extends _FixedHermesConfig {
     sessionKey: 'memory',
     connectionId: 'connection-one',
   );
+
+  @override
+  String documentTrustPrincipalId() => 'harbour';
+
+  @override
+  List<HermesConnectionProfile> get connections => const [
+    HermesConnectionProfile(
+      id: 'connection-one',
+      name: 'Harbour',
+      baseUrl: 'https://hermes.example',
+      documentTrustPrincipalId: 'harbour',
+    ),
+  ];
 }
 
 /// A Hermes whose run waits, as one does on an approval, until [events]
@@ -107,6 +123,33 @@ final class _WaitingHermesApi extends HermesApiService {
     int? lastEventId,
     void Function(int seq)? onSequence,
   }) => events;
+}
+
+/// A Hermes with a stream for each run, which ends as the test says.
+final class _RunsHermesApi extends _WaitingHermesApi {
+  _RunsHermesApi() : super(const Stream.empty());
+
+  final runEnds = <StreamController<HermesRunEvent>>[];
+  final stopped = <String>[];
+  void Function()? onStop;
+
+  @override
+  Stream<HermesRunEvent> runEvents(
+    String runId, {
+    String? sessionId,
+    CancelToken? cancelToken,
+    int? lastEventId,
+    void Function(int seq)? onSequence,
+  }) {
+    runEnds.add(StreamController<HermesRunEvent>());
+    return runEnds.last.stream;
+  }
+
+  @override
+  Future<void> stopRun(String runId, {CancelToken? cancelToken}) async {
+    stopped.add(runId);
+    onStop?.call();
+  }
 }
 
 /// A Desktop Gateway whose new sessions cannot be made: the turn fails its
@@ -441,32 +484,81 @@ void main() {
     check(steps).deepEquals(['placeholder', 'started']);
   });
 
-  group('New Chat while a Hermes run waits', () {
-    ProviderContainer waitingContainer(HermesApiService service) {
-      final container = ProviderContainer(
-        overrides: [
-          openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
-          appDatabaseProvider.overrideWith((ref) {
-            final database = AppDatabase(NativeDatabase.memory());
-            ref.onDispose(() => unawaited(database.close()));
-            return database;
-          }),
-          apiServiceProvider.overrideWithValue(null),
-          socketServiceProvider.overrideWithValue(null),
-          hermesConfigProvider.overrideWith(_FixedHermesConnectionConfig.new),
-          hermesApiServiceProvider.overrideWithValue(service),
-          selectedModelProvider.overrideWith(_SelectedHermesModel.new),
-          reviewerModeProvider.overrideWithValue(false),
-          webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
-          imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
-          codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(hermesConfigProvider);
-      return container;
-    }
+  ProviderContainer waitingContainer(HermesApiService service) {
+    final container = ProviderContainer(
+      overrides: [
+        openWebUiDatabaseAccessProvider.overrideWith(_OpenDatabaseAccess.new),
+        appDatabaseProvider.overrideWith((ref) {
+          final database = AppDatabase(NativeDatabase.memory());
+          ref.onDispose(() => unawaited(database.close()));
+          return database;
+        }),
+        apiServiceProvider.overrideWithValue(null),
+        socketServiceProvider.overrideWithValue(null),
+        hermesConfigProvider.overrideWith(_FixedHermesConnectionConfig.new),
+        hermesApiServiceProvider.overrideWithValue(service),
+        selectedModelProvider.overrideWith(_SelectedHermesModel.new),
+        reviewerModeProvider.overrideWithValue(false),
+        webSearchEnabledProvider.overrideWith(_NoWebSearch.new),
+        imageGenerationEnabledProvider.overrideWith(_NoImageGeneration.new),
+        codeInterpreterEnabledProvider.overrideWith(_NoCodeInterpreter.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(hermesConfigProvider);
+    return container;
+  }
 
+  group('in a voice call, words over an answer', () {
+    Future<void> say(ProviderContainer container, String words) => container
+        .read(chatVoiceSendProvider)(container, words, isVoiceMode: true)
+        .then((_) => pumpEventQueue());
+
+    List<String> said(ProviderContainer container) => [
+      for (final message in container.read(chatMessagesProvider))
+        if (message.role == 'user') message.content,
+    ];
+
+    test('stop its run, and go out once that is over', () async {
+      final service = _RunsHermesApi();
+      final container = waitingContainer(service);
+      await say(container, 'Any herons?');
+      service.runEnds.single.add(const HermesTokenDelta('Two of them, and'));
+      await pumpEventQueue();
+
+      await say(container, 'And egrets?');
+      check(service.stopped).deepEquals(['run-1']);
+      check(service.runs).equals(2);
+      check(said(container)).deepEquals(['Any herons?', 'And egrets?']);
+      check(container.read(chatDraftQueueProvider)).isEmpty();
+    });
+
+    test('go out once where the run ends as it is stopped', () async {
+      final service = _RunsHermesApi();
+      service.onStop = () {
+        service.runEnds.first.add(const HermesRunDone());
+        unawaited(service.runEnds.first.close());
+      };
+      final container = waitingContainer(service);
+      await say(container, 'Any herons?');
+      await say(container, 'And egrets?');
+      check(service.runs).equals(2);
+      check(said(container)).deepEquals(['Any herons?', 'And egrets?']);
+      check(container.read(chatDraftQueueProvider)).isEmpty();
+    });
+
+    test('a run that fails after its start says so on the answer', () async {
+      final service = _RunsHermesApi();
+      final container = waitingContainer(service);
+      await say(container, 'Any herons?');
+      service.runEnds.single.add(const HermesRunError('synthetic'));
+      await service.runEnds.single.close();
+      await pumpEventQueue();
+      check(container.read(chatMessagesProvider).last.error).isNotNull();
+    });
+  });
+
+  group('New Chat while a Hermes run waits', () {
     test('leaves the run in its session going to its end', () async {
       final events = StreamController<HermesRunEvent>();
       final service = _WaitingHermesApi(events.stream);

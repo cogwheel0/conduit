@@ -15,6 +15,7 @@ import 'package:conduit_core/features/chat/providers/context_attachments_provide
 import 'package:conduit_core/features/chat/services/chat_draft_queue.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/features/chat/services/historical_message_regeneration.dart';
+import 'package:conduit_core/features/chat/voice_mode/chat_voice_send.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_completion.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_connection_profile.dart';
 import 'package:conduit_core/features/direct_connections/models/direct_remote_model.dart';
@@ -22,7 +23,7 @@ import 'package:conduit_core/features/direct_connections/providers/direct_connec
 import 'package:conduit_core/features/direct_connections/services/direct_local_document_service.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_model_registry.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_chat_bridge.dart'
-    show DirectChatInputException, DirectFileRefusedException;
+    show DirectChatInputException, DirectFileRefusedException, kDirectMcpApprovalMetadataKey;
 import 'package:conduit_core/features/direct_connections/services/openrouter_image_route.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_provider_adapter.dart';
 import 'package:conduit_core/features/direct_connections/services/direct_run_registry.dart';
@@ -57,6 +58,7 @@ import 'package:test/test.dart';
 
 part 'direct_send_changed_meanwhile_cases.dart';
 part 'direct_send_first_waits_cases.dart';
+part 'direct_send_in_call_cases.dart';
 part 'direct_send_upload_held_cases.dart';
 
 final class _OpenDatabaseAccess extends OpenWebUiDatabaseAccessNotifier {
@@ -151,16 +153,6 @@ final class _ImageModelAdapter extends _WaitingAdapter
   }
 }
 
-final class _NoWebSearch extends WebSearchEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
-final class _NoImageGeneration extends ImageGenerationEnabledNotifier {
-  @override
-  bool build() => false;
-}
-
 final class _ImageGeneration extends ImageGenerationEnabledNotifier {
   _ImageGeneration({required this.on});
 
@@ -168,11 +160,6 @@ final class _ImageGeneration extends ImageGenerationEnabledNotifier {
 
   @override
   bool build() => on;
-}
-
-final class _NoCodeInterpreter extends CodeInterpreterEnabledNotifier {
-  @override
-  bool build() => false;
 }
 
 /// An Open WebUI account that keeps the Direct chats' history.
@@ -192,6 +179,7 @@ ProviderContainer _directContainer(
   bool drawsOnOpenRouter = false,
   ChatMessagesNotifier Function()? messages,
   void Function()? onQueueGoes,
+  void Function()? onStop,
 }) {
   final profile = DirectConnectionProfile(
     id: 'profile-one',
@@ -233,6 +221,7 @@ ProviderContainer _directContainer(
       ],
       socketServiceProvider.overrideWithValue(null),
       if (messages != null) chatMessagesProvider.overrideWith(messages),
+      if (onStop != null) stopGenerationProvider.overrideWithValue(onStop),
       if (onQueueGoes != null)
         chatDraftQueueSendProvider.overrideWithValue((
           ref,
@@ -421,6 +410,7 @@ void main() {
 
   group('while it is prepared,', _changedMeanwhileCases);
   group('before it is prepared,', _firstWaitsCases);
+  group('in a voice call,', _inCallCases);
   group('while the chat is uploaded,', _uploadHeldCases);
 
   ({

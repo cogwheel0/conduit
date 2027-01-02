@@ -266,6 +266,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
   /// still to send, and whether what closes the microphone keeps none.
   _Talk? _talk;
   final _unsent = <_Unsent>[];
+  final _saidMeanwhile = <String>[];
+  String? _stoppedInChat;
   bool _dropsLastWords = false;
   ChatVoiceModeSnapshot get _callState => state;
   void _showHeld(bool held) => state = state.copyWith(isHeld: held);
@@ -1443,15 +1445,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _assistantFinalized = true;
       _speech?.drop();
       if (_awaitingAssistant) {
-        try {
-          ref.read(stopGenerationProvider)();
-        } catch (error, stackTrace) {
-          DebugLogger.warning(
-            'cancel-speaking-stop-generation-failed',
-            scope: 'chat/voice_mode',
-            data: {'error': error, 'stackTrace': stackTrace},
-          );
-        }
+        _stopAnswer(ref);
         state = state.copyWith(isSpeaking: false, clearSpokenResponse: true);
         await _resumeAfterAssistantSpeech(token, playedOut: false);
         return;
@@ -1582,9 +1576,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             errorKind: ChatVoiceModeError.other,
           );
           if (_awaitingAssistant) _speechIsLost(token);
+        case TtsResumed():
+          if (_sayingAside) _noteAside();
         case TtsCancelled():
         case TtsPaused():
-        case TtsResumed():
           break;
         case TtsChunkStarted(:final chunkIndex):
           _handleTtsChunkStarted(chunkIndex);
@@ -1919,6 +1914,9 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
             _currentTranscript = '';
             state = state.copyWith(transcript: '');
           }
+        } else if (assistantActive && state.waitsInChat) {
+          // No voice stops an answer that waits in the chat.
+          _saidMeanwhile.add(transcript);
         } else {
           if (assistantActive) {
             await _interruptAssistantForBargeIn(token);
@@ -1928,7 +1926,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           // Sent, they are the listen's no more, nor is a cough before them.
           if (_currentTranscript.trim() == transcript) _currentTranscript = '';
           _heardFiller = false;
-          await _sendTranscript(transcript, token);
+          await _sendTranscript(_withSaidMeanwhile(transcript), token);
         }
       } finally {
         _sendingTranscript = false;
@@ -1980,6 +1978,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _assistantMessageIdsBeforeTurn = _answerIds(ref.read(chatMessagesProvider));
       _sayingAside = false;
       _asidePlayed = null;
+      _stoppedInChat = null;
       ref.read(streamingContentProvider.notifier).set(null);
       await _speech!.prepare(openChatSpeech(ref.read));
       if (!_isCurrent(token)) {
@@ -2025,6 +2024,10 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
       _activeAssistantMessageId ??= _activeAssistantMessage()?.id;
       _handleAssistantContentChanged();
       _handleChatMessagesChanged(ref.read(chatMessagesProvider));
+    } on VoiceWordsNotSent catch (words) {
+      if (!_isCurrent(token)) return;
+      _tell(words.notice);
+      _speechIsLost(token);
     } catch (error, stackTrace) {
       await _failWith('send-failed', error, stackTrace, token);
     }
@@ -2039,16 +2042,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     await tts.stop();
     if (!_isCurrent(token)) return;
 
-    try {
-      ref.read(stopGenerationProvider)();
-    } catch (error, stackTrace) {
-      DebugLogger.warning(
-        'barge-in-stop-generation-failed',
-        scope: 'chat/voice_mode',
-        data: {'error': error, 'stackTrace': stackTrace},
-      );
-    }
-
+    _stopAnswer(ref);
     _awaitingAssistant = false;
     _doing = ChatVoiceModePhase.starting;
     _assistantFinalized = true;
@@ -2155,6 +2149,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _activeAssistantSpeechChunkIndex = -1;
     _assistantMessageIdsBeforeTurn = <String>{};
 
+    _sendSaidMeanwhile(token);
     if (!state.isActive || _muted || _paused) {
       if (state.isActive &&
           (state.isSpeaking || state.spokenResponse.isNotEmpty)) {
@@ -2541,6 +2536,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _firstListenFailure = null;
     _awaitingFirstListen = false;
     _pendingFinalTranscripts.clear();
+    _saidMeanwhile.clear();
     _lastSubmittedTranscript = null;
     _sendingTranscript = false;
     _assistantSpeechChunks = const <String>[];
@@ -2572,7 +2568,7 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
     _assistantSpeechChunks = _textToSpeech!.splitReplyForSpeech(text);
 
     final index = _activeAssistantSpeechChunkIndex;
-    if (index >= 0 && index < _assistantSpeechChunks.length) {
+    if (!_sayingAside && index >= 0 && index < _assistantSpeechChunks.length) {
       final chunk = _assistantSpeechChunks[index];
       if (chunk != state.spokenResponse) {
         state = state.copyWith(

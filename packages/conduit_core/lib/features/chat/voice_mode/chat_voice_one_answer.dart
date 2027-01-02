@@ -69,18 +69,39 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
   /// Follows what Open WebUI asks over the socket, of which no message tells.
   /// On the container: a provider's own listening pauses while nobody watches
   /// it, as with the call's screen closed.
-  void _followAsks(Ref ref) => ref.onDispose(
-    ref.container.listen(
+  void _followAsks(Ref ref) {
+    final asks = ref.container.listen(
       openWebUiAsksHereProvider,
       (_, _) => _handleChatMessagesChanged(ref.read(chatMessagesProvider)),
-    ).close,
-  );
+    );
+    // A stopped answer keeps the card it waited with.
+    final stops = ref.container.listen(stoppedAnswersProvider, (_, stopped) {
+      if (stopped.contains(_activeAssistantMessageId)) {
+        _stoppedInChat = _activeAssistantMessageId;
+      }
+    });
+    ref
+      ..onDispose(asks.close)
+      ..onDispose(stops.close);
+  }
+
+  void _stopAnswer(Ref ref) {
+    try {
+      ref.read(stopGenerationProvider)();
+    } catch (error, stackTrace) {
+      DebugLogger.warning(
+        'stop-generation-failed',
+        scope: 'chat/voice_mode',
+        data: {'error': error, 'stackTrace': stackTrace},
+      );
+    }
+  }
 
   /// Whether [answer] waits for the person in the chat: the call says so once
   /// each time it begins to.
   bool _followWaiting(Ref ref, ChatMessage answer) {
     final waits =
-        (!_callState.waitsInChat || answerCanStillWait(answer)) &&
+        answer.id != _stoppedInChat &&
         answerWaitsForPerson(
           answer,
           asksHere: ref.read(openWebUiAsksHereProvider),
@@ -90,6 +111,26 @@ extension _EndsAfterAnswer on ChatVoiceModeController {
     final words = waits ? ref.read(coreStringsProvider).voiceCallChatWaits : '';
     _inBackground(_speech?.sayAside(words), 'aside');
     return waits;
+  }
+
+  /// [words], after those said while the answer waited in the chat.
+  String _withSaidMeanwhile(String words) {
+    final all = [..._saidMeanwhile, if (words.isNotEmpty) words].join(' ');
+    _saidMeanwhile.clear();
+    return all;
+  }
+
+  /// The answer is over. In a pause they go with what is said next.
+  void _sendSaidMeanwhile(int token) {
+    if (_paused || _saidMeanwhile.isEmpty) return;
+    final words = _withSaidMeanwhile('');
+    _inBackground(
+      _handleFinalTranscript(
+        (text: words, stillCaption: false, beforeMute: true),
+        token,
+      ),
+      'said-meanwhile',
+    );
   }
 
   /// Nothing more is heard of the reply: its turn is over, and the call
