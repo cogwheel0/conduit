@@ -305,6 +305,7 @@ impl ChannelPane {
     /// The pane goes (another item, another account): the window stops
     /// listening, and the channel is no longer in front.
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.words.update(cx, |w, cx| w.goes(cx));
         let store = self.store.read(cx);
         let (edit, waiting) = (store.edit(), store.waiting_edits());
         let replying_to = store.replying_to.clone();

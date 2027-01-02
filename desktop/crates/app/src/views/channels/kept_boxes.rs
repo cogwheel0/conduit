@@ -55,12 +55,21 @@ impl Held {
 /// The channel's box (`None`), or that of the thread of a message.
 type Of = Option<String>;
 
+/// Whether the daemon has what it was told last.
+#[derive(Clone, Copy, PartialEq)]
+enum Has {
+    Yes,
+    /// It was told, and hasn't answered yet.
+    Asked,
+    /// It can have that, or anything it was told before.
+    Unsure,
+}
+
 #[derive(Default)]
 struct KeptBox {
-    /// What is stored of it. None before it was read.
-    stored: Option<Held>,
-    /// What was asked to be stored last, until that is answered.
-    asked: Option<(u64, Held)>,
+    /// What the daemon said is stored of it, or was told since to store. None before it
+    /// was read.
+    last: Option<(Held, Has)>,
     saves: u64,
     /// What is stored once `_pause` is over.
     waits: Option<Held>,
@@ -105,6 +114,12 @@ impl ChannelWords {
         // Another reply is chosen, or none.
         self.boxes._shown = Some(cx.observe(store, |w, _, cx| w.box_changed(false, cx)));
         self.keep_all(cx);
+    }
+
+    /// The channel is about to go: the message that is answered can't be looked up in it
+    /// any more.
+    pub fn goes(&mut self, cx: &App) {
+        self.boxes.answers = self.answered(cx);
     }
 
     /// The message that the channel's next one answers.
@@ -229,33 +244,33 @@ impl ChannelWords {
             // The box of a read-only channel comes with its words.
             store.update(cx, |_, cx| cx.notify());
         }
-        self.boxes.of.entry(of.clone()).or_default().stored = Some(stored);
+        self.boxes.of.entry(of.clone()).or_default().last = Some((stored, Has::Yes));
         self.keep(&of, cx);
     }
 
-    /// Whether a box holds something else than what is stored of it: also nothing, where
-    /// words are stored that were sent or cleared since.
+    /// Whether the daemon hasn't said of a box that it has what is in it: also nothing,
+    /// where words were stored that were sent or cleared since.
     pub(super) fn owes_any(&self, cx: &App) -> bool {
-        !self.gone && (self.boxes.of.keys()).any(|of| self.differs(of, false, cx).is_some())
+        !self.gone && (self.boxes.of.keys()).any(|of| self.unconfirmed(of, cx).is_some())
     }
 
-    /// What the box holds, where that isn't stored, nor `asked` to be, and can be now.
-    fn unsaved(&self, of: &Of, asked: bool, cx: &App) -> Option<Held> {
-        if self.gone || self.away.load(Ordering::Relaxed) {
-            return None;
-        }
-        self.differs(of, asked, cx)
-    }
-
-    fn differs(&self, of: &Of, asked: bool, cx: &App) -> Option<Held> {
-        let kept = self.boxes.of.get(of)?;
-        let stored = kept.stored.as_ref()?;
-        let last = match &kept.asked {
-            Some((_, last)) if asked => last,
-            _ => stored,
-        };
+    /// What the box holds, unless the daemon said that it has just that.
+    fn unconfirmed(&self, of: &Of, cx: &App) -> Option<Held> {
+        let (last, has) = self.boxes.of.get(of)?.last.as_ref()?;
         let now = self.held(of, cx);
-        (!now.is_as(last)).then_some(now)
+        (*has != Has::Yes || !now.is_as(last)).then_some(now)
+    }
+
+    /// The same, unless it was told just that and hasn't answered yet.
+    fn untold(&self, of: &Of, cx: &App) -> Option<Held> {
+        let now = self.unconfirmed(of, cx)?;
+        let (last, has) = self.boxes.of.get(of)?.last.as_ref()?;
+        (*has != Has::Asked || !now.is_as(last)).then_some(now)
+    }
+
+    /// Another account is in use, or these went with theirs.
+    fn cannot_save(&self) -> bool {
+        self.gone || self.away.load(Ordering::Relaxed)
     }
 
     fn save(
@@ -278,41 +293,48 @@ impl ChannelWords {
 
     /// What is written there is stored now, if it isn't.
     pub(super) fn keep(&mut self, of: &Of, cx: &mut Context<Self>) {
-        let Some(now) = self.unsaved(of, true, cx) else {
-            return;
-        };
+        if !self.cannot_save()
+            && let Some(now) = self.untold(of, cx)
+        {
+            drop(self.tell(of, now, cx));
+        }
+    }
+
+    /// Stores `now`, and answers once the daemon has. What it says of an earlier save
+    /// counts for nothing any more.
+    fn tell(
+        &mut self,
+        of: &Of,
+        now: Held,
+        cx: &mut Context<Self>,
+    ) -> BoxFuture<'static, Result<(), RpcError>> {
         let call = self.save(of, &now);
-        let Some(kept) = self.boxes.of.get_mut(of) else {
-            return;
-        };
+        let call = call.map(|r| r.map(|draft| draft.stored)).boxed().shared();
+        let kept = self.boxes.of.entry(of.clone()).or_default();
         kept.waits = None;
         kept.saves += 1;
-        let save = kept.saves;
-        kept.asked = Some((save, now.clone()));
-        let of = of.clone();
+        kept.last = Some((now, Has::Asked));
+        let (save, of, answer) = (kept.saves, of.clone(), call.clone());
         cx.spawn(async move |this, cx| {
-            let result = call.await;
+            let result = answer.await;
+            if let Err(e) = &result {
+                log::warn!("drafts.save (channel): {e}");
+            }
+            let stored = result.unwrap_or(false);
             let _ = this.update(cx, |w, cx| {
-                let Some(kept) = w.boxes.of.get_mut(&of) else {
+                let Some(kept) = w.boxes.of.get_mut(&of).filter(|k| k.saves == save) else {
                     return;
                 };
-                let is_last = kept.asked.as_ref().is_some_and(|(last, _)| *last == save);
-                if is_last {
-                    kept.asked = None;
+                if let Some((_, has)) = &mut kept.last {
+                    *has = if stored { Has::Yes } else { Has::Unsure };
                 }
-                match result {
-                    Ok(draft) if draft.stored => kept.stored = Some(now),
-                    Ok(_) => {}
-                    Err(e) => {
-                        log::warn!("drafts.save (channel): {e}");
-                        if is_last {
-                            w.keep_after(of, AGAIN, cx);
-                        }
-                    }
+                if !stored && kept.waits.is_none() {
+                    w.keep_after(of, AGAIN, cx);
                 }
             });
         })
         .detach();
+        call.map(|r| r.map(|_| ())).boxed()
     }
 
     fn keep_after(&mut self, of: Of, wait: Duration, cx: &mut Context<Self>) {
@@ -335,10 +357,13 @@ impl ChannelWords {
             true if self.thread_parent.is_some() => self.thread_parent.clone(),
             true => return,
         };
-        match self.unsaved(&of, true, cx) {
-            Some(now) if now.words.is_empty() => self.keep(&of, cx),
+        if self.cannot_save() {
+            return;
+        }
+        match self.untold(&of, cx) {
             // The box tells of its blinking cursor, too.
             Some(now) if self.waits_with(&of, &now) => {}
+            Some(now) if now.words.is_empty() => self.keep(&of, cx),
             Some(_) => self.keep_after(of, PAUSE, cx),
             None => {}
         }
@@ -358,13 +383,21 @@ impl ChannelWords {
         }
     }
 
-    /// The app quits: all that the daemon hasn't said it has, to wait for.
-    pub fn keep_on_quit(&self, cx: &App) -> Vec<BoxFuture<'static, Result<(), RpcError>>> {
-        let all = self.boxes.of.keys();
-        all.filter_map(|of| {
-            let call = self.save(of, &self.unsaved(of, false, cx)?);
-            Some(async move { call.await.map(|_| ()) }.boxed())
-        })
-        .collect()
+    /// The app quits, or the account is left: all that the daemon hasn't said it has, to
+    /// wait for.
+    pub fn keep_before_leaving(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Vec<BoxFuture<'static, Result<(), RpcError>>> {
+        if self.cannot_save() {
+            return vec![];
+        }
+        let all: Vec<Of> = self.boxes.of.keys().cloned().collect();
+        (all.iter())
+            .filter_map(|of| {
+                let now = self.unconfirmed(of, cx)?;
+                Some(self.tell(of, now, cx))
+            })
+            .collect()
     }
 }

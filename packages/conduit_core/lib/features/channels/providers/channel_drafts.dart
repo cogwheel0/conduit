@@ -24,22 +24,25 @@ class ChannelDrafts {
   /// Beside the boxes' own rows, which go by the ids of channels and messages.
   static const _answers = 'answers';
 
-  /// The next message in [channelId] answers [message], or none.
-  Future<void> answer(String channelId, ChannelMessage? message) => _inTurn(
-    'answered-message-not-stored',
-    (drafts) => drafts.saveDraft(
-      scope: channelDraftScope(channelId),
-      chatId: _answers,
-      content: message == null
-          ? ''
-          : jsonEncode({
-              'id': message.id,
-              'name': ?message.user?.name,
-              'text': message.previewText,
-            }),
-      updatedAt: clock.now().millisecondsSinceEpoch,
-    ),
-  );
+  /// The next message in [channelId] answers [message], or none. Whether that is
+  /// stored now.
+  Future<bool> answer(String channelId, ChannelMessage? message) async =>
+      await _inTurn('answered-message-not-stored', (drafts) async {
+        await drafts.saveDraft(
+          scope: channelDraftScope(channelId),
+          chatId: _answers,
+          content: message == null
+              ? ''
+              : jsonEncode({
+                  'id': message.id,
+                  'name': ?message.user?.name,
+                  'text': message.previewText,
+                }),
+          updatedAt: clock.now().millisecondsSinceEpoch,
+        );
+        return true;
+      }) ??
+      false;
 
   /// The message that the words kept for [channelId] answer, as it was then. Without
   /// words there is none.

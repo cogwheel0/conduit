@@ -40,7 +40,7 @@ extension _ChannelBoxes on DraftsService {
           if (request.threadId == null) {
             sameAccount();
             final answers = request.answers;
-            await _container
+            final stored = await _container
                 .read(channelDraftsProvider)
                 .answer(
                   channelId,
@@ -53,6 +53,7 @@ extension _ChannelBoxes on DraftsService {
                           user: ChannelMessageUser(id: '', name: answers.name),
                         ),
                 );
+            if (!stored) return Draft(text: text, stored: false);
           }
         } on StateError {
           // Its storage closes: the account is being left.

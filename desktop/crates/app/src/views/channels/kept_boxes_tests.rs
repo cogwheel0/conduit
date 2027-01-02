@@ -4,11 +4,13 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures::FutureExt as _;
 use gpui_kit::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
 use super::kept_words_tests::{answers, area, show, write, written};
 use super::*;
+use crate::stores::channel::tests::{details, message, page};
 use crate::stores::rpc::fake::FakeDaemon;
 use crate::views::panes::AreaPane;
 use crate::views::sheet::bench::{bench, switch_account};
@@ -180,11 +182,116 @@ fn the_words_typed_last_are_kept(cx: &mut TestAppContext) {
     assert_eq!(kept(&device, "").as_deref(), Some("Kelp"));
 
     write(&pane, "Kelp on the slipway", vcx);
-    let saves = area.read_with(vcx, |p, cx| {
-        crate::views::panes::channels::keep_on_quit(p, cx)
-    });
-    assert_eq!(saves.len(), 1);
+    let answers = daemon.hold::<methods::DraftsSave>();
+    assert!(!is_kept_by_a_quit(&area, vcx, || {}), "not answered yet");
+    assert!(is_kept_by_a_quit(&area, vcx, || answers.release()));
     assert_eq!(kept(&device, "").as_deref(), Some("Kelp on the slipway"));
+}
+
+/// Whether a quit has nothing left to wait for after `then`.
+fn is_kept_by_a_quit(
+    area: &Entity<AreaPane>,
+    vcx: &mut VisualTestContext,
+    then: impl FnOnce(),
+) -> bool {
+    let saves = vcx.update(|_, cx| crate::views::panes::channels::keep_before_leaving(area, cx));
+    then();
+    futures::future::join_all(saves).now_or_never().is_some()
+}
+
+/// The daemon took words whose answer is late, or lost. The box is back at what it said
+/// it had before: that is stored again, also by a quit.
+#[gpui_kit::test]
+fn a_box_put_back_is_stored_so_whatever_was_told_between(cx: &mut TestAppContext) {
+    for (lost, quits) in [(false, false), (false, true), (true, false), (true, true)] {
+        let device = Device::default();
+        let (daemon, stores, vcx) = bench(cx);
+        on_device(&device, &daemon);
+        let (area, vcx) = area(&stores, vcx);
+        let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+        write(&pane, "Kelp", vcx);
+        pause(vcx);
+
+        let late = (!lost).then(|| daemon.hold_one::<methods::DraftsSave>(0));
+        if lost {
+            let boxes = device.clone();
+            daemon.on::<methods::DraftsSave>(move |p| {
+                (boxes.lock().unwrap()).insert(key(p), json!({"text": p["text"]}));
+                Err(conduit_daemon::protocol::error("rpc.timeout", "slow"))
+            });
+        }
+        write(&pane, "Kelp on the slipway", vcx);
+        pause(vcx);
+        assert_eq!(kept(&device, "").as_deref(), Some("Kelp on the slipway"));
+        if lost {
+            on_device(&device, &daemon);
+        }
+        write(&pane, "Kelp", vcx);
+        if quits {
+            assert!(is_kept_by_a_quit(&area, vcx, || {}));
+        } else {
+            pause(vcx);
+        }
+        assert_eq!(kept(&device, "").as_deref(), Some("Kelp"), "lost: {lost}");
+
+        // What comes late says nothing of what was told since.
+        if let Some(late) = late {
+            late.release();
+            vcx.run_until_parked();
+            let saves = daemon.calls::<methods::DraftsSave>().len();
+            assert!(is_kept_by_a_quit(&area, vcx, || {}));
+            assert_eq!(daemon.calls::<methods::DraftsSave>().len(), saves);
+            write(&pane, "Kelp on the slipway", vcx);
+            pause(vcx);
+            assert_eq!(kept(&device, "").as_deref(), Some("Kelp on the slipway"));
+        }
+    }
+}
+
+/// Before the account is left, as the daemon takes nothing for it afterwards.
+#[gpui_kit::test]
+fn a_switch_waits_for_what_was_typed_last(cx: &mut TestAppContext) {
+    use crate::stores::accounts::AccountChange;
+    let device = Device::default();
+    let (daemon, stores, vcx) = bench(cx);
+    on_device(&device, &daemon);
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    write(&pane, "Kelp", vcx);
+    in_thread(&pane, "m1", Some("In the thread"), vcx);
+    let answers = daemon.hold::<methods::DraftsSave>();
+    let account_id = "b".to_string();
+    let switch = AccountChange::Switch { account_id };
+    (stores.accounts).update(vcx, |a, cx| a.change(switch, false, cx).detach());
+    vcx.run_until_parked();
+    assert_eq!(kept(&device, "").as_deref(), Some("Kelp"));
+    assert_eq!(kept(&device, "m1").as_deref(), Some("In the thread"));
+    assert!(daemon.calls::<methods::AccountsSwitch>().is_empty());
+    answers.release();
+    vcx.run_until_parked();
+    assert_eq!(daemon.calls::<methods::AccountsSwitch>().len(), 1);
+}
+
+/// The channel is left before the pause is over: the message that is answered is kept as
+/// it is there.
+#[gpui_kit::test]
+fn a_reply_keeps_what_it_answers_as_its_channel_is_left(cx: &mut TestAppContext) {
+    let device = Device::default();
+    let (daemon, stores, vcx) = bench(cx);
+    on_device(&device, &daemon);
+    daemon.returns::<methods::ChannelsOpen>(details("c1"));
+    let asked = message("m3", 1, "When is low tide?");
+    daemon.returns::<methods::ChannelsMessages>(page(vec![asked], false));
+    let (area, vcx) = area(&stores, vcx);
+    let pane = show(&stores, &area, Some("c1"), vcx).unwrap();
+    pane.update_in(vcx, |p, window, cx| p.reply_to("m3".into(), window, cx));
+    write(&pane, "At six", vcx);
+    drop(pane);
+    leave(&stores, &area, vcx);
+    let of = ["a", "c1", ""].map(String::from);
+    let answers = device.lock().unwrap()[&of]["answers"].clone();
+    assert_eq!(answers["id"], "m3");
+    assert_eq!(answers["text"], "When is low tide?");
 }
 
 /// The save that empties a box fails, and again as its channel is left: what was sent is

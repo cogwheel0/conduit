@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/database/database_provider.dart'
-    show openWebUiCertifiedDatabaseServerProvider;
+    show appDatabaseProvider, openWebUiCertifiedDatabaseServerProvider;
 import 'package:conduit_core/features/channels/providers/channel_drafts.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/ports/secure_key_value_store.dart';
@@ -138,6 +138,27 @@ void main() {
     // Left, or deleted.
     await next.container.read(channelDraftsProvider).channelGone('reef');
     check(await box('reef', 'm2')).equals(const Draft());
+  });
+
+  test('are not stored without what they answer', () async {
+    final (runtime, drafts) = await start();
+    final ada = await signIn(runtime, 'ada');
+    final db = runtime.container.read(appDatabaseProvider)!;
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON composer_drafts '
+      "WHEN NEW.chat_id = 'answers' BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final box = DraftSave(
+      channelId: 'reef',
+      text: 'At six',
+      answers: robins,
+      account: ada,
+    );
+    check((await drafts.save(box)).stored).isFalse();
+    await db.customStatement('DROP TRIGGER full');
+    check((await drafts.save(box)).stored).isTrue();
+    check(await drafts.get(DraftRef(channelId: 'reef', account: ada)))
+        .equals(const Draft(text: 'At six', answers: robins));
   });
 
   test('are no other person\'s on the same server', () async {

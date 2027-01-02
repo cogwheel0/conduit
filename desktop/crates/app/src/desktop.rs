@@ -1104,8 +1104,10 @@ pub fn store_on_quit(cx: &mut App) {
         .try_global::<AppState>()
         .and_then(|s| s.main_view.clone())
     {
-        let pane = view.read(cx).area_pane.read(cx);
-        drafts.extend(crate::views::panes::channels::keep_on_quit(pane, cx));
+        let pane = view.read(cx).area_pane.clone();
+        drafts.extend(crate::views::panes::channels::keep_before_leaving(
+            &pane, cx,
+        ));
     }
     if let Some((_, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) {
         reads.extend(view.update(cx, |v, cx| v.leave_on_quit(cx)));
