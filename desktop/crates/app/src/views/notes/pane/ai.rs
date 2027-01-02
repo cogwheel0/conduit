@@ -50,6 +50,8 @@ impl NotePane {
                     Err(e) => {
                         let text = if is_reason(&e, "empty") {
                             l.no_content_to_generate_title()
+                        } else if e.code == ErrorCode::Unsupported {
+                            l.no_models_available()
                         } else {
                             l.failed_to_generate_title()
                         };
@@ -97,6 +99,8 @@ impl NotePane {
                     Err(e) => {
                         let text = if is_reason(&e, "empty") {
                             l.no_content_to_enhance()
+                        } else if e.code == ErrorCode::Unsupported {
+                            l.no_models_available()
                         } else {
                             l.failed_to_enhance_note()
                         };

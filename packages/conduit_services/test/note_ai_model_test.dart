@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart';
 import 'package:conduit_core/features/terminal/models/terminal_agent_model.dart';
@@ -50,7 +52,7 @@ class _Api extends ApiService {
 class _Models extends Models {
   _Models(this._listed);
 
-  final List<Model> _listed;
+  final FutureOr<List<Model>> _listed;
 
   @override
   Future<List<Model>> build() async => _listed;
@@ -96,6 +98,44 @@ void main() {
     );
     await service.enhance(const NoteAi(ops: ops, model: 'owl'));
     check(api.asked).deepEquals(['gull', 'gull', 'gull', 'gull', 'owl']);
+  });
+
+  test('nothing is asked once the server\'s client was replaced meanwhile', () async {
+    final before = _Api();
+    final after = _Api();
+    addTearDown(before.dispose);
+    addTearDown(after.dispose);
+    ApiService client = before;
+    final listed = Completer<List<Model>>();
+    final container = ProviderContainer(
+      overrides: [
+        apiServiceProvider.overrideWith((_) => client),
+        openWebUiAccountAvailableProvider.overrideWithValue(true),
+        appSettingsProvider.overrideWithValue(const AppSettings()),
+        personalizationSettingsProvider.overrideWith(_NoSettings.new),
+        selectedModelProvider.overrideWithValue(_hermes),
+        modelsProvider.overrideWith(() => _Models(listed.future)),
+      ],
+    );
+    addTearDown(container.dispose);
+    final service = NotesService(container);
+    final asked = [
+      service.generateTitle(const NoteAi(ops: ops)),
+      service.enhance(const NoteAi(ops: ops)),
+    ];
+    final refused = [
+      for (final call in asked)
+        check(call).throws<RpcError>(
+          (it) => it
+              .has((e) => e.code, 'code')
+              .equals(ConduitErrorCodes.sessionExpired),
+        ),
+    ];
+    client = after;
+    container.invalidate(apiServiceProvider);
+    listed.complete([const Model(id: 'gull', name: 'Gull')]);
+    await Future.wait(refused);
+    check([...before.asked, ...after.asked]).isEmpty();
   });
 
   test('and is refused where that has none', () async {

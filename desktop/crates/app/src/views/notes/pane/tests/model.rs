@@ -177,6 +177,31 @@ fn the_models_answers_go_into_the_note(cx: &mut TestAppContext) {
     assert_eq!(saves[1]["title"], "Better title");
 }
 
+/// Where the server has no models at all, that is what is said, not that it failed.
+#[gpui_kit::test]
+fn a_server_without_models_is_named_as_the_reason(cx: &mut TestAppContext) {
+    for action in [AiAction::Title, AiAction::Enhance] {
+        let mut note = Shared::open(cx);
+        let none = || {
+            Err(conduit_daemon::protocol::error(
+                "capability.unsupported",
+                "no models",
+            ))
+        };
+        note.daemon
+            .on::<methods::NotesGenerateTitle>(move |_| none());
+        note.daemon.on::<methods::NotesEnhance>(move |_| none());
+        let held = note.asks(action);
+        note.lets_go(held);
+        assert_eq!(
+            note.last_said(),
+            Some(words().no_models_available()),
+            "{action:?}"
+        );
+        assert!(note.can_be_typed_in());
+    }
+}
+
 /// Ordering: somebody else's words come while the note is being enhanced, whether the
 /// note was asked for before the press, or told as changed after it. They don't come
 /// under the model, show once it has answered or failed, and nothing is saved over them.

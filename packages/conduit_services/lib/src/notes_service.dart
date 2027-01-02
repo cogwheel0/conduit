@@ -1090,6 +1090,13 @@ final class NotesService {
         ? asked
         : await noteModelId(_container);
     account.require('a model was asked about a note');
+    // The same account's, and closed by now: the phones ask nothing then, either.
+    if (!identical(_container.read(apiServiceProvider), api)) {
+      throw const RpcError(
+        code: ConduitErrorCodes.sessionExpired,
+        debugMessage: 'the connection changed before a model was asked',
+      );
+    }
     if (model == null) {
       throw const RpcError(
         code: ConduitErrorCodes.unsupported,
