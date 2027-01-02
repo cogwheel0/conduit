@@ -566,9 +566,7 @@ class ConduitButton extends StatelessWidget {
               child: byLabel
                   ? AdaptiveButton(
                       onPressed: isEnabled ? onPressed : null,
-                      // A label that already reads as in progress
-                      // ("Stopping…") keeps its one ellipsis.
-                      label: isLoading && !text.endsWith('…') ? '$text…' : text,
+                      label: _shownText,
                       sfSymbol: nativeSymbol == null
                           ? null
                           : SFSymbol(
@@ -609,7 +607,7 @@ class ConduitButton extends StatelessWidget {
                       borderRadius: BorderRadius.circular(radius),
                       minSize: Size(effectiveMinWidth, height),
                       useNative: useNative,
-                      child: isLoading
+                      child: isLoading && icon != null
                           ? Semantics(
                               label:
                                   AppLocalizations.of(context)
@@ -640,11 +638,9 @@ class ConduitButton extends StatelessWidget {
                                 Flexible(
                                   child:
                                       EnhancedAccessibilityService.createAccessibleText(
-                                        text,
+                                        _shownText,
                                         style: textStyle,
-                                        maxLines: _buttonWraps(context)
-                                            ? null
-                                            : 1,
+                                        maxLines: severalLines ? null : 1,
                                       ),
                                 ),
                               ],
@@ -657,6 +653,10 @@ class ConduitButton extends StatelessWidget {
       ),
     );
   }
+
+  /// A label that already reads as in progress ("Stopping…") keeps its one
+  /// ellipsis.
+  String get _shownText => isLoading && !text.endsWith('…') ? '$text…' : text;
 
   double _contentMinWidth(BuildContext context, TextStyle textStyle) {
     final painter = TextPainter(

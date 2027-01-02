@@ -49,8 +49,8 @@ use conduit_components::views::kit::{
 use conduit_daemon::RpcError;
 use conduit_protocol::{
     ErrorCode, NoteAi, NoteAttach, NoteDetach, NoteDetail, NoteFile, NoteOpen, NotePageDto,
-    NoteRecordingAdd, NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteSave,
-    NoticeLevel, events, methods,
+    NoteRecordingAdd, NoteRecordingDto, NoteRecordingRef, NoteRecordingState, NoteRef, NoteResult,
+    NoteSave, NoticeLevel, events, methods,
 };
 use gpui_kit::component::input::{Enter, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -68,6 +68,7 @@ use super::editor::{CardLabels, EditorEvent, FileAction, NoteEditor};
 use super::element::is_audio;
 use super::recorder::{Phase as RecordPhase, Recorder, RecorderEvent};
 use crate::actions::{FindInChat, FindNext, FindPrevious, StopGenerating};
+use crate::hold;
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::SheetSpec;
 use crate::stores::Stores;
@@ -120,6 +121,7 @@ pub struct PaneCommand {
 pub enum Command {
     GenerateTitle,
     Enhance,
+    StopEnhancing,
     ShowPage(String),
     Style(BlockKind),
     AttachFile,
@@ -146,6 +148,8 @@ pub enum Load {
     /// Not on this device, and its server was not reached: nobody knows
     /// whether there is such a note.
     NotHere,
+    /// Its server lets this account read it no longer.
+    NoAccess,
     Failed(String),
 }
 
@@ -170,6 +174,15 @@ pub enum Refusal {
 pub enum AiAction {
     Title,
     Enhance,
+}
+
+/// What the pane held as it asked for the stored note: an answer older than
+/// what was done since is not taken in.
+struct Since {
+    page: u64,
+    refresh: u64,
+    landed: u64,
+    revision: u64,
 }
 
 /// A dictation into the text: where its run starts (flat bytes) and how
@@ -220,6 +233,8 @@ pub struct NotePane {
     copy: ConflictCopy,
     pub recordings: Vec<NoteRecordingDto>,
     pub ai: Option<AiAction>,
+    /// Waits for the enhancement: dropped, its answer goes nowhere.
+    enhancing: Option<Task<()>>,
     pub dictation: Entity<DictationStore>,
     /// What this note's messages about dictation and recordings are about
     /// ([`crate::stores::toasts::Toast::about`]): the note it was opened as,
@@ -278,12 +293,14 @@ pub struct NotePane {
     /// Told when the dictation run ends (its last words are in): a page
     /// change waits for them.
     run_waiters: Vec<futures::channel::oneshot::Sender<()>>,
-    /// The note may not be read any more (why, and the page asked for then), once the
+    /// The note may not be read any more (the page asked for then), once the
     /// dictation has ended: its last words can still come.
-    refused_in_run: Option<(String, u64)>,
+    refused_in_run: Option<u64>,
     last_own_save: Option<Instant>,
     /// When somebody last wrote in the text or the title shown.
     written_at: Option<Instant>,
+    /// A change was heard of while the model was at work, and the note wasn't read since.
+    heard_meanwhile: bool,
     /// The note is read again once it has rested.
     awaiting_rest: bool,
     /// Saves wait (the E2E).
@@ -355,6 +372,8 @@ impl NotePane {
             cx.observe_window_activation(window, |this, window, cx| {
                 if !window.is_window_active() {
                     this.save_now(cx);
+                } else {
+                    this.ask_for_access(window, cx);
                 }
             }),
             // A draft or a recording held for its account is saved once that
@@ -393,6 +412,7 @@ impl NotePane {
                         this.refresh_recordings(cx);
                     }
                     this.changed_elsewhere(cx);
+                    this.ask_for_access(window, cx);
                 }
             }),
         ];
@@ -422,6 +442,7 @@ impl NotePane {
             copy: ConflictCopy::default(),
             recordings: vec![],
             ai: None,
+            enhancing: None,
             dictation,
             microphone,
             run: None,
@@ -453,6 +474,7 @@ impl NotePane {
             refused_in_run: None,
             last_own_save: None,
             written_at: None,
+            heard_meanwhile: false,
             awaiting_rest: false,
             hold: false,
             audio,
@@ -560,6 +582,15 @@ impl NotePane {
         self.open_page(Some(page), window, cx);
     }
 
+    /// A note that may not be read any more: whether it may by now. What is said
+    /// stays until the answer is there.
+    fn ask_for_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.load == Load::NoAccess && !self.is_anothers_turn(cx) {
+            let page = self.page_id.clone();
+            self.open_page(Some(page), window, cx);
+        }
+    }
+
     /// Reads page `page` (the main page when None) and shows it.
     fn open_page(&mut self, page: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         // The page shown takes no typing until the next one is in: its words
@@ -596,6 +627,9 @@ impl NotePane {
                     log::warn!("notes.get: {e}");
                     let load = match e.code.as_str() {
                         "net.offline" => Load::NotHere,
+                        "rpc.unauthorized" => Load::NoAccess,
+                        // Whether it may be read by now isn't known: asked again later.
+                        _ if this.load == Load::NoAccess => Load::NoAccess,
                         _ => Load::Failed(e.to_string()),
                     };
                     this.set_load(load, cx);
@@ -660,6 +694,7 @@ impl NotePane {
     /// on in, its next save names what it shows, and conduitd keeps the other
     /// text in a conflict copy.
     fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        self.heard_meanwhile |= self.ai.is_some();
         // Nor is a change that comes while a save is out dropped.
         let saving = self.saving_rev.is_some().then_some(SAVE_DELAY);
         if let Some(rest) = self.rest_left(cx).or(saving)
@@ -699,62 +734,93 @@ impl NotePane {
             .detach();
             return;
         }
+        let (call, since) = self.read_stored(cx);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let result = call.await;
+            let _ = this.update(cx, |this, cx| {
+                // The model is at work on the text shown: the note is read again
+                // once it has answered.
+                if this.ai.is_none() {
+                    this.take_stored(result, &since, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Asks for the page shown as it is stored by now.
+    fn read_stored(
+        &mut self,
+        cx: &App,
+    ) -> (
+        impl Future<Output = Result<NoteResult, RpcError>> + use<>,
+        Since,
+    ) {
+        self.heard_meanwhile = false;
+        self.refresh_asked += 1;
+        let since = Since {
+            page: self.page_asked,
+            refresh: self.refresh_asked,
+            landed: self.saves_landed,
+            revision: self.editor.read(cx).revision(),
+        };
         let call = self.rpc.call::<methods::NotesGet>(&NoteOpen {
             id: self.id.clone(),
             page_id: Some(self.page_id.clone()),
             newest: false,
             account_id: self.opened_under.clone(),
         });
-        let revision = self.editor.read(cx).revision();
-        let asked = self.page_asked;
-        let landed = self.saves_landed;
-        self.refresh_asked += 1;
-        let refresh = self.refresh_asked;
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let result = call.await;
-            let _ = this.update(cx, |this, cx| {
-                if this.page_asked != asked || this.page_loading || this.refresh_asked != refresh {
-                    return;
-                }
-                if let Err(e) = &result {
-                    log::warn!("notes.get (refresh): {e}");
-                    // No longer one this account may read. Words stored since are
-                    // the server's to refuse.
-                    if e.code == conduit_protocol::ErrorCode::Unauthorized
-                        && this.saves_landed == landed
-                        && this.saving_rev.is_none()
-                    {
-                        this.read_refused(e.to_string(), cx);
-                    }
-                    return;
-                }
-                if this.saves_landed != landed
-                    || this.editor.read(cx).revision() != revision
-                    || this.dirty(cx)
+        (call, since)
+    }
+
+    /// Takes in what [`Self::read_stored`] brought, unless something was written
+    /// or saved here meanwhile.
+    fn take_stored(
+        &mut self,
+        result: Result<NoteResult, RpcError>,
+        since: &Since,
+        cx: &mut Context<Self>,
+    ) {
+        if self.page_asked != since.page || self.page_loading || self.refresh_asked != since.refresh
+        {
+            return;
+        }
+        let found = match result {
+            Ok(found) => found,
+            Err(e) => {
+                log::warn!("notes.get (refresh): {e}");
+                // No longer one this account may read. Words stored since are
+                // the server's to refuse.
+                if e.code == ErrorCode::Unauthorized
+                    && self.saves_landed == since.landed
+                    && self.saving_rev.is_none()
                 {
-                    return;
+                    self.read_refused(cx);
                 }
-                let rests = this.rest_left(cx).is_none();
-                if let Ok(found) = result {
-                    match found.note {
-                        // Words that the server refused are the ones shown: said at once.
-                        Some(detail) if rests || detail.unsent_draft => {
-                            this.adopt_quietly(detail, cx)
-                        }
-                        Some(detail) => this.take_files(detail, cx),
-                        // Read again after the rest: written on in, its text
-                        // is kept as a new note.
-                        None if !rests => {}
-                        None => {
-                            // Deleted elsewhere, with nothing unsaved here.
-                            this.set_load(Load::Missing, cx);
-                            cx.notify();
-                        }
-                    }
-                }
-            });
-        })
-        .detach();
+                return;
+            }
+        };
+        if self.saves_landed != since.landed
+            || self.editor.read(cx).revision() != since.revision
+            || self.dirty(cx)
+            || self.run.is_some()
+        {
+            return;
+        }
+        let rests = self.rest_left(cx).is_none();
+        match found.note {
+            // Words that the server refused are the ones shown: said at once.
+            Some(detail) if rests || detail.unsent_draft => self.adopt_quietly(detail, cx),
+            Some(detail) => self.take_files(detail, cx),
+            // Read again after the rest: written on in, its text is kept as a
+            // new note.
+            None if !rests => {}
+            None => {
+                // Deleted elsewhere, with nothing unsaved here.
+                self.set_load(Load::Missing, cx);
+                cx.notify();
+            }
+        }
     }
 
     /// How long the page is still left alone, if somebody just wrote in it.
@@ -887,86 +953,6 @@ impl NotePane {
                     return;
                 }
                 this.open_page(Some(page), window, cx);
-            });
-        })
-        .detach();
-    }
-
-    // ── AI ──────────────────────────────────────────────────────────────
-
-    pub fn generate_title(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ai.is_some() || !self.editable() {
-            return;
-        }
-        let ops = self.editor.read(cx).ops();
-        self.ai = Some(AiAction::Title);
-        cx.notify();
-        let call = self
-            .rpc
-            .call::<methods::NotesGenerateTitle>(&NoteAi { ops, model: None });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = call.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.ai = None;
-                let l = this.l(cx);
-                match result {
-                    Ok(t) => {
-                        this.title
-                            .update(cx, |input, cx| input.set_value(t.title, window, cx));
-                        this.edited(cx);
-                    }
-                    Err(e) => {
-                        let text = if is_reason(&e, "empty") {
-                            l.no_content_to_generate_title()
-                        } else {
-                            l.failed_to_generate_title()
-                        };
-                        this.toast(NoticeLevel::Error, text, cx);
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub fn enhance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.ai.is_some() || !self.editable() {
-            return;
-        }
-        let ops = self.editor.read(cx).ops();
-        self.ai = Some(AiAction::Enhance);
-        self.editor.update(cx, |e, cx| e.set_read_only(true, cx));
-        cx.notify();
-        let call = self
-            .rpc
-            .call::<methods::NotesEnhance>(&NoteAi { ops, model: None });
-        cx.spawn_in(window, async move |this, cx| {
-            let result = call.await;
-            let _ = this.update_in(cx, |this, _, cx| {
-                this.ai = None;
-                let can_edit = this.detail.as_ref().is_some_and(|d| d.summary.can_edit);
-                this.editor.update(cx, |e, cx| {
-                    e.set_read_only(!can_edit || this.refused.is_some() || this.page_loading, cx)
-                });
-                let l = this.l(cx);
-                match result {
-                    Ok(body) => {
-                        // One step: ⌘Z takes the enhancement back.
-                        let doc = Doc::from_ops(&body.ops);
-                        this.editor.update(cx, |e, cx| e.set_doc(doc, false, cx));
-                        this.toast(NoticeLevel::Info, l.desktop_note_enhanced(), cx);
-                    }
-                    Err(e) => {
-                        let text = if is_reason(&e, "empty") {
-                            l.no_content_to_enhance()
-                        } else {
-                            l.failed_to_enhance_note()
-                        };
-                        this.toast(NoticeLevel::Error, text, cx);
-                    }
-                }
-                cx.notify();
             });
         })
         .detach();
@@ -1221,6 +1207,22 @@ impl Render for NotePane {
                         .child(l.note_missing_message()),
                 )
                 .into_any_element(),
+            Load::NoAccess => div()
+                .id("note-no-access")
+                .flex_1()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap(px(8.))
+                .child(icon(IconName::FileText, 32., r.text_faint))
+                .child(div().text_color(r.text).child(l.note_no_access()))
+                .child(live_text(
+                    "note-no-access-said",
+                    Some(l.note_no_access().into()),
+                    Priority::Medium,
+                ))
+                .into_any_element(),
             Load::NotHere | Load::Failed(_) => {
                 let said = match self.load {
                     Load::NotHere => l.note_not_on_device(),
@@ -1386,7 +1388,7 @@ impl Render for NotePane {
                             cx,
                         ),
                     )
-                    .child(self.footer(&t, cx))
+                    .child(self.footer(&t, window, cx))
                     .into_any_element()
             }
         };
@@ -1408,7 +1410,9 @@ impl Render for NotePane {
             }))
             .on_action(
                 cx.listener(|this, _: &crate::actions::Dictate, window, cx| {
-                    this.toggle_dictation(window, cx)
+                    if !matches!(hold::press(), hold::Press::Repeat(_)) {
+                        this.toggle_dictation(window, cx)
+                    }
                 }),
             )
             .on_action(cx.listener(|this, a: &PaneCommand, window, cx| {
@@ -1435,6 +1439,7 @@ impl Render for NotePane {
     }
 }
 
+mod ai;
 mod bars;
 use bars::Still;
 mod files;

@@ -8799,5 +8799,23 @@
   "desktopArtifactOpen": "Open",
   "@desktopArtifactOpen": {
     "description": "Artifacts: a row's menu item that opens its page here."
+  },
+  "desktopHoldToTalkKey": "You can also hold {keys}.",
+  "@desktopHoldToTalkKey": {
+    "description": "Settings › Voice: added to the Hold to Talk setting's description on the Mac. {keys} is the Dictate shortcut, e.g. ⇧⌘L.",
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
+  },
+  "desktopCallHoldToTalk": "Hold the microphone or {keys} to talk",
+  "@desktopCallHoldToTalk": {
+    "description": "State line of a voice call with Hold to Talk on, while it rests muted. {keys} is a shortcut or the Space key.",
+    "placeholders": {
+      "keys": {
+        "type": "String"
+      }
+    }
   }
 }

@@ -12,6 +12,7 @@ import '../../direct_connections/services/direct_left_out_attachments.dart'
     show splitAttachmentsLeftOut;
 import '../../hermes/models/hermes_error_surface.dart';
 import '../../hermes/models/hermes_inline_diff.dart';
+import '../../hermes/models/hermes_shown.dart';
 import '../../hermes/services/hermes_run_transport.dart'
     show hermesErrorSurfaceOf;
 import '../../mcp_apps/openwebui_mcp_app.dart';
@@ -114,6 +115,15 @@ final class AssistantMadeItemsBlock extends AssistantBlock {
     : items = List<MadeItem>.unmodifiable(items);
 
   final List<MadeItem> items;
+}
+
+/// What a Hermes agent asked to have shown beside the chat ([hermesShown]). Only
+/// on the answer itself: an earlier version keeps no record of its tools.
+final class AssistantHermesShownBlock extends AssistantBlock {
+  AssistantHermesShownBlock(List<HermesShown> shown)
+    : shown = List<HermesShown>.unmodifiable(shown);
+
+  final List<HermesShown> shown;
 }
 
 /// What an [AssistantEmbed] shows.
@@ -515,6 +525,7 @@ List<AssistantBlock> assistantMessageBlocks(
     relayFailure: message.error?.relay,
     hermesError: hermesErrorSurfaceOf(message),
     changedFiles: hermesChangedFiles(message.statusHistory),
+    shown: hermesShown(message.statusHistory),
     codeExecutions: message.codeExecutions,
     sources: [...message.sources, ...carriedSources],
     followUps: message.followUps,
@@ -562,6 +573,7 @@ List<AssistantBlock> _assemble({
   required TetherRelayFailure? relayFailure,
   HermesErrorSurface? hermesError,
   List<HermesDiffFile> changedFiles = const <HermesDiffFile>[],
+  List<HermesShown> shown = const <HermesShown>[],
   required List<ChatCodeExecution> codeExecutions,
   required List<ChatSourceReference> sources,
   required List<String> followUps,
@@ -666,6 +678,7 @@ List<AssistantBlock> _assemble({
   if (artifacts.isNotEmpty) blocks.add(AssistantArtifactsBlock(artifacts));
   final items = madeItems(output);
   if (items.isNotEmpty) blocks.add(AssistantMadeItemsBlock(items));
+  if (shown.isNotEmpty) blocks.add(AssistantHermesShownBlock(shown));
 
   if (error != null) {
     blocks.add(

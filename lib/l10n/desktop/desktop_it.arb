@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "Viene eliminato per tutte le persone con cui è condiviso, insieme a tutto ciò che vi è salvato. L'operazione non può essere annullata.",
   "desktopArtifactNotDeleted": "L'artefatto non è stato eliminato.",
   "desktopArtifactDeleteOffline": "Il tuo server non è raggiungibile, quindi l'artefatto potrebbe non essere stato eliminato.",
-  "desktopArtifactOpen": "Apri"
+  "desktopArtifactOpen": "Apri",
+  "desktopHoldToTalkKey": "Puoi anche tenere premuto {keys}.",
+  "desktopCallHoldToTalk": "Tieni premuto il microfono o {keys} per parlare"
 }

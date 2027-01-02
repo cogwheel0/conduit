@@ -24,6 +24,7 @@ import 'connectivity_service.dart';
 import 'server_tls_http_client_factory.dart';
 import 'socket_tls_override.dart';
 
+part 'socket_service_buffers.dart';
 part 'socket_service_forms.dart';
 part 'socket_service_reconnect.dart';
 
@@ -1375,6 +1376,22 @@ class SocketService {
     }
   }
 
+  /// Whether the server waits for this device on the connection: for a tool's answer,
+  /// or a form's.
+  bool get isAtWorkForServer =>
+      _toolCallsInFlight.isNotEmpty || _interactionEnds.isNotEmpty;
+
+  /// Signs the connection in once more, which also gives its session back to a server
+  /// that has lost it: whether that took it, or null where no answer comes, as from a
+  /// connection that is gone.
+  Future<bool?> confirmSignIn({
+    Duration timeout = const Duration(seconds: 3),
+  }) {
+    final answered = Completer<bool?>();
+    if (isConnected) _signIn(answered: answered.complete);
+    return answered.future.timeout(timeout, onTimeout: () => null);
+  }
+
   void _bindCoreSocketHandlers() {
     final socket = _socket;
     if (socket == null) return;
@@ -2467,32 +2484,6 @@ class _ChannelEventRegistration {
   final String? sessionId;
   final bool requireFocus;
   final SocketChannelEventHandler handler;
-}
-
-final class _BufferedChatEventScope {
-  _BufferedChatEventScope({required this.createdAt});
-
-  final DateTime createdAt;
-  final aliases = <String>{};
-  final events = <(Map<String, dynamic>, void Function(dynamic)?)>[];
-  int estimatedBytes = 0;
-}
-
-final class _SocketReplayGapTombstone {
-  const _SocketReplayGapTombstone({
-    required this.aliases,
-    required this.reason,
-  });
-
-  final Set<String> aliases;
-  final SocketReplayGapReason reason;
-}
-
-final class _BufferedChatReplay {
-  const _BufferedChatReplay({this.events = const [], this.gapReason});
-
-  final List<(Map<String, dynamic>, void Function(dynamic)?)> events;
-  final SocketReplayGapReason? gapReason;
 }
 
 /// Whether one `execute:tool` call may still start work. Ended when the call is

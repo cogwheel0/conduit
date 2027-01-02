@@ -3154,7 +3154,7 @@ pub struct AutomationDraftState {
 ///    `reasoning`, `toolCalls`, `codeInterpreter` and `details`, any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group (`MessageBlockDto.group`);
-/// 5. `madeArtifacts`, then `madeItems` -- at most one of each;
+/// 5. `madeArtifacts`, `madeItems`, then `hermesShown` -- at most one of each;
 /// 6. `error` -- at most one;
 /// 7. `codeExecution` -- one per execution;
 /// 8. `sources` -- at most one;
@@ -3266,10 +3266,50 @@ pub enum MessageBlockKind {
     /// `madeArtifacts`.
     #[serde(rename = "madeItems")]
     MadeItems,
+    /// What a Hermes agent asked its own desktop app to show beside the chat
+    /// (`MessageBlockDto.hermesShown`). The model was told that it is open: a
+    /// line for each says what it was.
+    #[serde(rename = "hermesShown")]
+    HermesShown,
     /// A value this build does not know, from a newer daemon. It decodes
     /// only: it encodes as `"unknown"`, which the daemon refuses.
     #[serde(other, rename = "unknown")]
     Unknown,
+}
+
+/// Where a `HermesShownDto` is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HermesShownPlaceDto {
+    /// A web page: a press opens `HermesShownDto.target` as it would a link in
+    /// the answer, through the same check.
+    #[serde(rename = "web")]
+    Web,
+    /// On the computer Hermes runs on: offer to copy it, and open nothing. The
+    /// same name here is another file, or another server.
+    #[serde(rename = "hermesComputer")]
+    HermesComputer,
+    /// Nothing that may be opened: offer to copy it.
+    #[serde(rename = "other")]
+    Other,
+    /// A value this build does not know, from a newer daemon. It decodes
+    /// only: it encodes as `"unknown"`, which the daemon refuses.
+    #[serde(other, rename = "unknown")]
+    Unknown,
+}
+
+/// An address or a file a Hermes agent asked to have shown. Never opened by
+/// itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HermesShownDto {
+    /// The address or the path, always shown whole.
+    pub target: String,
+    /// The model's words for it: plain text on one line, never markdown, and
+    /// shown and read out after `target`. Null when it gave none, or some that
+    /// could pass for an address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    pub place: HermesShownPlaceDto,
 }
 
 /// What a `MadeItemDto` is.
@@ -3528,6 +3568,10 @@ pub struct MessageBlockDto {
     /// `madeItems`: in the order the answer last changed them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_items: Option<Vec<MadeItemDto>>,
+    /// `hermesShown`: each target once, in the order they were asked for, the
+    /// last five.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes_shown: Option<Vec<HermesShownDto>>,
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -16786,8 +16830,8 @@ pub struct RenderedPrompt {
     pub inputs: Vec<PromptInput>,
 }
 
-/// Names a composer's draft: a stored chat's, or a new chat's (in a
-/// folder, or none). Params for `drafts.get`.
+/// Names a composer's draft: a stored chat's, a new chat's (in a folder, or
+/// none), or a channel's. Params for `drafts.get`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftRef {
@@ -16797,6 +16841,16 @@ pub struct DraftRef {
     /// A new chat's folder ("New Chat in Folder"); ignored with a `chatId`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder_id: Option<String>,
+    /// A channel's message box, and no chat's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    /// The box of the thread of this message in `channelId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// Of a channel: the account it is in. Refused (`auth.sessionExpired`) once
+    /// another one is in use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
 }
 
 /// Params for `drafts.save`: what the composer holds now. What is null stays
@@ -16836,6 +16890,15 @@ pub struct DraftSave {
     /// is all it says. One that isn't named stays as it is, whatever is stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<Vec<String>>,
+    /// As in `DraftRef`. Such a box keeps `text` with its `mentions`, and `answers`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<String>,
+    /// The message that `text` answers in a channel: null beside a text clears what
+    /// was stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<DraftAnswerDto>,
 }
 
 /// A composer's draft, as the account's database keeps it (the core's
@@ -16873,6 +16936,10 @@ pub struct Draft {
     /// (`DraftSave.returned`): this answer can be lost, or come too late.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub returned: Option<Vec<String>>,
+    /// The message that `text` answers in a channel, as it was then. It can be gone
+    /// by now: the words go out as an ordinary message then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answers: Option<DraftAnswerDto>,
 }
 
 impl Default for Draft {
@@ -16885,12 +16952,25 @@ impl Default for Draft {
             model: None,
             kept_in: None,
             returned: None,
+            answers: None,
         }
     }
 }
 
 fn default_draft_stored() -> bool {
     true
+}
+
+/// A channel's message that unsent words answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftAnswerDto {
+    pub id: String,
+    /// Who wrote it, and its text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub text: String,
 }
 
 /// The model that a new chat's unsent words are for. No other takes its place by
@@ -34038,6 +34118,7 @@ pub mod conformance {
         "DirectTestResult",
         "DirectVoiceProviderDto",
         "Draft",
+        "DraftAnswerDto",
         "DraftFileDto",
         "DraftItemDto",
         "DraftModelDto",
@@ -34208,6 +34289,7 @@ pub mod conformance {
         "HermesSettings",
         "HermesSettingsDto",
         "HermesSettingsEdit",
+        "HermesShownDto",
         "HermesSideTaskDto",
         "HermesSideTaskRef",
         "HermesSideTaskStart",
@@ -34962,6 +35044,7 @@ pub mod conformance {
             "DirectTestResult" => roundtrip::<super::DirectTestResult>(json),
             "DirectVoiceProviderDto" => roundtrip::<super::DirectVoiceProviderDto>(json),
             "Draft" => roundtrip::<super::Draft>(json),
+            "DraftAnswerDto" => roundtrip::<super::DraftAnswerDto>(json),
             "DraftFileDto" => roundtrip::<super::DraftFileDto>(json),
             "DraftItemDto" => roundtrip::<super::DraftItemDto>(json),
             "DraftModelDto" => roundtrip::<super::DraftModelDto>(json),
@@ -35136,6 +35219,7 @@ pub mod conformance {
             "HermesSettings" => roundtrip::<super::HermesSettings>(json),
             "HermesSettingsDto" => roundtrip::<super::HermesSettingsDto>(json),
             "HermesSettingsEdit" => roundtrip::<super::HermesSettingsEdit>(json),
+            "HermesShownDto" => roundtrip::<super::HermesShownDto>(json),
             "HermesSideTaskDto" => roundtrip::<super::HermesSideTaskDto>(json),
             "HermesSideTaskRef" => roundtrip::<super::HermesSideTaskRef>(json),
             "HermesSideTaskStart" => roundtrip::<super::HermesSideTaskStart>(json),
@@ -35894,12 +35978,13 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1e044beb7fa0, // dto DirectRef
     0xd55c7c0a2f5f, // dto DirectTestResult
     0x023d5cd4e85b, // dto DirectVoiceProviderDto
-    0x59ee16bf9d73, // dto Draft
+    0x09635800a720, // dto Draft
+    0x29eed8c8a10d, // dto DraftAnswerDto
     0x98c8d3837ea8, // dto DraftFileDto
     0x496df1b7f239, // dto DraftItemDto
     0xbf6f48210bbf, // dto DraftModelDto
-    0xa8d70f7a0ad8, // dto DraftRef
-    0x3d51f691c3f2, // dto DraftSave
+    0x5bb44f34a3fb, // dto DraftRef
+    0xdcfc533782a0, // dto DraftSave
     0x4f31b4c1d990, // dto EditAnswer
     0x0756721a2cf9, // dto EditTurn
     0xc70120777e51, // dto EmbedDocument
@@ -36065,6 +36150,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x984ee9a8c877, // dto HermesSettings
     0x51accdfd3ca9, // dto HermesSettingsDto
     0x16df770505e8, // dto HermesSettingsEdit
+    0x511f92f34e7b, // dto HermesShownDto
     0x64354808cd8d, // dto HermesSideTaskDto
     0x4dcf2148e5a9, // dto HermesSideTaskRef
     0x4aec7b0b86ef, // dto HermesSideTaskStart
@@ -36164,7 +36250,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x7b0eefb814d0, // dto MergeProgress
     0x0cf1cef07a5b, // dto MergeStarted
     0x903c165da3d4, // dto MergeTurn
-    0x6630b521bcc4, // dto MessageBlockDto
+    0x0c68857e5347, // dto MessageBlockDto
     0xcdc1981f8dda, // dto MessageCopyRef
     0x2f635df5ad98, // dto MessageCopyText
     0xb430e5819542, // dto MessagePairAdded
@@ -36575,6 +36661,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8bb580ecacac, // enum HermesSearchTitlesOnly
     0x5dc8a3e75355, // enum HermesSettingOutcome
     0x6cc1d754a01e, // enum HermesSettingReason
+    0xc31957ce552f, // enum HermesShownPlaceDto
     0xf3aa7dbba99a, // enum HostNamespace
     0x5f53bccc004c, // enum LibreChatProbeOutcome
     0x08ac1cb66fcf, // enum LibreChatSessionPhase
@@ -36587,7 +36674,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xaf8a6808ed66, // enum McpAppEventKind
     0x6c1b2794e586, // enum McpAuth
     0xe4baa7910119, // enum MentionKind
-    0x0a11df4bbabf, // enum MessageBlockKind
+    0xcb77dfdbd2f6, // enum MessageBlockKind
     0x704df1b9c615, // enum NoteRecordingState
     0x04285c3a1116, // enum NoteSection
     0x378f5a2140d8, // enum NoticeLevel

@@ -10,6 +10,9 @@
 /// only when the subsequent push's `response.updated_at` lands, REQ 4).
 library;
 
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show comparableAssistantBody;
+
 import '../database/mappers/chat_blob_mapper.dart';
 import '../models/chat_comparison.dart'
     show
@@ -21,6 +24,7 @@ import '../services/answer_copies.dart'
         answerParts,
         hasAnswerPart,
         storedAnswerHoldsMoreThan,
+        storedAnswerShows,
         storedAnswerShowsAnything,
         storedOutput;
 import '../services/answer_landing.dart';
@@ -421,10 +425,10 @@ ChatRows withAnswersFinishedHere(
 /// said of it here stays.
 MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
   if (_keepsAnswerFinishedHere(local, server)) return answerAt(local, server);
-  if (local.role != 'assistant' ||
-      !_isMarked(local, kEndUnknownMetadataKey) ||
+  if (local.role != 'assistant') return null;
+  if (!_isMarked(local, kEndUnknownMetadataKey) ||
       server.payload['done'] == true) {
-    return null;
+    return _withFollowUpsTold(local, server);
   }
   return answerAt(server, server)
     ..payload.addAll({
@@ -438,6 +442,26 @@ MessageRowData? _finishedHereOver(MessageRowData local, MessageRowData server) {
       },
     });
 }
+
+/// [server] with the follow-up questions [local] has, or null where it needs none of
+/// them. Open WebUI tells of them before it saves them: a copy read in between lacks
+/// them. The page keeps them the same way, for the same words, wherever a copy has
+/// those; its reasoning and tools are written differently from one copy to another.
+MessageRowData? _withFollowUpsTold(MessageRowData local, MessageRowData server) {
+  final told = local.payload['followUps'];
+  final saved = server.payload['followUps'] ?? server.payload['follow_ups'];
+  if (told is! List ||
+      told.isEmpty ||
+      saved is List && saved.isNotEmpty ||
+      _wordsOf(local) != _wordsOf(server)) {
+    return null;
+  }
+  return answerAt(server, server)..payload['followUps'] = told;
+}
+
+String _wordsOf(MessageRowData row) => comparableAssistantBody(
+  storedAnswerShows(row.content, storedOutput(row.payload)),
+).trim();
 
 /// Whether [local], an answer that is finished here, or that this device refused
 /// to ask for, is kept over [server], the server's copy of it.

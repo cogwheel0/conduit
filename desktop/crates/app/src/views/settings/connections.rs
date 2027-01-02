@@ -13,8 +13,8 @@ use conduit_components::views::kit::{Button, Switch};
 use conduit_components::views::settings::settings_section;
 use conduit_daemon::RpcError;
 use conduit_protocol::{
-    NoParams, PersonalAccess, PersonalConnectionDto, PersonalConnectionSave, PersonalConnections,
-    PersonalEditOp, PersonalKind, methods,
+    NoParams, NoticeLevel, PersonalAccess, PersonalConnectionDto, PersonalConnectionSave,
+    PersonalConnections, PersonalEditOp, PersonalKind, methods,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -23,9 +23,11 @@ use gpui_kit::{
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::stores::Stores;
+use crate::stores::leaving::Leaving;
 use crate::views::forms;
+use crate::views::workspace::active_account;
 
-use super::connection_editor::{ConnectionEditorSheet, OnChange};
+use super::connection_editor::{Change, ConnectionEditorSheet, OnChange};
 use super::controls;
 
 pub struct PersonalConnectionsPane {
@@ -37,6 +39,8 @@ pub struct PersonalConnectionsPane {
     ticket: u64,
     /// Switches moved and not yet answered, by identity.
     pending: BTreeMap<String, bool>,
+    leaving_tools: Leaving<PersonalConnectionDto>,
+    leaving_terminals: Leaving<PersonalConnectionDto>,
     /// Why the last switch was refused.
     pub error: Option<String>,
 }
@@ -78,6 +82,8 @@ impl PersonalConnectionsPane {
             loading: false,
             ticket: 0,
             pending: BTreeMap::new(),
+            leaving_tools: Leaving::default(),
+            leaving_terminals: Leaving::default(),
             error: None,
         };
         this.refresh(cx);
@@ -103,7 +109,7 @@ impl PersonalConnectionsPane {
                 }
                 s.loading = false;
                 match result {
-                    Ok(list) => s.list = Some(list),
+                    Ok(list) => s.take(list),
                     Err(e) => {
                         log::warn!("integrations.list: {e}");
                         s.list = Some(PersonalConnections {
@@ -123,9 +129,105 @@ impl PersonalConnectionsPane {
         // Newer than any read still out.
         self.ticket += 1;
         self.loading = false;
-        self.list = Some(list);
+        self.take(list);
         refresh_composer_tools(cx);
         cx.notify();
+    }
+
+    /// `list` as it is shown: without what is being deleted.
+    fn take(&mut self, list: PersonalConnections) {
+        self.list = Some(list);
+        self.hide_leaving();
+    }
+
+    fn hide_leaving(&mut self) {
+        if let Some(list) = &mut self.list {
+            (self.leaving_tools).hide(&mut list.tool_servers, |entry| &entry.identity);
+            (self.leaving_terminals).hide(&mut list.terminals, |entry| &entry.identity);
+        }
+    }
+
+    fn leaving(&mut self, kind: PersonalKind) -> &mut Leaving<PersonalConnectionDto> {
+        match kind {
+            PersonalKind::ToolServer => &mut self.leaving_tools,
+            _ => &mut self.leaving_terminals,
+        }
+    }
+
+    /// Deletes `entry`: gone from the list at once, and back in its place where that is
+    /// refused, which is told, also once this pane is gone.
+    fn delete(
+        pane: &WeakEntity<Self>,
+        stores: Stores,
+        owner: String,
+        entry: PersonalConnectionDto,
+        cx: &mut App,
+    ) {
+        let first = pane.update(cx, |p, cx| {
+            let first = p.leaving(entry.kind).leave(&entry.identity);
+            p.hide_leaving();
+            cx.notify();
+            first
+        });
+        if !first.unwrap_or(true) {
+            return;
+        }
+        let call = (stores.connection.read(cx).rpc()).call::<methods::IntegrationsSave>(
+            &PersonalConnectionSave {
+                owner,
+                kind: entry.kind,
+                op: PersonalEditOp::Remove,
+                identity: Some(entry.identity.clone()),
+                draft: None,
+                enabled: None,
+                fingerprint: None,
+            },
+        );
+        let account = active_account(&stores, cx);
+        let pane = pane.clone();
+        cx.spawn(async move |cx: &mut AsyncApp| {
+            let result = call.await;
+            let refused = result.as_ref().err().map(|e| {
+                log::warn!("integrations.save remove: {e}");
+                e.clone()
+            });
+            let _ = pane.update(cx, |p, cx| match result {
+                Ok(list) => {
+                    p.leaving(entry.kind).gone(&entry.identity);
+                    p.adopt(list, cx);
+                }
+                Err(_) => {
+                    let (leaving, rows) = match entry.kind {
+                        PersonalKind::ToolServer => (
+                            &mut p.leaving_tools,
+                            p.list.as_mut().map(|l| &mut l.tool_servers),
+                        ),
+                        _ => (
+                            &mut p.leaving_terminals,
+                            p.list.as_mut().map(|l| &mut l.terminals),
+                        ),
+                    };
+                    if let Some(rows) = rows {
+                        leaving.back(&entry.identity, rows, |entry| &entry.identity);
+                    }
+                    leaving.gone(&entry.identity);
+                    cx.notify();
+                }
+            });
+            let Some(e) = refused else {
+                return;
+            };
+            cx.update(|cx| {
+                if active_account(&stores, cx) != account {
+                    return;
+                }
+                let l10n = cx.l10n().clone();
+                let why = save_error(&e, &l10n);
+                let text = format!("{}\n{why}", l10n.delete_refused(&entry.name));
+                (stores.toasts).update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+            });
+        })
+        .detach();
     }
 
     /// A row's switch, as it is pressed.
@@ -174,7 +276,7 @@ impl PersonalConnectionsPane {
                         }
                         s.ticket += 1;
                         s.loading = false;
-                        s.list = Some(list);
+                        s.take(list);
                         refresh_composer_tools(cx);
                     }
                     Err(e) => {
@@ -220,8 +322,12 @@ impl PersonalConnectionsPane {
             return;
         }
         let pane = cx.entity().downgrade();
-        let on_change: OnChange = Rc::new(move |list, cx| {
-            let _ = pane.update(cx, |p, cx| p.adopt(list, cx));
+        let (stores, owner) = (self.stores.clone(), list.owner.clone());
+        let on_change: OnChange = Rc::new(move |change, cx| match change {
+            Change::List(list) => {
+                let _ = pane.update(cx, |p, cx| p.adopt(list, cx));
+            }
+            Change::Delete(entry) => Self::delete(&pane, stores.clone(), owner.clone(), entry, cx),
         });
         ConnectionEditorSheet::open(
             self.stores.clone(),
@@ -516,6 +622,7 @@ fn moved(list: &PersonalConnections, l10n: &L10n, cx: &App) -> gpui_kit::Div {
 
 #[cfg(test)]
 mod tests {
+    use conduit_daemon::RpcError;
     use conduit_protocol::{PersonalConnectionDto, PersonalConnections, PersonalKind, methods};
     use gpui_kit::{AppContext as _, Entity, VisualTestContext};
     use serde_json::json;
@@ -603,5 +710,56 @@ mod tests {
                 .is_none(),
             "the editor opened on the entry its switch was still saving"
         );
+    }
+
+    /// A connection deleted is out of its list at once, over one read meanwhile too, and
+    /// back in its place, which is told, where that is refused.
+    #[gpui_kit::test]
+    fn a_connection_deleted_is_gone_at_once(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = bench(cx);
+        let entry =
+            |kind: &str, id: &str| serde_json::json!({"kind": kind, "identity": id, "name": id});
+        let list: PersonalConnections = serde_json::from_value(serde_json::json!({
+            "access": "allowed", "owner": "p1",
+            "toolServers": [entry("toolServer", "loom"), entry("toolServer", "kiln")],
+            "terminals": [entry("terminal", "dock"), entry("terminal", "shed")],
+        }))
+        .unwrap();
+        daemon.returns::<methods::IntegrationsList>(list.clone());
+        let s = stores.clone();
+        let pane =
+            vcx.update(|window, cx| cx.new(|cx| PersonalConnectionsPane::new(s, window, cx)));
+        vcx.run_until_parked();
+        let shown = |vcx: &mut gpui_kit::VisualTestContext| {
+            pane.read_with(vcx, |p, _| {
+                let list = p.list.as_ref().unwrap();
+                let names: Vec<_> = (list.tool_servers.iter().chain(&list.terminals))
+                    .map(|e| e.name.clone())
+                    .collect();
+                names.join(" ")
+            })
+        };
+        for (entry, left) in [
+            (list.tool_servers[0].clone(), "kiln dock shed"),
+            (list.terminals[0].clone(), "loom kiln shed"),
+        ] {
+            daemon.once::<methods::IntegrationsSave>(Err(RpcError::internal("no")));
+            let held = daemon.hold::<methods::IntegrationsSave>();
+            let name = entry.name.clone();
+            vcx.update(|_, cx| {
+                let pane = pane.downgrade();
+                PersonalConnectionsPane::delete(&pane, stores.clone(), "p1".into(), entry, cx)
+            });
+            assert_eq!(shown(vcx), left);
+            pane.update(vcx, |p, cx| p.refresh(cx));
+            vcx.run_until_parked();
+            assert_eq!(shown(vcx), left, "a list read meanwhile");
+            drop(held);
+            vcx.run_until_parked();
+            assert_eq!(shown(vcx), "loom kiln dock shed", "refused");
+            let told =
+                (stores.toasts).read_with(vcx, |t, _| t.toasts.last().map(|t| t.message.clone()));
+            assert!(told.is_some_and(|t| t.contains(&name)));
+        }
     }
 }

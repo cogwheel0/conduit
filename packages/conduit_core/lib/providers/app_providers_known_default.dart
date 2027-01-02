@@ -222,7 +222,10 @@ final _accountConnectionsUnreadProvider = Provider<bool>((ref) {
   }
   // Open WebUI 0.13.4 and later keep none, and leave this out.
   final config = ref.watch(backendConfigProvider).value;
-  return config == null || (config.enableDirectConnections ?? false);
+  // The one kept can be that of the server used before.
+  return config == null ||
+      config.serverId != ref.watch(apiServiceProvider)?.serverConfig.id ||
+      (config.enableDirectConnections ?? false);
 });
 
 /// The Hermes model that new chats start on: the Default Model in Settings while
@@ -289,6 +292,22 @@ Model? knownDefaultModel(ChatModelRead read) {
       offered.where((model) => model.id == id).firstOrNull,
     _ => null,
   };
+}
+
+/// The Default Model somebody set, which New Chat starts on, as far as it is among
+/// [listed]: the one of Conduit's settings, else the one of the account's. The pickers
+/// have the same one at hand in their first list.
+Model? newChatsDefault(ChatModelRead read, List<Model> listed) {
+  Model? offered(String? id) => id == null || id.isEmpty
+      ? null
+      : read(directModelRegistryProvider)
+                .resolveOpenWebUiWireModel(listed, id) ??
+            listed
+                .where((model) => model.id == id && !model.isHidden)
+                .firstOrNull;
+  final own = offered(read(appSettingsProvider).defaultModel);
+  if (own != null || !read(openWebUiAccountAvailableProvider)) return own;
+  return offered(read(personalizationSettingsProvider).value?.defaultModelId);
 }
 
 /// The model that the app gave the new chat on show, as nobody picked one.

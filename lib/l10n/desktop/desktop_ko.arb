@@ -2761,5 +2761,7 @@
   "desktopArtifactDeleteMessage": "공유된 모든 사람에게서 삭제되며, 안에 저장된 내용도 모두 사라집니다. 이 작업은 취소할 수 없습니다.",
   "desktopArtifactNotDeleted": "아티팩트가 삭제되지 않았습니다.",
   "desktopArtifactDeleteOffline": "서버에 연결할 수 없어 아티팩트가 삭제되지 않았을 수 있습니다.",
-  "desktopArtifactOpen": "열기"
+  "desktopArtifactOpen": "열기",
+  "desktopHoldToTalkKey": "{keys}을(를) 길게 눌러도 됩니다.",
+  "desktopCallHoldToTalk": "마이크 또는 {keys}을(를) 길게 눌러 말하기"
 }

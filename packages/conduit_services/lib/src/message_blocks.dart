@@ -29,6 +29,7 @@ import 'package:conduit_core/features/hermes/models/hermes_error_surface.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
 import 'package:conduit_core/features/hermes/models/hermes_model.dart'
     show hermesDesktopModel;
+import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
 import 'package:conduit_core/features/mcp_apps/openwebui_mcp_app.dart';
 import 'package:conduit_core/features/visualizations/visualization_call.dart';
 import 'package:conduit_core/features/visualizations/visualization_recorded.dart'
@@ -262,35 +263,92 @@ final class MessageBlocks {
   static List<MessageBlockDto> toDtos(List<AssistantBlock> blocks) =>
       List<MessageBlockDto>.unmodifiable(blocks.map(_toDto));
 
-  /// [blocks] with what a click on their notes and canvases does by [opening].
-  /// Asked as they are sent, and never kept: it changes while an answer
-  /// doesn't.
+  /// [blocks] with what a click on their notes and canvases does by [opening],
+  /// and with what Hermes wanted to show, [shown], where that is by
+  /// [hermesIsHere]: under the answer's words, those of its last message where it
+  /// has several. None where the answer isn't Hermes's or goes on below; null for
+  /// what [blocks] have of it. Asked as they are sent, and never kept: it changes
+  /// while an answer doesn't.
   static List<MessageBlockDto> opened(
     List<MessageBlockDto> blocks,
+    MadeItemOpening opening, {
+    required List<HermesShown>? shown,
+    required bool hermesIsHere,
+  }) {
+    final had = blocks.any((block) => block.hermesShown != null);
+    if (!had &&
+        (shown == null || shown.isEmpty) &&
+        !blocks.any((block) => block.madeItems != null)) {
+      return blocks;
+    }
+    final line = shown == null
+        ? blocks.where((block) => block.hermesShown != null).firstOrNull
+        : shown.isEmpty
+        ? null
+        : _toDto(AssistantHermesShownBlock(shown));
+    final result = [
+      for (final block in blocks)
+        if (block.hermesShown == null)
+          block.madeItems == null ? block : _openedItems(block, opening),
+    ];
+    if (line != null) {
+      final below = result.indexWhere((block) => _underIt.contains(block.kind));
+      result.insert(
+        below < 0 ? result.length : below,
+        _placed(line, hermesIsHere: hermesIsHere),
+      );
+    }
+    return List<MessageBlockDto>.unmodifiable(result);
+  }
+
+  /// What comes after an answer's words and what it made
+  /// ([AssistantBlock]'s order).
+  static const _underIt = {
+    MessageBlockKind.error,
+    MessageBlockKind.codeExecution,
+    MessageBlockKind.changedFiles,
+    MessageBlockKind.sources,
+    MessageBlockKind.followUps,
+  };
+
+  static MessageBlockDto _openedItems(
+    MessageBlockDto block,
     MadeItemOpening opening,
-  ) => !blocks.any((block) => block.madeItems != null)
-      ? blocks
-      : List<MessageBlockDto>.unmodifiable([
-          for (final block in blocks)
-            block.madeItems == null
-                ? block
-                : block.copyWith(
-                    madeItems: [
-                      for (final item in block.madeItems!)
-                        switch (item.kind) {
-                          MadeItemKindDto.note => item.copyWith(
-                            opens: opening.opens(MadeItemKind.note),
-                          ),
-                          MadeItemKindDto.canvas => item.copyWith(
-                            opens: opening.opens(MadeItemKind.canvas),
-                            webAddress: opening
-                                .canvasAddress(item.id)
-                                ?.toString(),
-                          ),
-                        },
-                    ],
-                  ),
-        ]);
+  ) => block.copyWith(
+    madeItems: [
+      for (final item in block.madeItems!)
+        switch (item.kind) {
+          MadeItemKindDto.note => item.copyWith(
+            opens: opening.opens(MadeItemKind.note),
+          ),
+          MadeItemKindDto.canvas => item.copyWith(
+            opens: opening.opens(MadeItemKind.canvas),
+            webAddress: opening.canvasAddress(item.id)?.toString(),
+          ),
+        },
+    ],
+  );
+
+  static MessageBlockDto _placed(
+    MessageBlockDto block, {
+    required bool hermesIsHere,
+  }) => block.copyWith(
+    hermesShown: [
+      for (final one in block.hermesShown!)
+        one.copyWith(
+          place: _placeDto(
+            hermesShownPlace(one.target, hermesIsHere: hermesIsHere),
+          ),
+        ),
+    ],
+  );
+
+  static HermesShownPlaceDto _placeDto(HermesShownPlace place) =>
+      switch (place) {
+        HermesShownPlace.web => HermesShownPlaceDto.web,
+        HermesShownPlace.hermesComputer => HermesShownPlaceDto.hermesComputer,
+        HermesShownPlace.other => HermesShownPlaceDto.other,
+      };
 
   static MessageBlockDto _toDto(AssistantBlock block) => switch (block) {
     AssistantFilesBlock(:final files, :final terminalFiles, :final model) =>
@@ -319,6 +377,17 @@ final class MessageBlocks {
             },
             id: item.id,
             title: item.title,
+          ),
+      ],
+    ),
+    AssistantHermesShownBlock(:final shown) => MessageBlockDto(
+      kind: MessageBlockKind.hermesShown,
+      hermesShown: <HermesShownDto>[
+        for (final one in shown)
+          HermesShownDto(
+            target: one.target,
+            label: one.label.isEmpty ? null : one.label,
+            place: _placeDto(one.place),
           ),
       ],
     ),
@@ -766,20 +835,18 @@ List<ChatFileDto> chatFileDtos(List<Map<String, dynamic>>? files) =>
         ?chatFileDto(file),
     ];
 
-ChatFileDto _terminalFileDto(
-  ShownTerminalFile file,
-  String? model,
-) => ChatFileDto(
-  name: file.name,
-  contentType: file.contentType,
-  terminal: ChatFileTerminalDto(
-    serverId: file.serverId,
-    path: file.path,
-    page: file.page,
-    // An answer that names none: its chat's own is used.
-    modelId: (model ?? '').trim().isEmpty ? null : model,
-  ),
-);
+ChatFileDto _terminalFileDto(ShownTerminalFile file, String? model) =>
+    ChatFileDto(
+      name: file.name,
+      contentType: file.contentType,
+      terminal: ChatFileTerminalDto(
+        serverId: file.serverId,
+        path: file.path,
+        page: file.page,
+        // An answer that names none: its chat's own is used.
+        modelId: (model ?? '').trim().isEmpty ? null : model,
+      ),
+    );
 
 /// One file of [chatFileDtos], or null when there is nothing to load it by.
 /// A file sent to a Hermes agent, or a Direct model's document kept on the
@@ -952,8 +1019,7 @@ MessageBlockDto _errorDto(AssistantErrorBlock block) {
     type: block.toolsUnsupported
         ? 'directToolsUnsupported'
         : block.failure?.known == core.AnswerErrorCode.tooManyImages ||
-              (block.failure == null &&
-                  isDirectTooManyImagesError(block.text))
+              (block.failure == null && isDirectTooManyImagesError(block.text))
         ? 'directTooManyImages'
         : block.failure != null
         ? 'failure.${block.failure!.code}'

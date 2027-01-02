@@ -69,6 +69,7 @@ impl Recorder {
                 no_speech_ms: LIMIT_MS,
                 limit_ms: LIMIT_MS,
                 keep_pcm: true,
+                through_pauses: false,
                 final_wait: std::time::Duration::from_millis(0),
             };
             let session = Session::spawn(config, voice::input(input.as_ref()), None, tx);

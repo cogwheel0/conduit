@@ -164,13 +164,9 @@ class _CalendarSheetFrameState extends State<CalendarSheetFrame>
                 final header = Row(
                   children: [
                     Expanded(
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          widget.title,
-                          style: theme.headingSmall,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      child: SheetTitle(
+                        widget.title,
+                        style: theme.headingSmall,
                       ),
                     ),
                     SheetCloseButton(tooltip: l10n.close, onPressed: _close),

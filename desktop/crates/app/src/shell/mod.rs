@@ -23,6 +23,8 @@ pub mod deep_link;
 #[cfg(target_os = "macos")]
 pub mod grab;
 #[cfg(target_os = "macos")]
+pub mod hold_key;
+#[cfg(target_os = "macos")]
 pub mod hotkey;
 pub mod location;
 pub mod logger;

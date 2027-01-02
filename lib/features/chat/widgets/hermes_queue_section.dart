@@ -329,11 +329,9 @@ class _HermesQueueSheetState extends ConsumerState<HermesQueueSheet>
               Row(
                 children: [
                   Expanded(
-                    child: Text(
+                    child: SheetTitle(
                       l10n.queuedDraftsTitle,
                       style: theme.headingSmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   SheetCloseButton(tooltip: l10n.close, onPressed: _close),

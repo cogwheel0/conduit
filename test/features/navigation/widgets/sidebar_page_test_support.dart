@@ -309,6 +309,9 @@ Widget sidebarTestBuildHarness({
             ? apiService ??
                   SidebarTestSidebarApiService(
                     loadServerDefaultModel: loadServerDefaultModel,
+                    models: () => modelsError == null
+                        ? pendingModels ?? Future.value(models)
+                        : Future.error(modelsError),
                     serverConfig:
                         apiServerConfig ??
                         ServerConfig(
@@ -381,7 +384,7 @@ Widget sidebarTestBuildHarness({
       ),
       // ignore: scoped_providers_should_specify_dependencies
       optimizedStorageServiceProvider.overrideWithValue(
-        SidebarTestFakeOptimizedStorageService(cachedDefaultModel),
+        SidebarTestFakeOptimizedStorageService(cachedDefaultModel, models),
       ),
       // ignore: scoped_providers_should_specify_dependencies
       showPinnedProvider.overrideWith(
@@ -455,6 +458,7 @@ Widget sidebarTestBuildHarness({
 class SidebarTestSidebarApiService extends Mock implements ApiService {
   SidebarTestSidebarApiService({
     this.loadServerDefaultModel,
+    this.models,
     ServerConfig? serverConfig,
   }) : serverConfig =
            serverConfig ??
@@ -465,6 +469,13 @@ class SidebarTestSidebarApiService extends Mock implements ApiService {
            );
 
   final Future<String?> Function()? loadServerDefaultModel;
+  final Future<List<Model>> Function()? models;
+
+  @override
+  Future<List<Model>> getModels({
+    bool includeHidden = false,
+    ApiAuthSnapshot? authSnapshot,
+  }) async => await models?.call() ?? const [];
 
   @override
   final ServerConfig serverConfig;
@@ -958,9 +969,16 @@ class SidebarTestTestChannelsList extends ChannelsList {
 
 class SidebarTestFakeOptimizedStorageService extends Fake
     implements OptimizedStorageService {
-  SidebarTestFakeOptimizedStorageService([this.defaultModel]);
+  SidebarTestFakeOptimizedStorageService([
+    this.defaultModel,
+    this.models = const [],
+  ]);
 
   final Model? defaultModel;
+  final List<Model> models;
+
+  @override
+  Future<List<Model>> getLocalModels() async => models;
 
   @override
   Future<Model?> getLocalDefaultModel() async => defaultModel;

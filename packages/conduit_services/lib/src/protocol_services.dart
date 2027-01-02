@@ -8,7 +8,7 @@ import 'package:conduit_core/features/web_embed/web_embed_document.dart'
 import 'package:conduit_core/ports/paths_port.dart';
 import 'package:conduit_core/providers/primary_account_providers.dart'
     show chatRefusalOwnerProvider;
-import 'package:conduit_protocol/conduit_protocol.dart' show ConduitEventSpecs, HostNamespace;
+import 'package:conduit_protocol/conduit_protocol.dart' show ChatsChanged, ConduitEventSpecs, HostNamespace;
 import 'package:riverpod/misc.dart' show Override;
 import 'package:riverpod/riverpod.dart';
 import 'package:stream_channel/stream_channel.dart';
@@ -355,6 +355,10 @@ final class ProtocolServices {
       container,
       readChat: turns.readChat,
       modelNow: models.modelFor,
+      terminalKnown: (chatId) => events.emit(
+        ConduitEventSpecs.chatsChanged,
+        ChatsChanged(chatId: chatId),
+      ),
     );
     _prompts = PromptsService(container);
     _direct = DirectService(

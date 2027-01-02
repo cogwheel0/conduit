@@ -1,0 +1,5 @@
+{
+  "target": "https://tides.example.com/today",
+  "label": "Tide table",
+  "place": "web"
+}

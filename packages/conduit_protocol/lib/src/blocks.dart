@@ -19,7 +19,7 @@ part 'blocks.g.dart';
 ///    [reasoning], [toolCalls], [codeInterpreter] and [details], any number
 ///    of each; reasoning, tool calls and code-interpreter runs with nothing
 ///    between them may show as one group ([MessageBlockDto.group]);
-/// 5. [madeArtifacts], then [madeItems] -- at most one of each;
+/// 5. [madeArtifacts], [madeItems], then [hermesShown] -- at most one of each;
 /// 6. [error] -- at most one;
 /// 7. [codeExecution] -- one per execution;
 /// 8. [sources] -- at most one;
@@ -129,6 +129,44 @@ enum MessageBlockKind {
   /// ([MessageBlockDto.madeItems]): one chip each, under those of
   /// [madeArtifacts].
   madeItems,
+
+  /// What a Hermes agent asked its own desktop app to show beside the chat
+  /// ([MessageBlockDto.hermesShown]). The model was told that it is open: a
+  /// line for each says what it was.
+  hermesShown,
+}
+
+/// Where a [HermesShownDto] is.
+enum HermesShownPlaceDto {
+  /// A web page: a press opens [HermesShownDto.target] as it would a link in
+  /// the answer, through the same check.
+  web,
+
+  /// On the computer Hermes runs on: offer to copy it, and open nothing. The
+  /// same name here is another file, or another server.
+  hermesComputer,
+
+  /// Nothing that may be opened: offer to copy it.
+  other,
+}
+
+/// An address or a file a Hermes agent asked to have shown. Never opened by
+/// itself.
+@freezed
+abstract class HermesShownDto with _$HermesShownDto {
+  const factory HermesShownDto({
+    /// The address or the path, always shown whole.
+    required String target,
+
+    /// The model's words for it: plain text on one line, never markdown, and
+    /// shown and read out after [target]. Null when it gave none, or some that
+    /// could pass for an address.
+    String? label,
+    required HermesShownPlaceDto place,
+  }) = _HermesShownDto;
+
+  factory HermesShownDto.fromJson(Map<String, dynamic> json) =>
+      _$HermesShownDtoFromJson(json);
 }
 
 /// What a [MadeItemDto] is.
@@ -379,6 +417,10 @@ abstract class MessageBlockDto with _$MessageBlockDto {
     /// `madeItems`: in the order the answer last changed them.
     List<MadeItemDto>? madeItems,
 
+    /// `hermesShown`: each target once, in the order they were asked for, the
+    /// last five.
+    List<HermesShownDto>? hermesShown,
+
     /// `changedFiles`: each changed file, in the order the tools changed
     /// them.
     List<ChangedFileDto>? changedFiles,
@@ -499,6 +541,7 @@ abstract class ToolCallDto with _$ToolCallDto {
     /// Waits on the user to allow or answer it ([status] `pending`, `queued`
     /// or `requires_approval`): kept in sight while its group is closed.
     @Default(false) bool waiting,
+
     /// The call is Open WebUI's `render_visualization` (0.13.4+): what to
     /// draw inline in its place. Null for any other call. A host that does
     /// not draw visualizations shows the call as any other.

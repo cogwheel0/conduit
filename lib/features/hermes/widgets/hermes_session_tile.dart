@@ -56,6 +56,27 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
 import 'package:conduit_core/features/tailscale/services/tailscale_route_refused.dart'
     show connectionFailureKind;
 
+bool _isOpen(WidgetRef ref, HermesSessionSummary session) => ref.watch(
+  activeConversationProvider.select(
+    (chat) => chat?.id == '$kHermesSessionConversationIdPrefix${session.id}',
+  ),
+);
+
+/// The session is "in progress" when its run is the one currently streaming.
+bool _isGenerating(WidgetRef ref, HermesSessionSummary session) =>
+    ref.watch(hermesActiveSessionProvider) == session.id &&
+    ref.watch(isChatStreamingProvider);
+
+/// Whether [session] has its unread dot, on its row or on the closed project that
+/// holds it.
+bool watchHermesSessionUnread(WidgetRef ref, HermesSessionSummary session) =>
+    hermesSessionShowsUnread(
+      session,
+      selected: _isOpen(ref, session),
+      generating: _isGenerating(ref, session),
+      markingAll: ref.watch(hermesMarkAllReadProvider),
+    );
+
 /// A single Hermes session row, styled to match the chat conversation tiles —
 /// single-line title, selected highlight, and an in-progress spinner while a
 /// run is streaming. Shared by the Hermes sidebar tab and settings page.
@@ -64,16 +85,10 @@ class HermesSessionTile extends ConsumerWidget {
 
   final HermesSessionSummary session;
 
-  String get _localConversationId => 'local:hermes_${session.id}';
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selected =
-        ref.watch(activeConversationProvider)?.id == _localConversationId;
-    // The session is "in progress" when its run is the one currently streaming.
-    final isGenerating =
-        ref.watch(hermesActiveSessionProvider) == session.id &&
-        ref.watch(isChatStreamingProvider);
+    final selected = _isOpen(ref, session);
+    final isGenerating = _isGenerating(ref, session);
     final isOpening = ref.watch(hermesOpeningSessionIdProvider) == session.id;
 
     return ConduitContextMenu(
@@ -85,12 +100,7 @@ class HermesSessionTile extends ConsumerWidget {
         selected: selected,
         isLoading: isOpening,
         isGenerating: isGenerating,
-        unread: hermesSessionShowsUnread(
-          session,
-          selected: selected,
-          generating: isGenerating,
-          markingAll: ref.watch(hermesMarkAllReadProvider),
-        ),
+        unread: watchHermesSessionUnread(ref, session),
         onTap: () {
           closeSidebarDrawerIfOverlay(context);
           unawaited(openHermesSessionOnItsPage(context, session));

@@ -2,8 +2,10 @@
 //! channel is shown and closed when something else is.
 
 use conduit_components::theme::ConduitTheme;
+use conduit_daemon::RpcError;
+use futures::future::BoxFuture;
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, Context, Window, div};
+use gpui_kit::{AnyElement, App, Context, Entity, Window, div};
 
 use super::AreaPane;
 use crate::l10n::L10n;
@@ -89,8 +91,33 @@ fn close(pane: &mut AreaPane, cx: &mut Context<AreaPane>) {
     pane.channel_words.keep(id, words, active.as_deref(), cx);
 }
 
+/// Channel `id` of `account` was left or deleted: what was written in it goes along.
+pub fn forget(account: Option<String>, id: &str, cx: &mut App) {
+    let view = cx
+        .try_global::<crate::AppState>()
+        .and_then(|s| s.main_view.clone());
+    if let Some(view) = view {
+        let pane = view.read(cx).area_pane.clone();
+        pane.update(cx, |p, _| drop(p.channel_words.take(account, id)));
+    }
+}
+
+/// The app quits, or the account is left: what is written in channels and not stored
+/// yet, to wait for.
+pub fn keep_before_leaving(
+    pane: &Entity<AreaPane>,
+    cx: &mut App,
+) -> Vec<BoxFuture<'static, Result<(), RpcError>>> {
+    let pane = pane.read(cx);
+    let mut all = pane.channel_words.all();
+    all.extend(pane.channel.as_ref().map(|c| c.read(cx).words.clone()));
+    (all.iter())
+        .flat_map(|words| words.update(cx, |w, cx| w.keep_before_leaving(cx)))
+        .collect()
+}
+
 fn active_account(pane: &AreaPane, cx: &App) -> Option<String> {
-    pane.stores.accounts.read(cx).active().map(|a| a.id.clone())
+    pane.stores.accounts.read(cx).active_in_session()
 }
 
 /// The accounts changed: see [`KeptWords::follow_accounts`]. Not while their

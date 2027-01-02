@@ -1100,6 +1100,15 @@ pub fn store_on_quit(cx: &mut App) {
         };
         drafts = composer.update(cx, |c, cx| c.save_on_quit(&typed, cx));
     }
+    if let Some(view) = cx
+        .try_global::<AppState>()
+        .and_then(|s| s.main_view.clone())
+    {
+        let pane = view.read(cx).area_pane.clone();
+        drafts.extend(crate::views::panes::channels::keep_before_leaving(
+            &pane, cx,
+        ));
+    }
     if let Some((_, view)) = cx.try_global::<Desktop>().and_then(|d| d.quick_ask.clone()) {
         reads.extend(view.update(cx, |v, cx| v.leave_on_quit(cx)));
     }

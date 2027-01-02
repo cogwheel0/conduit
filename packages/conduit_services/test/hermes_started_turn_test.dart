@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:checks/checks.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart'
     show hermesApiServiceProvider;
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
@@ -14,6 +15,7 @@ import 'package:conduit_core/features/push/providers/push_providers.dart'
     show hermesSessionWatchWithoutPush;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:conduit_services/conduit_services.dart';
+import 'package:riverpod/riverpod.dart';
 import 'package:test/test.dart';
 
 import 'support/core.dart';
@@ -22,6 +24,16 @@ import 'support/window.dart';
 
 const _chat = 'local:hermes_stored-1';
 const _words = 'Which ferry goes first?';
+
+/// Whether Hermes runs on this computer.
+final _here = NotifierProvider<_Here, bool>(_Here.new);
+
+final class _Here extends Notifier<bool> {
+  @override
+  bool build() => true;
+
+  void leave() => state = false;
+}
 
 /// A turn that Hermes begins by itself in a chat that a window shows: a message that
 /// waited in its queue, or another device's.
@@ -34,6 +46,7 @@ void main() {
   late List<(String, Map<String, dynamic>)> told;
   late StreamController<(String, Map<String, dynamic>)> arrivals;
   late Future<void> Function() quit;
+  late void Function() moves;
   var seq = 0;
 
   void frame(
@@ -81,8 +94,12 @@ void main() {
     addTearDown(() => temporary.deleteSync(recursive: true));
     final runtime = await startTestCore(
       temporary,
-      overrides: hermesSessionWatchWithoutPush(),
+      overrides: [
+        ...hermesSessionWatchWithoutPush(),
+        hermesIsHereProvider.overrideWith((ref) => ref.watch(_here)),
+      ],
     );
+    moves = () => runtime.container.read(_here.notifier).leave();
     addTearDown(runtime.dispose);
     gateway = await FakeHermesGateway.start();
     addTearDown(gateway.close);
@@ -192,6 +209,45 @@ void main() {
     });
     subscribeWindow(events, turns, 'later', [_chat]);
     check(later.single['queuedHere']).equals(true);
+  });
+
+  test('is over, and a window that comes later hears where what it showed is now',
+      () async {
+    begins();
+    await event(ConduitEvents.turnDelta);
+    final call = {
+      'tool_id': 'call-1',
+      'name': 'desktop_preview',
+      'args': {'action': 'open', 'url': 'http://localhost:3000'},
+    };
+    frame('tool.start', payload: call);
+    frame(
+      'tool.complete',
+      payload: {
+        ...call,
+        'result': '{"success": true, "url": "http://localhost:3000"}',
+      },
+    );
+    frame('message.delta', payload: {'text': 'is on the board.'});
+    frame('message.complete', payload: {'text': 'The one is on the board.'});
+    frame('session.info', payload: {'running': false, 'pending': <Object?>[]});
+    await event(ConduitEvents.turnFinished);
+
+    String? toldTo(String window) {
+      String? place;
+      events.attach(window, (envelope) {
+        if (envelope.event != ConduitEvents.turnBlocks) return;
+        for (final block in TurnBlocks.fromJson(envelope.payload).blocks) {
+          place = block.hermesShown?.single.place.name ?? place;
+        }
+      });
+      subscribeWindow(events, turns, window, [_chat]);
+      return place;
+    }
+
+    check(toldTo('later')).equals('web');
+    moves();
+    check(toldTo('last')).equals('hermesComputer');
   });
 
   for (final stops in [true, false]) {

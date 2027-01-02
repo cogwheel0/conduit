@@ -308,6 +308,7 @@ pub fn block_header(block: &MessageBlockDto, l10n: &L10n, t: &ConduitTheme) -> O
         | MessageBlockKind::FollowUps
         | MessageBlockKind::MadeArtifacts
         | MessageBlockKind::MadeItems
+        | MessageBlockKind::HermesShown
         | MessageBlockKind::Unknown => return None,
     };
     let words = words.trim().to_string();
@@ -1571,7 +1572,10 @@ impl AssistantRow {
             }
             MessageBlockKind::MadeItems => made_item_chips(&key, i, block, &l10n, &t)?,
             // Drawn by the row itself.
-            MessageBlockKind::Sources | MessageBlockKind::FollowUps | MessageBlockKind::Unknown => {
+            MessageBlockKind::Sources
+            | MessageBlockKind::FollowUps
+            | MessageBlockKind::HermesShown
+            | MessageBlockKind::Unknown => {
                 return None;
             }
         })

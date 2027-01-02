@@ -55,7 +55,7 @@ Size _buttonWords(
       : Theme.of(context).textTheme.labelLarge ?? const TextStyle();
   final painter = TextPainter(
     text: TextSpan(
-      text: button.text,
+      text: button._shownText,
       style: platform
           .merge(AppTypography.standard)
           .copyWith(

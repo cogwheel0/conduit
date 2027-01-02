@@ -967,3 +967,125 @@ Future<String> _temporaryChatIdForSession(
       .remapIdInPlace(fromId: chatId, toId: renewedId);
   return renewedId;
 }
+
+/// Whether the server refused a request as one for a temporary chat that it doesn't
+/// have. It keeps nothing of such a request.
+bool _refusesTemporaryChat(Object error) =>
+    error is ChatCompletionHttpException &&
+    error.statusCode == 404 &&
+    error.detail.trim() == TemporaryChatUnavailable.serverDetail;
+
+/// [post]s from [session] for the temporary chat of [owner], and once more where the
+/// server refuses it ([_refusesTemporaryChat]).
+///
+/// It does that not only for a chat it has forgotten, but also where it doesn't know
+/// the session: one whose connection was replaced while the request was put together,
+/// or that is not signed in there (any more). So the second goes from a session that
+/// the server has just taken a sign-in of, and [owner] is the chat's id for it. A chat
+/// with no answer yet ([isFirst]) has nothing that the server could have lost: what it
+/// lacks, if that is refused too, is the connection.
+///
+/// [require] throws once the turn is not wanted any more. A Stop of the answer
+/// [messageId] between the two holds: nothing more is sent.
+Future<ChatCompletionSession> _postInTemporaryChat(
+  dynamic ref, {
+  required ApiService api,
+  required SocketService? socket,
+  required OpenWebUiCompletionOwner owner,
+  required String? session,
+  required String messageId,
+  required bool isFirst,
+  required void Function() require,
+  required Future<ChatCompletionSession> Function(String? session) post,
+}) async {
+  try {
+    return await post(session);
+  } catch (error) {
+    if (!_refusesTemporaryChat(error)) rethrow;
+    void requireWanted() {
+      if (api.sendStopped(messageId)) {
+        throw ChatCompletionStopped(
+          RequestOptions(path: '/api/chat/completions'),
+        );
+      }
+      require();
+    }
+
+    // Under way once more, until [post] takes it over with any Stop.
+    api.beginSend(messageId);
+    try {
+      final String? again;
+      try {
+        again = await _signedInSocketSessionId(socket);
+        requireWanted();
+        DebugLogger.log(
+          'temporary-chat-refused',
+          scope: 'chat/providers',
+          data: {'sentAgain': again != null, 'sameSession': again == session},
+        );
+        if (again == null) rethrow;
+        owner.chatId = await _temporaryChatIdForSession(
+          ref,
+          api: api,
+          chatId: owner.chatId,
+          sessionId: again,
+          unknownToServer: isFirst,
+        );
+        requireWanted();
+      } catch (_) {
+        api.endSend(messageId);
+        rethrow;
+      }
+      return await post(again);
+    } catch (error) {
+      if (isFirst && _refusesTemporaryChat(error)) {
+        throw const TemporaryChatNeedsConnectionException();
+      }
+      rethrow;
+    }
+  }
+}
+
+/// The session of [socket] once the server says that it is signed in; null where it
+/// doesn't within [_signInAgainLasts]. A connection that gives no answer is gone, and
+/// is made anew, once: unless this device is at work for the server on it, which would
+/// be lost with one that is only slow.
+Future<String?> _signedInSocketSessionId(SocketService? socket) async {
+  if (socket == null) return null;
+  final spent = clock.stopwatch()..start();
+  final first = await _ensureConnectedSocketSessionId(socket);
+  if (first == null) return null;
+  final taken = await socket.confirmSignIn();
+  final now = _connectedSocketSessionId(socket);
+  if (taken == true && now == first) return first;
+  if (taken == false) return null;
+  if (now == first) {
+    if (socket.isAtWorkForServer) return null;
+    await socket.connect(force: true);
+  }
+  final second = await _ensureConnectedSocketSessionId(
+    socket,
+    timeout: _signInAgainLasts - spent.elapsed,
+  );
+  if (second == null) return null;
+  final left = _signInAgainLasts - spent.elapsed;
+  final takenNow = await socket.confirmSignIn(
+    timeout: left > _signInAnswerLeast ? left : _signInAnswerLeast,
+  );
+  return takenNow == true && _connectedSocketSessionId(socket) == second
+      ? second
+      : null;
+}
+
+const _signInAgainLasts = Duration(milliseconds: 8400);
+
+/// A connection that is there at the last moment is asked all the same.
+const _signInAnswerLeast = Duration(seconds: 1);
+
+/// Whether nothing was answered in a chat with [messages] yet.
+bool _hasNoAnswer(Iterable<ChatMessage> messages) => !messages.any(
+  (message) =>
+      message.role == 'assistant' &&
+      message.error == null &&
+      message.content.trim().isNotEmpty,
+);

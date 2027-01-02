@@ -44,6 +44,8 @@ pub struct ArtifactsPane {
     stores: Stores,
     focus: FocusHandle,
     scroll: VirtualListScrollHandle,
+    /// The rows [`Self::scroll`] is for, and what they were asked for with.
+    rows: (Vec<String>, String, String),
     search: Entity<InputState>,
     search_task: Option<Task<()>>,
     /// The row the keys go to.
@@ -77,7 +79,10 @@ impl ArtifactsPane {
         let search = cx.new(|cx| InputState::new(window, cx));
         let mut account = stores.accounts.read(cx).scope_key();
         let subscriptions = vec![
-            cx.observe(&stores.artifacts, |_, _, cx| cx.notify()),
+            cx.observe(&stores.artifacts, |this, _, cx| {
+                this.hold_place(cx);
+                cx.notify();
+            }),
             cx.observe(&stores.session, |_, _, cx| cx.notify()),
             // Another account: what was typed goes, and the search waiting to
             // go with it.
@@ -114,14 +119,51 @@ impl ArtifactsPane {
             stores,
             focus: cx.focus_handle(),
             scroll: VirtualListScrollHandle::new(),
+            rows: Default::default(),
             search,
             search_task: None,
             chosen: None,
             asked: false,
             _subscriptions: subscriptions,
         };
+        this.hold_place(cx);
         this.show(cx);
         this
+    }
+
+    /// The list may have changed: at the very top it stays there, and shows what comes
+    /// in above; further down the first row in sight that is still there stays where it
+    /// is, as in the sidebar.
+    fn hold_place(&mut self, cx: &App) {
+        let rows = match &self.stores.artifacts.read(cx).list {
+            Some(list) => (
+                list.items.iter().map(|a| a.id.clone()).collect(),
+                list.query.clone(),
+                list.shown.clone(),
+            ),
+            None => Default::default(),
+        };
+        let was = std::mem::replace(&mut self.rows, rows);
+        let now = &self.rows;
+        let scrolled = -f32::from(self.scroll.offset().y);
+        if scrolled <= 0. || (&was.1, &was.2) != (&now.1, &now.2) {
+            return;
+        }
+        let first = (scrolled / ROW_HEIGHT) as usize;
+        let held = was.0.iter().enumerate().skip(first).find_map(|(ix, id)| {
+            let now = now.0.iter().position(|now| now == id)?;
+            // How much of it is above the edge is the first one's alone.
+            let above = match ix == first {
+                true => scrolled - first as f32 * ROW_HEIGHT,
+                false => 0.,
+            };
+            Some(now as f32 * ROW_HEIGHT + above)
+        });
+        if let Some(held) = held {
+            self.scroll
+                .base_handle()
+                .set_offset(gpui_kit::point(px(0.), px(-held)));
+        }
     }
 
     fn usable(&self, cx: &App) -> bool {
@@ -784,6 +826,50 @@ mod tests {
             s.list.as_ref().map(|l| l.items.len())
         };
         assert_eq!(stores.artifacts.read_with(vcx, |s, _| len(s)), Some(80));
+    }
+
+    /// One made elsewhere comes in above: seen where the list stands at its very top, and
+    /// further down without moving the row that is read.
+    #[gpui_kit::test]
+    fn a_new_one_shows_at_the_top_and_moves_nothing_further_down(cx: &mut TestAppContext) {
+        let daemon = chats();
+        let has = |from: usize| {
+            daemon.on::<methods::ArtifactsList>(move |_| Ok(rows(from, 60, false)));
+        };
+        has(10);
+        let (stores, _, pane, vcx) = bench(&daemon, cx);
+        let read_again = |from: usize, vcx: &mut VisualTestContext| {
+            has(from);
+            stores.artifacts.update(vcx, |a, cx| a.refresh(cx));
+            vcx.run_until_parked();
+            pane.read_with(vcx, |p, _| (p.rows.0[0].clone(), p.scroll.offset().y))
+        };
+        assert_eq!(read_again(9, vcx), ("a9".into(), px(0.)));
+        pane.update(vcx, |p, cx| {
+            let to = gpui_kit::point(px(0.), px(-(10. * ROW_HEIGHT + 7.)));
+            p.scroll.base_handle().set_offset(to);
+            cx.notify();
+        });
+        vcx.run_until_parked();
+        let held = px(-(12. * ROW_HEIGHT + 7.));
+        assert_eq!(read_again(7, vcx), ("a7".into(), held));
+
+        // The first in sight is taken away: the next one stands in its place, whole.
+        for (gone, top) in [(vec!["a19"], 12.), (vec!["a18", "a19", "a20", "a21"], 11.)] {
+            pane.update(vcx, |p, _| {
+                let to = gpui_kit::point(px(0.), held);
+                p.scroll.base_handle().set_offset(to);
+            });
+            let mut list = rows(7, 60, false);
+            let items = list["items"].as_array_mut().unwrap();
+            items.retain(|a| !gone.iter().any(|gone| a["id"] == *gone));
+            daemon.on::<methods::ArtifactsList>(move |_| Ok(list.clone()));
+            stores.artifacts.update(vcx, |a, cx| a.refresh(cx));
+            vcx.run_until_parked();
+            let at = pane.read_with(vcx, |p, _| p.scroll.offset().y);
+            assert_eq!(at, px(-(top * ROW_HEIGHT)), "{gone:?}");
+            read_again(7, vcx);
+        }
     }
 
     /// Opened from the list, a page stands beside it, and not beside a chat:

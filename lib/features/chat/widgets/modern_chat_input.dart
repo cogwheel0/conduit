@@ -5098,7 +5098,9 @@ class _ModernChatInputState extends ConsumerState<ModernChatInput>
                   autofocus: false,
                   minLines: 1,
                   maxLines: 8,
-                  textAlignVertical: TextAlignVertical.center,
+                  // Centred, a hint of several lines would hang down over the
+                  // buttons: it starts at the empty line.
+                  textAlignVertical: TextAlignVertical.top,
                   keyboardType: TextInputType.multiline,
                   textCapitalization: TextCapitalization.sentences,
                   textInputAction: TextInputAction.newline,

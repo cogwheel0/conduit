@@ -747,19 +747,25 @@ void main() {
       expect(inChannel().expand((c) => c.removed), [id]);
     });
 
-    test('a post answers its message, in a list here or not', () async {
-      final answer = channels.post(
-        const ChannelPost(
-          channelId: 'c1',
-          content: 'Rain on Sunday',
-          replyToId: 'm1',
-        ),
-      );
-      await pumpEventQueue();
-      expect(server.repliedTo, ['m1']);
-      server.posts.values.single.complete(stored('m9'));
-      await answer;
-    });
+    // Words that were kept can answer one that is in no list here.
+    for (final gone in [false, true]) {
+      test('a post answers its message, in a list here or not, '
+          '${gone ? 'and none where it is gone' : 'where it is there'}', () async {
+        if (gone) server.root = null;
+        final answer = channels.post(
+          const ChannelPost(
+            channelId: 'c1',
+            content: 'Rain on Sunday',
+            replyToId: 'm1',
+          ),
+        );
+        // It is asked for first.
+        await server.posted.future;
+        expect(server.repliedTo, [if (gone) null else 'm1']);
+        server.posts.values.single.complete(stored('m9'));
+        await answer;
+      });
+    }
 
     test('what was not sent comes with the newest page, goes out again as the same '
         'one, and stays away once it is let go of', () async {
@@ -1216,6 +1222,9 @@ final class _ThreadServer implements HttpClientAdapter {
   /// The posts, by their `temp_id`: null refuses one.
   final posts = <String, Completer<Object?>>{};
 
+  /// Once the first of them is there.
+  final posted = Completer<void>();
+
   /// What each post answers.
   final repliedTo = <Object?>[];
 
@@ -1233,7 +1242,9 @@ final class _ThreadServer implements HttpClientAdapter {
     if (options.path.endsWith('/messages/post')) {
       final id = (options.data as Map)['temp_id'] as String;
       repliedTo.add((options.data as Map)['reply_to_id']);
-      answer = await (posts[id] = Completer<Object?>()).future;
+      final post = posts[id] = Completer<Object?>();
+      if (!posted.isCompleted) posted.complete();
+      answer = await post.future;
     } else if (refusal case final refusal? when options.method != 'GET') {
       await refusal.future;
       answer = null;

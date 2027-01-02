@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart'
     show hermesConnectionIdentity;
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
@@ -142,6 +143,15 @@ final class HermesConnectionKey {
       if (saved.id == id) return saved.name;
     }
     return null;
+  }
+
+  /// Whether the Hermes of the saved connection with [identity] runs on this
+  /// computer; of one that isn't saved any more it isn't known.
+  bool isHere(String identity) {
+    final config = _container.read(hermesConfigProvider.notifier);
+    final owner = config.sessionOwners.ownerOf(identity, config.connections);
+    return owner != null &&
+        hermesIsHere(owner.baseUrl, onComputer: runsOnComputer);
   }
 
   /// What is kept here of the sessions' transcripts, by connection.

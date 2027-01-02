@@ -3140,7 +3140,7 @@ impl Render for SettingsView {
         let mut frame = SettingsWindow::new(tabs, selected.id(), SETTINGS_SIDEBAR)
             .title(l10n.desktop_settings_title())
             .page_title(self.tab.label(&l10n))
-            .scroll(self.scroll.handle.clone())
+            .scroll(self.scroll.showing(self.tab, window, cx))
             .search(search)
             .account(card)
             .empty(l10n.no_results())
@@ -3417,6 +3417,7 @@ fn search_terms(tab: Tab, l: &L10n) -> Vec<String> {
             l.voice_provider_title(),
             l.voice_barge_in(),
             l.voice_auto_send(),
+            l.voice_hold_to_talk(),
             l.voice_provider_connection(),
             l.desktop_silence_duration(),
             l.desktop_speech_engine(),
