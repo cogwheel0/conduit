@@ -91,6 +91,7 @@ enterSystemPrompt
 # Settings › Tailscale (features/settings_pages/tailscale_settings_pages.dart).
 copiedToClipboard
 errorMessage
+namedActionFailed
 retry
 tailscaleAddressCopied
 tailscaleAuthKeyHint

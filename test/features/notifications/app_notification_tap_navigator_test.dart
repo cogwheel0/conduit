@@ -563,7 +563,7 @@ void main() {
             nothing,
             (n) => n.openChat('c1'),
             null,
-            (l) => l.errorMessage,
+            (l) => l.appIntentUnableOpenChat,
           ),
           (
             'a temporary chat that is gone',

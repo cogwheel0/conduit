@@ -138,7 +138,11 @@ final class _NativeFolderPrompt extends _FolderChange {
       await api.updateFolder(latest.id, data: data);
     } catch (error) {
       return refused(
-        (l10n) => failedOrNotReached(l10n, error, l10n.errorMessage),
+        (l10n) => failedOrNotReached(
+          l10n,
+          error,
+          l10n.wordsNotSaved(l10n.systemPrompt),
+        ),
       );
     }
     var updated = latest.copyWith(data: data, updatedAt: DateTime.now());
@@ -183,7 +187,7 @@ final class _FolderEditing extends _FolderChange {
         (l10n) => folderFailedOrNotReached(
           l10n,
           error,
-          l10n.errorMessage,
+          l10n.namedActionFailed(l10n.editFolder),
           name: edit.name ?? _listed.name,
         ),
         action: (l10n) => l10n.editFolder,

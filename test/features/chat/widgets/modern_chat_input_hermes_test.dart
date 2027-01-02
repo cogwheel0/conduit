@@ -459,7 +459,7 @@ void main() {
           await tester.pumpAndSettle();
           final en = lookupAppLocalizations(const Locale('en'));
           expect(
-            find.text(en.errorMessage),
+            find.text(en.channelSendError),
             answer == 'refuses it' ? findsOneWidget : findsNothing,
           );
           expect(

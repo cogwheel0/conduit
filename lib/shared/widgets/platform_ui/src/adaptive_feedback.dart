@@ -19,6 +19,8 @@ import 'placeholder_caret_gap.dart';
 import 'popup_anchor.dart';
 import 'ios_text_magnifier.dart';
 
+part 'adaptive_notice_action.dart';
+
 enum AdaptiveSnackBarType { info, success, warning, error }
 
 class AdaptiveSnackBar {
@@ -266,7 +268,8 @@ class AdaptiveSnackBar {
         backgroundColor: background,
         action: action == null
             ? null
-            : SnackBarAction(
+            : _NoticeAction(
+                closes: persist,
                 label: action,
                 textColor: status?.onBase,
                 onPressed: () {

@@ -50,6 +50,7 @@
   "searchModels": "Modellen zoeken...",
   "searchFiles": "Bestanden zoeken...",
   "errorMessage": "Er is iets misgegaan. Probeer het opnieuw.",
+  "namedActionFailed": "“{action}” is niet gelukt. Probeer het opnieuw.",
   "closeButtonSemantic": "Sluiten",
   "loadingContent": "Inhoud laden",
   "noItems": "Geen items",

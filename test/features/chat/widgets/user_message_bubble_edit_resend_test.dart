@@ -601,7 +601,7 @@ void main() {
         final l10n = AppLocalizations.of(
           tester.element(find.byType(_Transcript)),
         )!;
-        check(find.text(l10n.errorMessage).evaluate()).isNotEmpty();
+        check(find.text(l10n.channelSendError).evaluate()).isNotEmpty();
         await tester.pumpWidget(const SizedBox.shrink());
         container.dispose();
         await tester.pump(const Duration(seconds: 10));

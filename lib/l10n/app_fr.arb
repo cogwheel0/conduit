@@ -50,6 +50,7 @@
   "searchModels": "Rechercher des modèles...",
   "searchFiles": "Rechercher des fichiers...",
   "errorMessage": "Une erreur s'est produite. Veuillez réessayer.",
+  "namedActionFailed": "« {action} » n'a pas fonctionné. Réessayez.",
   "closeButtonSemantic": "Fermer",
   "loadingContent": "Chargement du contenu",
   "noItems": "Aucun élément",

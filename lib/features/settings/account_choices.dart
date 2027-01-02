@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/services/native_sheet_hydration_service.dart';
 import '../../core/utils/current_localizations.dart';
+import '../../l10n/app_localizations.dart';
 import '../../core/utils/native_sheet_utils.dart';
 import 'settings_pages.dart';
 
@@ -27,7 +28,7 @@ class AccountChoices {
 
   /// The account the pages are of.
   final Object Function() owner;
-  final void Function() sayFailed;
+  final void Function(String Function(AppLocalizations l10n) message) sayFailed;
 
   // Each change has the number it joined the controller's queue with. An answer
   // to an older one leaves the page to the last.
@@ -74,7 +75,9 @@ class AccountChoices {
     final refused = !await taken;
     // Pressed again meanwhile: that press says how it ended.
     if (asked != owner() || number != _lastMemory) return;
-    if (refused) sayFailed();
+    if (refused) {
+      sayFailed((l10n) => l10n.namedActionFailed(l10n.memoryTitle));
+    }
     await _drawMemory();
   }
 
@@ -102,7 +105,7 @@ class AccountChoices {
     if (_promptShown) {
       await _drawPrompt();
     } else {
-      sayFailed();
+      sayFailed((l10n) => l10n.wordsNotSaved(l10n.yourSystemPrompt));
     }
   }
 

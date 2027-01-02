@@ -102,7 +102,7 @@ class SettingsController {
   late final _accountChoices = AccountChoices(
     ref: () => ref,
     owner: _controlOwner,
-    sayFailed: () => _sayFailed((l10n) => l10n.errorMessage),
+    sayFailed: _sayFailed,
   );
 
   late final _memoryPages = MemoryPages(
@@ -567,11 +567,15 @@ class SettingsController {
         case nativeAccountAutoSendId || nativeDeviceAutoSendId:
         case nativeAccountReadFinishedId || nativeDeviceReadFinishedId:
           if (value is! bool) return;
-          await setNativeVoiceSwitch(
-            ref.read,
-            event.id,
-            value,
-          ).onError((_, _) => _sayFailed((l10n) => l10n.errorMessage));
+          await setNativeVoiceSwitch(ref.read, event.id, value).onError(
+            (_, _) => _sayFailed(
+              (l10n) => l10n.namedActionFailed(switch (event.id) {
+                nativeAccountAutoSendId ||
+                nativeDeviceAutoSendId => l10n.voiceAutoSend,
+                _ => l10n.readFinishedAnswers,
+              }),
+            ),
+          );
           await _refreshNativeVoiceDetail();
         case 'tts-speed':
           final speed = double.tryParse('$value');
@@ -1013,7 +1017,7 @@ class SettingsController {
         // As the Flutter switch did: a switch that did not go through says
         // so.
         if (message == 'native-push-toggle-failed') {
-          _sayFailed((l10n) => l10n.errorMessage);
+          _sayFailed((l10n) => l10n.namedActionFailed(l10n.pushEnabledTitle));
         }
       },
     );
@@ -1053,7 +1057,7 @@ class SettingsController {
                 error: error,
                 stackTrace: stack,
               );
-              _sayFailed((l10n) => l10n.errorMessage);
+              _sayFailed((l10n) => l10n.namedActionFailed(l10n.pushResetKeys));
             })
             .whenComplete(() async {
               await hydration.hydrateDetail(
@@ -1094,7 +1098,7 @@ class SettingsController {
       );
       // The page is drawn again with whatever choice stands; it says the
       // one asked for did not go through.
-      _sayFailed((l10n) => l10n.errorMessage);
+      _sayFailed((l10n) => l10n.namedActionFailed(l10n.pushDeliveryTitle));
     }
     await hydration.hydrateDetail(NativeSheetRoutes.notificationSettings);
     return true;

@@ -271,7 +271,7 @@ extension _ComposerBusyControls on _ModernChatInputState {
                 composerDraftKey(origin)) {
           AdaptiveSnackBar.show(
             context,
-            message: why ?? AppLocalizations.of(context)!.errorMessage,
+            message: why ?? AppLocalizations.of(context)!.channelSendError,
             type: why == null
                 ? AdaptiveSnackBarType.error
                 : AdaptiveSnackBarType.warning,

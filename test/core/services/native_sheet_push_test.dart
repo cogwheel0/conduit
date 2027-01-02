@@ -706,7 +706,7 @@ void main() {
     await native.control('push-enabled', true);
 
     expect(
-      find.text('Something went wrong. Please try again.'),
+      find.text('“Push Notifications” didn\'t work. Try again.'),
       findsOneWidget,
     );
   });
@@ -799,7 +799,7 @@ void main() {
 
     expect(fake.calls, ['resetKeys']);
     expect(
-      find.text('Something went wrong. Please try again.'),
+      find.text('“Reset Push Keys” didn\'t work. Try again.'),
       findsOneWidget,
     );
     // The page is drawn again once the reset has run its course.
@@ -829,7 +829,7 @@ void main() {
       await native.control('push-delivery:fcm', true);
 
       expect(
-        find.text('Something went wrong. Please try again.'),
+        find.text('“Push Delivery” didn\'t work. Try again.'),
         findsOneWidget,
       );
     });

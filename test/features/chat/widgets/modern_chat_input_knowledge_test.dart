@@ -52,7 +52,7 @@ void main() {
 
   for (final (read, words) in [
     (true, 'No items to display'),
-    (false, 'Something went wrong. Please try again.'),
+    (false, 'Unable to load knowledge.'),
   ]) {
     testWidgets(
       'without a base to browse, says ${read ? 'that there is none' : 'that they could not be read'}',

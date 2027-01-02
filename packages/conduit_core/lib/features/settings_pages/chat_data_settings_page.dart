@@ -440,7 +440,15 @@ _Result _failure(String key, Object error) {
         _ when index != null => s.chatDataControlsImportBadEntry(index + 1),
         _ => s.chatDataControlsImportInvalid,
       },
-      _ => s.errorMessage,
+      _ => switch (key) {
+        'sync' => s.namedActionFailed(s.chatDataControlsSyncNow),
+        'restore' => s.namedActionFailed(s.chatDataControlsImport),
+        'archive' => s.namedActionFailed(s.chatDataControlsArchiveAll),
+        'unarchive' => s.namedActionFailed(s.chatDataControlsUnarchiveAll),
+        'unshare' => s.namedActionFailed(s.chatDataControlsUnshareAll),
+        'delete' => s.namedActionFailed(s.chatDataControlsDeleteAll),
+        _ => s.errorMessage,
+      },
     },
   );
 }

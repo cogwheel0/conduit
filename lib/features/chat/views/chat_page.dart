@@ -4585,7 +4585,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (outcome != ChatMessageDeleteOutcome.persistFailed || !mounted) return;
     AdaptiveSnackBar.show(
       context,
-      message: AppLocalizations.of(context)!.errorMessage,
+      message: l10n.namedActionFailed(l10n.delete),
       type: AdaptiveSnackBarType.error,
     );
   }

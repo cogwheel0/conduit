@@ -46,6 +46,7 @@
   "searchModels": "모델 검색...",
   "searchFiles": "파일 검색...",
   "errorMessage": "문제가 발생했습니다. 다시 시도해주세요.",
+  "namedActionFailed": "“{action}” 작업을 하지 못했습니다. 다시 시도하세요.",
   "closeButtonSemantic": "닫기",
   "loadingContent": "콘텐츠 로딩 중",
   "loadingShort": "로딩 중",

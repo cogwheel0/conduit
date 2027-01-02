@@ -732,7 +732,7 @@ class NativeSheetHydrationService {
                   // Over the picker, which has the row right as it opens again.
                   final l10n = currentAppLocalizations();
                   await bridge.presentAlert(
-                    title: l10n.errorMessage,
+                    title: l10n.failedToUpdatePin,
                     actions: [NativeSheetAlertAction('ok', l10n.ok)],
                   );
                 }

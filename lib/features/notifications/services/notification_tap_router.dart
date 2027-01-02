@@ -122,12 +122,15 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
     _showMessage(switch (why) {
       ChatGone.temporary => l10n.notificationTemporaryChatGone,
       ChatGone.deleted => l10n.notificationDeviceChatGone,
-      ChatGone.notLoaded => l10n.errorMessage,
+      ChatGone.notLoaded => l10n.appIntentUnableOpenChat,
     });
   }
 
   @override
-  void showError() => _showMessage(currentAppLocalizations().errorMessage);
+  void showError() {
+    final l10n = currentAppLocalizations();
+    _showMessage(l10n.namedActionFailed(l10n.accountsSwitch));
+  }
 
   @override
   Future<void> openServerChat(
@@ -169,7 +172,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
       case ChatOpenTry.overtaken:
         break;
       case ChatOpenTry.failed:
-        showError();
+        showChatGone(ChatGone.notLoaded);
     }
   }
 
@@ -252,7 +255,7 @@ class AppNotificationTapNavigator implements NotificationTapNavigator {
         // Only a chat kept on this device answers so.
         _showMessage(currentAppLocalizations().notificationDeviceChatGone);
       case NotificationSelectionAction.error:
-        showError();
+        showChatGone(ChatGone.notLoaded);
     }
   }
 

@@ -1142,7 +1142,11 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       }
       AdaptiveSnackBar.show(
         context,
-        message: l10n.errorMessage,
+        message: l10n.namedActionFailed(
+          muted
+              ? l10n.channelNotifyMentionsOnly
+              : l10n.channelNotifyAllMessages,
+        ),
         type: AdaptiveSnackBarType.error,
       );
     }

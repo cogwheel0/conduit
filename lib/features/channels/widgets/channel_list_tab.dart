@@ -203,7 +203,13 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
           )) {
         return;
       }
-      _showChannelActionError(l10n.errorMessage);
+      _showChannelActionError(
+        l10n.namedActionFailed(
+          muted
+              ? l10n.channelNotifyMentionsOnly
+              : l10n.channelNotifyAllMessages,
+        ),
+      );
     }
   }
 

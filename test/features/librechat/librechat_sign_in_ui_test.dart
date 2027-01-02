@@ -1132,7 +1132,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final l10n = lookupAppLocalizations(const Locale('en'));
-    expect(find.text(l10n.errorMessage), findsOneWidget);
+    expect(
+      find.text(l10n.namedActionFailed(l10n.accountsSwitch)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a switch confirmed after the row that asked went still runs', (

@@ -325,6 +325,13 @@
   "@errorMessage": {
     "description": "Generic error message for unexpected failures."
   },
+  "namedActionFailed": "“{action}” didn't work. Try again.",
+  "@namedActionFailed": {
+    "description": "Something didn't work, said where it can't be seen what that was: a notice after its menu, sheet or page is gone. {action} is the name of what was pressed, as its button or row has it, such as “Group by Project” or “Delete Memory”.",
+    "placeholders": {
+      "action": {"type": "String"}
+    }
+  },
   "closeButtonSemantic": "Close",
   "@closeButtonSemantic": {
     "description": "Accessible label for a generic Close button."

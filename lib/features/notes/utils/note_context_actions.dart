@@ -151,7 +151,7 @@ Future<void> copyNoteMarkdown(
     if (!context.mounted) return;
     AdaptiveSnackBar.show(
       context,
-      message: l10n.errorMessage,
+      message: l10n.namedActionFailed(l10n.copy),
       type: AdaptiveSnackBarType.error,
     );
     return;

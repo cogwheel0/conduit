@@ -53,6 +53,15 @@ String passwordChangeFailureText(Object error, AppLocalizations l10n) =>
     ? l10n.serverRedirectingHttps
     : l10n.errorMessage;
 
+/// That what was [pressed] didn't work.
+String _named(
+  BuildContext context,
+  String Function(AppLocalizations l10n) pressed,
+) {
+  final l10n = AppLocalizations.of(context)!;
+  return l10n.namedActionFailed(pressed(l10n));
+}
+
 /// The check that marks the account or connection in use.
 class ActiveCheckmark extends StatelessWidget {
   const ActiveCheckmark({super.key, required this.semanticLabel});
@@ -131,7 +140,7 @@ Future<bool> _useHermesConnection(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        AppLocalizations.of(context)!.errorMessage,
+        _named(context, (l10n) => l10n.hermesEnableTitle),
         isError: true,
       );
     }
@@ -152,7 +161,7 @@ Future<void> signOutOfAllAccounts(BuildContext context, WidgetRef ref) async {
     if (!context.mounted) return;
     UiUtils.showMessage(
       context,
-      AppLocalizations.of(context)!.errorMessage,
+      AppLocalizations.of(context)!.toolSignOutFailed,
       isError: true,
     );
   }
@@ -240,7 +249,7 @@ Future<OpenWebUiAccountChangeResult?> switchToSavedAccount(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        l10n.errorMessage,
+        l10n.namedActionFailed(l10n.accountsSwitch),
         isError: true,
       );
     }
@@ -518,7 +527,7 @@ Future<void> signOutOfSavedAccount(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        l10n.errorMessage,
+        l10n.toolSignOutFailed,
         isError: true,
       );
     }
@@ -581,7 +590,11 @@ Future<bool> _usePrimary(
     // An account gone by the time the switch ran (signed out of meanwhile)
     // says so; a reply the user chose not to stop is answer enough.
     if (result == PrimarySwitchResult.unknownAccount && context.mounted) {
-      UiUtils.showMessage(context, l10n.errorMessage, isError: true);
+      UiUtils.showMessage(
+        context,
+        l10n.namedActionFailed(l10n.accountsSwitch),
+        isError: true,
+      );
     }
     return result == PrimarySwitchResult.done;
   } on AccountChangeSuperseded {
@@ -596,7 +609,7 @@ Future<bool> _usePrimary(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        l10n.errorMessage,
+        l10n.namedActionFailed(l10n.accountsSwitch),
         isError: true,
       );
     }
@@ -667,7 +680,7 @@ Future<void> signOutOfLibreChatAccount(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        l10n.errorMessage,
+        l10n.toolSignOutFailed,
         isError: true,
       );
     }
@@ -706,7 +719,7 @@ Future<void> removeUnreadLibreChatAccount(
     if (context.mounted) {
       UiUtils.showMessage(
         context,
-        AppLocalizations.of(context)!.errorMessage,
+        _named(context, (l10n) => l10n.browserSignInRemove),
         isError: true,
       );
     }

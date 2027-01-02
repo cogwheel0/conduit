@@ -133,6 +133,7 @@
   "@errorMessage": {
     "description": "Generic error message for unexpected failures."
   },
+  "namedActionFailed": "「{action}」はうまくいきませんでした。もう一度お試しください。",
   "closeButtonSemantic": "閉じる",
   "@closeButtonSemantic": {
     "description": "Accessible label for a generic Close button."

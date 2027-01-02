@@ -130,7 +130,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       if (!mounted) return;
       UiUtils.showMessage(
         context,
-        AppLocalizations.of(context)!.errorMessage,
+        AppLocalizations.of(context)!.failedToUpdatePin,
         isError: true,
       );
     }
@@ -168,7 +168,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       if (!mounted) return;
       AdaptiveSnackBar.show(
         context,
-        message: l10n.errorMessage,
+        message: l10n.namedActionFailed(modelControlTitle(l10n, control)),
         type: AdaptiveSnackBarType.error,
       );
     }
@@ -244,7 +244,7 @@ class ModelSelectorSheetState extends ConsumerState<ModelSelectorSheet> {
       if (!mounted) return;
       AdaptiveSnackBar.show(
         context,
-        message: l10n.errorMessage,
+        message: l10n.namedActionFailed(l10n.reasoningEffort),
         type: AdaptiveSnackBarType.error,
       );
     }

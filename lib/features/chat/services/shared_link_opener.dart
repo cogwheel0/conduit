@@ -215,7 +215,7 @@ void _sayWhyNot(
         again: true,
       );
     case SharedLinkOpening.failed:
-      say(l10n.errorMessage, again: true);
+      say(l10n.openWebUiElicitationOpenLinkFailed, again: true);
     case SharedLinkOpening.opened ||
         SharedLinkOpening.canceled ||
         SharedLinkOpening.noAccount ||
