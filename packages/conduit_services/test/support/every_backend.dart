@@ -33,6 +33,7 @@ import 'core.dart';
 import 'fake_hermes_server.dart';
 import 'fake_librechat_chat.dart';
 import 'fake_owui_auth_server.dart';
+import 'online.dart';
 import 'scripted_openai.dart';
 import 'until.dart';
 
@@ -71,6 +72,9 @@ final class EveryBackend {
   /// Whether chats of Direct connections stay on this device; else they are the
   /// account's.
   final bool directHere;
+
+  /// Whether the test says what can be reached ([SetOnline]).
+  bool saysOnline = false;
 
   final Directory folder;
   final preferences = InMemoryKeyValueStore();
@@ -126,10 +130,12 @@ final class EveryBackend {
   static Future<EveryBackend> start({
     bool directHere = true,
     bool mac = false,
+    bool saysOnline = false,
     void Function(Map<Backend, FakeOwuiAuthServer> owuis)? before,
   }) async {
     final folder = Directory.systemTemp.createTempSync('every-backend');
-    final it = EveryBackend._(folder, directHere, mac);
+    final it = EveryBackend._(folder, directHere, mac)
+      ..saysOnline = saysOnline;
     await it._servers();
     before?.call(it.owuis);
     await it.startApp();
@@ -268,6 +274,7 @@ final class EveryBackend {
       folder,
       preferences: preferences,
       secureStore: secrets,
+      overrides: [if (saysOnline) onlineIsTheTests],
     );
     events = EventBus();
     holdAppChat(runtime);

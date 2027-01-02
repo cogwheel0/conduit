@@ -486,7 +486,8 @@ impl ChatPane {
                         let folder = navigation.read(cx).new_chat_folder().map(str::to_string);
                         this.composer_store.update(cx, |c, cx| {
                             if c.new_chat_folder() == folder.as_deref() {
-                                c.look_for_model(cx)
+                                c.look_for_model(cx);
+                                c.ask_default_again(cx);
                             }
                         });
                     }
@@ -9342,9 +9343,11 @@ mod tests {
             vcx.run_until_parked();
             assert_eq!(shown(vcx).as_deref(), Some("off"));
             // And the servers' lists, where the daemon finds them old.
+            let mut asked = daemon.calls::<methods::ModelsRefresh>();
+            asked.retain(|call| call["newChat"] != true);
             assert_eq!(
-                daemon.calls::<methods::ModelsRefresh>(),
-                [serde_json::json!({"asked": false, "wait": false})]
+                asked,
+                [serde_json::json!({"asked": false, "wait": false, "newChat": false})]
             );
         }
 

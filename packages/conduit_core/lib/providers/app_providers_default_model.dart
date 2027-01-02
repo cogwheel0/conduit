@@ -120,6 +120,44 @@ bool _pickedElsewhere(Ref ref) =>
     ref.read(isManualModelSelectionProvider) &&
     (ref.read(reviewerModeProvider) || !chatOwnsSelection(ref.container.read));
 
+/// The default that the account's server names now, while the answer still [counts].
+Future<Model?> _askServersDefault(
+  ChatModelRead read,
+  ApiService api,
+  bool Function() counts,
+) async {
+  // The first list of a session is read behind it: one answer serves all.
+  final availableModels = await read(modelsProvider.future);
+  if (!counts()) return null;
+  final justRead = await read(
+    modelsProvider.notifier,
+  ).serverModelsJustRead();
+  if (!counts()) return null;
+  // Unread, the account's own setting can still name a Direct model.
+  var models = const <Model>[];
+  (Object, StackTrace)? unread;
+  try {
+    models = [
+      for (final model in justRead ?? await api.getModels())
+        if (!model.isHidden) model,
+    ];
+  } catch (error, stackTrace) {
+    unread = (error, stackTrace);
+  }
+  if (!counts()) return null;
+  final serverDefault = await api.getDefaultModel(listed: models);
+  if (!counts()) return null;
+  if (serverDefault == null || serverDefault.isEmpty) return null;
+  final directResolved = read(
+    directModelRegistryProvider,
+  ).resolveOpenWebUiWireModel(availableModels, serverDefault);
+  if (directResolved != null) return directResolved;
+  if (unread case (final error, final stackTrace)?) {
+    Error.throwWithStackTrace(error, stackTrace);
+  }
+  return resolveSafeRemoteDefaultModel(models, serverDefault);
+}
+
 /// Whether nothing else was selected since [selected]. What the open chat
 /// uses changes by itself, and does not concern the default.
 bool _selectionStands(Ref ref, Model? selected) =>
@@ -554,42 +592,9 @@ Future<Model?> _resolveDefaultModel(Ref ref) async {
       bool counts() =>
           answers.asksTheSame(authenticatedOwnershipSnapshot, isFrom);
       final read = ref.container.read;
-      Future<Model?> resolveServerDefault() async {
-        // The first list of a session is read behind it: one answer serves all.
-        final availableModels = await read(modelsProvider.future);
-        if (!counts()) return null;
-        final justRead = await read(
-          modelsProvider.notifier,
-        ).serverModelsJustRead();
-        if (!counts()) return null;
-        // Unread, the account's own setting can still name a Direct model.
-        var models = const <Model>[];
-        (Object, StackTrace)? unread;
-        try {
-          models = [
-            for (final model in justRead ?? await api.getModels())
-              if (!model.isHidden) model,
-          ];
-        } catch (error, stackTrace) {
-          unread = (error, stackTrace);
-        }
-        if (!counts()) return null;
-        final serverDefault = await api.getDefaultModel(listed: models);
-        if (!counts()) return null;
-        if (serverDefault == null || serverDefault.isEmpty) return null;
-        final directResolved = read(
-          directModelRegistryProvider,
-        ).resolveOpenWebUiWireModel(availableModels, serverDefault);
-        if (directResolved != null) return directResolved;
-        if (unread case (final error, final stackTrace)?) {
-          Error.throwWithStackTrace(error, stackTrace);
-        }
-        return resolveSafeRemoteDefaultModel(models, serverDefault);
-      }
-
       // Stay inside the host's five-second default resolution window when
       // a cached choice is available and any server lookup stalls.
-      final lookup = resolveServerDefault().then((model) {
+      final lookup = _askServersDefault(read, api, counts).then((model) {
         return model != null && counts() && answers.hears(question, model)
             ? model
             : null;

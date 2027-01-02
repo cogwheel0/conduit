@@ -11533,7 +11533,8 @@ const Map<String, String> protocolGoldens = <String, String>{
   'refreshModels': r'''
 {
   "asked": true,
-  "wait": true
+  "wait": true,
+  "newChat": false
 }''',
 
   'setModelPinned': r'''

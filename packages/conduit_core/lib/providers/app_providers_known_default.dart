@@ -433,6 +433,49 @@ final class _DefaultAnswers {
     return true;
   }
 
+  Future<bool>? _asksAgain;
+
+  /// [askServersDefaultAgain], once at a time.
+  Future<bool> askAgain() =>
+      _asksAgain ??= _askAgain().whenComplete(() => _asksAgain = null);
+
+  Future<bool> _askAgain() async {
+    final read = _ref.container.read;
+    final api = read(apiServiceProvider);
+    final listed = read(modelsProvider).value;
+    if (api == null ||
+        listed == null ||
+        !_signedInWithClient(read) ||
+        !read(isOnlineProvider) ||
+        read(preferredBackendProvider) == PreferredBackend.direct ||
+        read(primaryAccountKindProvider) == PrimaryAccountKind.libreChat ||
+        newChatsDefault(read, listed) != null ||
+        // It is on its way already.
+        read(defaultModelProvider).isLoading) {
+      return false;
+    }
+    final owner = captureOpenWebUiCacheOwnership(_ref, api: api);
+    final isFrom = _defaultIsFrom(read);
+    bool counts() => asksTheSame(owner, isFrom);
+    if (!counts()) return false;
+    final question = ask();
+    String? known() => knownDefaultModel(read)?.id;
+    final before = known();
+    try {
+      final model = await _askServersDefault(read, api, counts);
+      if (model == null || !counts() || !hears(question, model)) return false;
+      apply(question, model, counts);
+    } on Object catch (error) {
+      DebugLogger.warning(
+        'default-not-asked-again',
+        scope: 'models/default',
+        data: {'errorType': error.runtimeType.toString()},
+      );
+      return false;
+    }
+    return known() != before;
+  }
+
   /// Whether the default would still be asked for the same account and from the
   /// same settings.
   bool asksTheSame(OpenWebUiCacheOwnershipSnapshot? owner, Object isFrom) =>
@@ -480,3 +523,10 @@ final class _DefaultAnswers {
 }
 
 final _defaultAnswersProvider = Provider(_DefaultAnswers.new);
+
+/// Asks the account's server once more which model is its default, as a new chat
+/// starts: an administrator can have named another since. What is known of it stands
+/// meanwhile, and a model somebody picked stays. Whether another one is known by then;
+/// nothing is asked where a Default Model is set, which comes first.
+Future<bool> askServersDefaultAgain(ChatModelRead read) =>
+    read(_defaultAnswersProvider).askAgain();
