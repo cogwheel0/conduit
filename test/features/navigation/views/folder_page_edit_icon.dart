@@ -85,9 +85,7 @@ void _editIconTests() {
     final field = find.byKey(const ValueKey<String>('folder-edit-name-field'));
     await tester.enterText(field, '');
     await tester.pumpAndSettle();
-    while (tester.takeException() != null) {
-      // The page beneath, in the test font's wide letters.
-    }
+    expect(tester.takeException(), isNull);
     final hints = find.descendant(of: field, matching: find.text('Folder Name'));
     final heights = [for (final it in hints.evaluate()) it.size!.height]..sort();
     // Two lines of the test font: it isn't cut at the end of the first.
