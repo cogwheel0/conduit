@@ -66,6 +66,35 @@ Future<core.Model?> fallbackModel(
   return automaticModel(container.read, listed);
 }
 
+/// The model a new chat in one of the account's folders starts on, where the folder
+/// has none of its own: the Default Model, else the one picked last, else the account's
+/// default. The one picked last may have been in another chat, with another service:
+/// that one is no choice for a chat of the account's. Null while no model is listed.
+Future<core.Model?> folderChatsModel(ProviderContainer container) async {
+  final List<core.Model> listed;
+  try {
+    listed = await readSettled(
+      container,
+      modelsProvider.future,
+    ).timeout(_defaultModelWait);
+  } on Object {
+    return null;
+  }
+  bool isAccounts(core.Model? model) =>
+      model != null &&
+      ModelService.of(model).isOpenWebUi &&
+      !isTerminalAgentModel(model) &&
+      listed.any((one) => one.id == model.id);
+  if (newChatsDefault(container.read, listed) case final set?) return set;
+  final last = container.read(selectedModelProvider);
+  if (isAccounts(last)) return last;
+  // It is the one picked last, too, while there is one.
+  final asked = await _accountDefault(container);
+  return newChatsDefault(container.read, listed) ??
+      (isAccounts(asked) ? asked : null) ??
+      automaticModel(container.read, listed.where(isAccounts));
+}
+
 bool _sameInputs(_ModelInputs a, _ModelInputs b) =>
     identical(a.pick, b.pick) &&
     identical(a.selected, b.selected) &&

@@ -26,6 +26,7 @@ import 'package:riverpod/riverpod.dart';
 
 import 'event_bus.dart';
 import 'folder_action_refusal.dart';
+import 'models_service.dart' show folderChatsModel;
 import 'openwebui_answers.dart';
 import 'settled.dart';
 
@@ -272,9 +273,19 @@ final class FolderSettingsService {
         patience: kFolderModelWait,
       ),
     );
+    // Named here, or the window goes by what was picked last in any chat.
+    final instead = resolved.usable.isEmpty
+        ? await asOpenWebUiSession(
+            "the account's model was read",
+            () => folderChatsModel(_container),
+          )
+        : null;
     return FolderDraftModel(
       folderId: folderId,
-      modelIds: <String>[for (final model in resolved.usable) model.id],
+      modelIds: <String>[
+        for (final model in resolved.usable) model.id,
+        ?instead?.id,
+      ],
       missing: resolved.missing,
       compare: resolved.compare,
       comparisonFallback: resolved.comparisonFallback,
