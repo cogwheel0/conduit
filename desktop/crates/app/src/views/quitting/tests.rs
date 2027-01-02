@@ -541,7 +541,7 @@ fn signing_out_asks_about_typed_words(cx: &mut TestAppContext) {
     assert_eq!(loses(signs_out, vcx), Some(a.clone()));
 
     // The workspace's alone, as after a switch.
-    vcx.update(|_, cx| kept::forget(Some(&a), cx));
+    vcx.update(|_, cx| kept::forget(|id| id == a, cx));
     let signs_out = AccountChange::Remove {
         account_id: a.clone(),
     };

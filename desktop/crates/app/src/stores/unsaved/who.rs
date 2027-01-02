@@ -117,6 +117,13 @@ pub struct Who {
     unknown: Vec<Typist>,
 }
 
+impl Who {
+    /// The accounts that somebody was known to have.
+    pub(super) fn scopes(&self) -> impl Iterator<Item = &String> {
+        self.of.keys()
+    }
+}
+
 fn look(accounts: &AccountsStore, cx: &App) -> (Typist, Option<Last>) {
     let scope = accounts.scope_in_session();
     let who = &accounts.who;
