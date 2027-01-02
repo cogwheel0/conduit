@@ -12,7 +12,8 @@ import '../models/terminal_models.dart';
 /// and a terminal there still answers the app, but a message that names one fails.
 final ownConnectionsRemovedProvider = Provider<bool>((ref) {
   final api = ref.watch(apiServiceProvider);
-  final config = settledServerAnswer(ref.watch(backendConfigProvider));
+  // Also while it is read again: a server takes them back only with an older version.
+  final config = ref.watch(backendConfigProvider).value;
   return api != null &&
       config != null &&
       config.serverId == api.serverConfig.id &&
