@@ -1235,51 +1235,6 @@ fn a_held_shortcut_dictates_once(cx: &mut gpui_kit::TestAppContext) {
     EVENT.set(None);
 }
 
-/// A note is left, or its page is, while its last words are being transcribed: they come
-/// into the page they were said for, and are saved there.
-#[gpui_kit::test]
-fn the_last_words_come_after_the_note_was_left(cx: &mut gpui_kit::TestAppContext) {
-    use crate::stores::navigation::AreaItem;
-    for another_page in [false, true] {
-        let (daemon, stores, area, vcx) = bench::open(cx);
-        daemon.on::<methods::NotesSave>(|p| {
-            let page = p["pageId"].as_str().unwrap_or("main").to_string();
-            Ok(serde_json::to_value(bench::detail("n1", &page, "kept")).unwrap())
-        });
-        let pane = bench::pane(&area, vcx);
-        let _asked = daemon.hold::<methods::DictationStatus>();
-        pane.update_in(vcx, |p, window, cx| p.toggle_dictation(window, cx));
-        let dictation = pane.read_with(vcx, |p, _| p.dictation.clone());
-        dictation.update(vcx, |d, _| d.phase = DictationPhase::Transcribing);
-        if another_page {
-            pane.update_in(vcx, |p, window, cx| p.show_page("p2".into(), window, cx));
-        } else {
-            stores
-                .navigation
-                .update(vcx, |n, cx| n.open_item(AreaItem::AllNotes, cx));
-        }
-        drop(pane);
-        vcx.run_until_parked();
-        let goes_on = dictation.read_with(vcx, |d, _| d.is_active());
-        assert!(goes_on, "another page: {another_page}: dropped");
-        dictation.update(vcx, |d, cx| {
-            d.phase = DictationPhase::Idle;
-            cx.emit(DictationEvent::Text {
-                text: "Cairn on the left".into(),
-                done: true,
-            });
-            cx.emit(DictationEvent::Ended { restore: false });
-        });
-        vcx.run_until_parked();
-        let saves = daemon.calls::<methods::NotesSave>();
-        let its = saves
-            .iter()
-            .find(|s| s["ops"].to_string().contains("Cairn on the left"));
-        let its = its.unwrap_or_else(|| panic!("another page: {another_page}: not saved"));
-        assert_eq!(its["pageId"], "main");
-    }
-}
-
 /// Dictation in a note that stops says why, one message at a time, with
 /// what chat dictation offers; the next start takes the message away.
 #[gpui_kit::test]

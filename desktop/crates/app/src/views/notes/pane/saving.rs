@@ -357,6 +357,7 @@ impl NotePane {
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
+        self.page_change = None;
         self.stop_enhancing(cx);
         // A pane whose save is still out stays alive a while after it is
         // left: its recording stops now, not when the pane goes.
