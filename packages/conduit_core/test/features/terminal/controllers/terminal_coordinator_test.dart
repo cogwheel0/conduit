@@ -357,6 +357,7 @@ void main() {
         box,
         's-2',
         sessionScopeId: any(named: 'sessionScopeId'),
+        elsewhere: false,
       ),
     ).called(1);
   });

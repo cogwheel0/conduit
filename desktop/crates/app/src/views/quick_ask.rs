@@ -322,7 +322,10 @@ impl QuickAskView {
             _subscriptions: subscriptions,
         };
         (this.subscribe_hook())(None, cx);
-        this.composer_store.update(cx, |c, cx| c.refresh_models(cx));
+        this.composer_store.update(cx, |c, cx| {
+            c.refresh_models(cx);
+            c.ask_default_again(cx);
+        });
         this.file_new_chat(cx);
         this.sync_offline(cx);
         this

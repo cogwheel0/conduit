@@ -5087,6 +5087,9 @@ impl ComposerStore {
         }
         cx.emit(ComposerEvent::DraftSwitched);
         self.looks_for_model = !opened;
+        if !opened {
+            self.ask_default_again(cx);
+        }
         // The chat's coding agents, whether it is one's (Regenerate and
         // Edit follow it) and the agent it was saved with are the new
         // chat's. Asked even while the first list is on its way: that one
@@ -5398,6 +5401,7 @@ impl ComposerStore {
         self.end_page();
         self.follow_chat(None, cx);
         self.follow_model_options(cx);
+        self.ask_default_again(cx);
     }
 
     /// [`Self::clear_message`] for a message that goes unsent: the daemon

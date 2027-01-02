@@ -1494,6 +1494,7 @@
   "channelMessageDeleteTitle": "Dit bericht verwijderen?",
   "channelMessageDeleteConfirm": "Het wordt voor iedereen in het kanaal verwijderd.",
   "channelMessageDeleteConfirmThread": "Het wordt voor iedereen in het kanaal verwijderd, samen met de thread.",
+  "channelMessageDeleted": "Bericht verwijderd",
   "channelLoadError": "Kanalen konden niet worden geladen",
   "channelSendError": "Bericht kon niet worden verzonden",
   "channelDeleted": "Dit kanaal is verwijderd",

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:conduit_core/features/librechat/models/librechat_prompts.dart';
 import 'package:conduit_core/utils/prompt_variable_parser.dart';
 
@@ -22,14 +24,10 @@ final class LibreChatPromptForm {
       }
       // LibreChat's choices are suggestions: any answer may be typed. The
       // field is text, prefilled with the first choice, with the choices
-      // offered under it. The dialog reads them as a list split at commas, so
-      // a choice with a comma or quote in it is named in the hint instead.
+      // offered under it.
       final options = variable.options
           .where((option) => option.isNotEmpty)
           .toList(growable: false);
-      final suggestible =
-          options.isNotEmpty &&
-          options.every((option) => !option.contains(RegExp('[,"]')));
       fields[variable.token] = PromptVariable(
         fullMatch: '{{${variable.token}}}',
         name: name,
@@ -37,8 +35,7 @@ final class LibreChatPromptForm {
         // Optional, as on LibreChat: a blank left unanswered stays in the
         // prompt, to fill in before sending.
         properties: {
-          if (suggestible)
-            'options': '[${options.map((option) => '"$option"').join(',')}]',
+          if (options.isNotEmpty) 'options': jsonEncode(options),
           if (options.isNotEmpty) 'default': options.first,
           if (options.isNotEmpty) 'placeholder': options.join(' | '),
         },

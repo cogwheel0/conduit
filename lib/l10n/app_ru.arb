@@ -1508,6 +1508,7 @@
   "channelMessageDeleteTitle": "Удалить это сообщение?",
   "channelMessageDeleteConfirm": "Оно будет удалено у всех в канале.",
   "channelMessageDeleteConfirmThread": "Оно будет удалено у всех в канале вместе со своей веткой.",
+  "channelMessageDeleted": "Сообщение удалено",
   "channelLoadError": "Не удалось загрузить каналы",
   "channelSendError": "Не удалось отправить сообщение",
   "channelDeleted": "Этот канал был удалён",

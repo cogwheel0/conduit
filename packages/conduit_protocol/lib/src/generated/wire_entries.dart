@@ -692,7 +692,7 @@ const Map<String, int> wireEntries = <String, int>{
   'dto RecordingStarted': 0x77a0d4a9c73c,
   'dto RecordingTarget': 0x0440612bc335,
   'dto RecordingTranscribe': 0x576750058bb8,
-  'dto RefreshModels': 0x430d73deee75,
+  'dto RefreshModels': 0x6212c1b7b140,
   'dto RegenerateTurn': 0x090d4b83494e,
   'dto ReleaseNoteBullet': 0xfdef94f13920,
   'dto ReleaseNoteDto': 0x9dee014747c9,

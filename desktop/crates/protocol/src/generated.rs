@@ -15663,8 +15663,8 @@ pub struct ModelSection {
     pub ids: Vec<String>,
 }
 
-/// Params for `models.refresh`, for a picker that opens, for Sync Now and for a
-/// message without a model. `models.changed` tells what the reading brought.
+/// Params for `models.refresh`, for a picker that opens, for Sync Now, for New Chat and
+/// for a message without a model. `models.changed` tells what the reading brought.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshModels {
@@ -15676,6 +15676,11 @@ pub struct RefreshModels {
     /// be, five seconds later at most; otherwise at once.
     #[serde(default)]
     pub wait: bool,
+    /// A new chat starts: only the account's server is asked, and only for its default
+    /// model. Nothing is, where a Default Model is set. Answered at once, also with
+    /// `wait`.
+    #[serde(default)]
+    pub new_chat: bool,
 }
 
 /// Params for `models.setPinned`.
@@ -36467,7 +36472,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x77a0d4a9c73c, // dto RecordingStarted
     0x0440612bc335, // dto RecordingTarget
     0x576750058bb8, // dto RecordingTranscribe
-    0x430d73deee75, // dto RefreshModels
+    0x6212c1b7b140, // dto RefreshModels
     0x090d4b83494e, // dto RegenerateTurn
     0xfdef94f13920, // dto ReleaseNoteBullet
     0x9dee014747c9, // dto ReleaseNoteDto

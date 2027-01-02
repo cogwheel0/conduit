@@ -100,3 +100,8 @@ test only once they have finished.
 
 Tests use `flutter_test` or `package:test`, `package:checks` for assertions,
 and `mocktail` for mocks.
+
+In `verify` and `when`, name a parameter that has a default if the app passes
+it. Left out, it is `null` in place of the default when the file is the first
+one compiled in a run, a fault of Dart's compiler. The test then fails on GitHub
+now and then, and here only with `.dart_tool/test` empty.

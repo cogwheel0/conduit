@@ -15,8 +15,8 @@ pub fn told(stores: &Stores, tab: Tab, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use conduit_protocol::methods;
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use conduit_protocol::{ErrorCode, methods};
+    use gpui_kit::{AppContext as _, Focusable as _, TestAppContext};
 
     use super::*;
     use crate::stores::accounts::tests::{account, list};
@@ -34,6 +34,13 @@ mod tests {
         daemon.on::<methods::SettingsSetAccount>(move |_| Err(refusal()));
         daemon.on::<methods::SettingsSetModelPrompt>(move |_| Err(refusal()));
         daemon.on::<methods::ProfileSetImage>(move |_| Err(refusal()));
+        daemon.on::<methods::ProfileVariables>(|_| Ok(serde_json::json!({"variables": []})));
+        daemon.on::<methods::ProfileVariablesUpdate>(|_| {
+            let mut at_fault = conduit_daemon::RpcError::new(ErrorCode::InvalidParams);
+            at_fault.args.insert("reason".into(), "name".into());
+            at_fault.args.insert("row".into(), "0".into());
+            Err(at_fault)
+        });
         daemon.on::<methods::SettingsModelPrompt>(|p| {
             Ok(serde_json::json!({
                 "modelId": p["modelId"], "editable": true, "writable": true, "prompt": "Old",
@@ -56,16 +63,25 @@ mod tests {
         let (view, vcx) = cx.add_window_view(move |window, cx| {
             SettingsView::new(settings, s, Tab::Personalization, window, cx)
         });
-        let mut told = 0;
-        for page in [Tab::Personalization, Tab::Chats, Tab::Profile] {
+        for (page, variables) in [
+            (Tab::Personalization, false),
+            (Tab::Chats, false),
+            (Tab::Profile, false),
+            (Tab::Profile, true),
+        ] {
             for now in [page, Tab::Language] {
                 let held = (
                     daemon.hold::<methods::SettingsSetAccount>(),
                     daemon.hold::<methods::SettingsSetModelPrompt>(),
                     daemon.hold::<methods::ProfileSetImage>(),
+                    daemon.hold::<methods::ProfileVariablesUpdate>(),
                 );
-                view.update_in(vcx, |v, window, cx| {
+                let rows = view.update_in(vcx, |v, window, cx| {
                     v.show_tab(page, cx);
+                    v.profile_pane(window, cx)
+                });
+                vcx.run_until_parked();
+                view.update_in(vcx, |v, window, cx| {
                     match page {
                         Tab::Personalization => {
                             let pane = v.personalization_pane(window, cx);
@@ -78,19 +94,27 @@ mod tests {
                                 p.save_prompt(cx);
                             });
                         }
-                        _ => {
-                            let pane = v.profile_pane(window, cx);
-                            pane.update(cx, |p, cx| p.set_photo(Photo::Initials, cx));
-                        }
+                        _ if variables => rows.update(cx, |p, cx| {
+                            if p.variables.rows.is_empty() {
+                                p.add_variable(window, cx);
+                            }
+                            p.save_with_variables(None, window, cx);
+                        }),
+                        _ => rows.update(cx, |p, cx| p.set_photo(Photo::Initials, cx)),
                     }
+                    v.rest_focus(window, cx);
                 });
                 vcx.run_until_parked();
                 view.update(vcx, |v, cx| v.show_tab(now, cx));
                 drop(held);
                 vcx.run_until_parked();
-                told += usize::from(now != page);
-                let said = stores.toasts.read_with(vcx, |t, _| t.toasts.len());
-                assert_eq!(said, told, "{page:?}, {now:?}");
+                let said = (stores.toasts).update(vcx, |t, _| std::mem::take(&mut t.toasts).len());
+                assert_eq!(said, usize::from(now != page), "{page:?}, {now:?}");
+                let focused = rows.update_in(vcx, |p, window, cx| {
+                    let row = p.variables.rows.first();
+                    row.is_some_and(|row| row.name.read(cx).focus_handle(cx).is_focused(window))
+                });
+                assert_eq!(focused, variables && now == page, "the keyboard, {now:?}");
             }
         }
     }

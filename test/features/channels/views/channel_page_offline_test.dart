@@ -76,7 +76,15 @@ void main() {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: ChannelPage(channelId: 'c1', openThreadId: thread),
+          // The page and a thread's sheet are on a navigator of their own.
+          home: Navigator(
+            onDidRemovePage: (_) {},
+            pages: [
+              MaterialPage<void>(
+                child: ChannelPage(channelId: 'c1', openThreadId: thread),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -450,6 +458,46 @@ void main() {
       await tester.tap(find.text('Copy'));
       await tester.pumpAndSettle();
       check(copied).equals('High tide, @Robin?');
+    });
+  }
+
+  for (final inThread in [false, true]) {
+    testWidgets('Delete on what was not sent in ${inThread ? 'a thread' : 'a channel'} '
+        'can be undone', (tester) async {
+      // A phone's: there a thread is a sheet.
+      tester.view.physicalSize = const Size(400, 800) * 3;
+      addTearDown(tester.view.reset);
+      await open(tester, thread: inThread ? 'root' : null);
+      server.down = true;
+      unawaited(
+        container
+            .read(channelSendsProvider.notifier)
+            .send(
+              'c1',
+              content: 'High tide at noon.',
+              parentId: inThread ? 'root' : null,
+            )
+            .sent
+            .then((_) {}, onError: (_) {}),
+      );
+      await settle(tester);
+      final unsent = find.text('High tide at noon.');
+      for (final undone in [true, false]) {
+        await tester.longPress(unsent);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Delete'));
+        await settle(tester);
+        expect(unsent, findsNothing);
+        // The notice comes up, over a thread's sheet too.
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.text('Message deleted').hitTestable(), findsOneWidget);
+        if (undone) await tester.tap(find.text('Undo'));
+        await settle(tester);
+        expect(unsent, undone ? findsOneWidget : findsNothing);
+      }
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(find.text('Undo'), findsNothing);
+      expect(unsent, findsNothing);
     });
   }
 

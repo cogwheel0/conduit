@@ -756,6 +756,97 @@ void main() {
     check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Two!']);
   });
 
+  group('one that is let go of', () {
+    final file = {'type': 'file', 'id': 'f1', 'url': 'f1', 'name': 'tides.pdf'};
+
+    /// Three that weren't sent, the second an answer with a file, and let go of.
+    Future<(_Run, String)> dropped() async {
+      final run = start()..api.answers = fails;
+      await run.open();
+      await run.send('One');
+      await run.send('Two', replyTo: run.messages().last, files: [file]);
+      await run.send('Three');
+      final id = run.app.read(channelSendsProvider)[1].id;
+      check(await run.sends.drop(id)).isTrue();
+      check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!', 'Three!']);
+      return (run, id);
+    }
+
+    test('is there again as it was, also after the next start', () async {
+      var (run, id) = await dropped();
+      check(await run.sends.restore(id)).isTrue();
+      void isBack() {
+        check(run.shown())
+            .deepEquals(['Hello', 'Ahoy', 'One!', 'Two!', 'Three!']);
+        final two = run.messages().singleWhere((it) => it.content == 'Two');
+        check(two.data).isNotNull().deepEquals({
+          'files': [file],
+        });
+        check(two.replyToId).equals('m11');
+      }
+
+      isBack();
+      check(await run.sends.restore(id)).isFalse();
+      run.end();
+      run = start();
+      await run.open();
+      isBack();
+    });
+
+    test('is there again though the device still deletes it', () async {
+      final run = start()..api.answers = fails;
+      await run.open();
+      await run.send('One');
+      final id = run.app.read(channelSendsProvider).single.id;
+      final drops = run.sends.drop(id);
+      check(await run.sends.restore(id)).isTrue();
+      check(await drops).isTrue();
+      run.end();
+      final next = start();
+      await next.open();
+      check(next.shown()).deepEquals(['Hello', 'Ahoy', 'One!']);
+    });
+
+    for (final (what, goes) in <(String, Future<void> Function(_Run, String))>[
+      (
+        'another was let go of since',
+        (run, _) =>
+            run.sends.drop(run.app.read(channelSendsProvider).first.id),
+      ),
+      ('its channel is left', (run, _) => run.sends.forget('c')),
+      (
+        'the socket brought it',
+        (run, id) async => run.sends.heard(
+          id,
+          ChannelMessage.fromJson(server.store('Two', by: 'ada')),
+        ),
+      ),
+      (
+        'the account changed',
+        (run, _) async => run.app.read(_session.notifier).next(),
+      ),
+    ]) {
+      test('stays away once $what', () async {
+        final (run, id) = await dropped();
+        // As the notice holds it: after a change of account nobody has asked anew.
+        final sends = run.sends;
+        await goes(run, id);
+        check(await sends.restore(id)).isFalse();
+        check(run.app.read(channelSendsProvider).map((it) => it.id))
+            .not((it) => it.contains(id));
+      });
+    }
+
+    test('is not there twice where the server had it', () async {
+      final (run, id) = await dropped();
+      server.store('Two', by: 'ada', replyToId: 'm11', files: [file]);
+      run.app.invalidate(channelMessagesProvider('c'));
+      await run.open();
+      check(await run.sends.restore(id)).isFalse();
+      check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!', 'Three!', 'Two']);
+    });
+  });
+
   // The account is changed while it is out, and is back later.
   for (final taken in [true, false]) {
     test('one that the account was changed over is there once, '
@@ -1193,6 +1284,28 @@ void main() {
       check(run.shown()).length.equals(shown.length);
     });
   }
+
+  test('one that is let go of can be back though the one before could not be '
+      'deleted', () async {
+    final slow = _Slow();
+    final device = AppDatabase(NativeDatabase.memory().interceptWith(slow));
+    addTearDown(device.close);
+    final run = start(on: device)..api.answers = fails;
+    await run.open();
+    await run.send('One');
+    await run.send('Two');
+    final [one, two] = [
+      for (final send in run.app.read(channelSendsProvider)) send.id,
+    ];
+    final held = slow.held = Completer();
+    slow.refuses = 1;
+    final drops = [run.sends.drop(one), run.sends.drop(two)];
+    slow.held = null;
+    held.complete();
+    check(await Future.wait(drops)).deepEquals([false, true]);
+    check(await run.sends.restore(two)).isTrue();
+    check(run.shown()).deepEquals(['Hello', 'Ahoy', 'One!', 'Two!']);
+  });
 
   for (final backwards in [false, true]) {
     test('two that could not be deleted are back in their order, the '

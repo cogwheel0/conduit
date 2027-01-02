@@ -78,6 +78,9 @@ pub struct ProfileAnswered {
     pub tell: bool,
 }
 
+/// What was asked for can be shown again: the same person is known to be back.
+pub struct ProfileRestored;
+
 /// The account whose card has the new name before the server does.
 struct Renamed {
     account: String,
@@ -108,6 +111,7 @@ pub struct ProfileStore {
 
 impl EventEmitter<ProfileAnswered> for ProfileStore {}
 impl EventEmitter<AnotherPerson> for ProfileStore {}
+impl EventEmitter<ProfileRestored> for ProfileStore {}
 
 impl ProfileStore {
     pub fn new(rpc: Rpc, accounts: Entity<AccountsStore>, cx: &mut Context<Self>) -> Self {
@@ -148,6 +152,11 @@ impl ProfileStore {
     pub fn rows(&self, cx: &App) -> Option<&Vec<(String, String)>> {
         let rows = self.rows.as_ref().filter(|rows| rows.typed_in.lasts(cx));
         rows.map(|rows| &rows.rows)
+    }
+
+    /// Whether [`Self::rows`] were refused.
+    pub fn rows_refused(&self, cx: &App) -> bool {
+        self.rows(cx).is_some() && self.rows.as_ref().is_some_and(|rows| rows.refused)
     }
 
     /// Whether details are on their way.
@@ -244,7 +253,8 @@ impl ProfileStore {
             renamed.before = Some(profile.name.clone());
         }
         self.show_name(cx);
-        self.untold |= tell && !theirs;
+        // Where a newer save has its words, that one says how it ends.
+        self.untold |= tell && !theirs && last.contains(&true);
         let tell = tell && theirs;
         self.answered(None, last, ended, tell, cx);
     }
@@ -339,7 +349,8 @@ impl ProfileStore {
         self.rows.take_if(|rows| rows.refused);
     }
 
-    /// Those of a save whose page is gone: kept for the next one where they weren't taken.
+    /// Those of a save whose page is gone, or not in view: kept for when there is one where
+    /// they weren't taken.
     pub fn rows_answered(&mut self, number: u64, error: Option<&RpcError>, cx: &mut Context<Self>) {
         let Some(rows) = self.rows.as_mut().filter(|rows| rows.number == number) else {
             return;
@@ -440,10 +451,16 @@ impl ProfileStore {
                 let details = self.details.iter_mut().flatten().map(|it| &mut it.typed_in);
                 let photo = self.photo.iter_mut().map(|(.., asked_in)| asked_in);
                 let rows = self.rows.iter_mut().map(|rows| &mut rows.typed_in);
+                let mut hidden = false;
                 for typed_in in details.chain(photo).chain(rows) {
+                    hidden |= !typed_in.lasts(cx);
                     *typed_in = now.clone();
                 }
                 self.show_name(cx);
+                if hidden {
+                    cx.emit(ProfileRestored);
+                    cx.notify();
+                }
                 let refused = self.details.iter().flatten().any(|asked| asked.refused)
                     || self.rows.as_ref().is_some_and(|rows| rows.refused);
                 if std::mem::take(&mut self.untold) && refused {
@@ -517,11 +534,17 @@ pub fn wire(stores: &Stores, cx: &mut App) {
         if !answered.tell || (store.on_page && !store.away) {
             return;
         }
-        let text = match answered.photo {
-            true => cx.l10n().avatar_upload_failed(),
-            false => cx.l10n().words_not_saved(&cx.l10n().profile_title()),
+        let (about, text) = match answered.photo {
+            true => ("profile-photo", cx.l10n().avatar_upload_failed()),
+            false => (
+                "profile-words",
+                cx.l10n().words_not_saved(&cx.l10n().profile_title()),
+            ),
         };
-        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
+        // The variables and the details of one save can both be refused.
+        toasts.update(cx, |t, cx| {
+            t.show_about(NoticeLevel::Error, about, text, cx)
+        });
     })
     .detach();
 }
@@ -594,5 +617,41 @@ mod tests {
         sign_in("three", cx);
         read("three", cx);
         assert_eq!((refused(cx), told.get()), ([Some(true), None], 2));
+    }
+
+    /// A save that a newer one of the same detail has replaced says nothing, nor later.
+    #[gpui_kit::test]
+    fn a_refusal_is_told_once(cx: &mut TestAppContext) {
+        let daemon = FakeDaemon::new();
+        let accounts = cx.new(|_| AccountsStore::new(daemon.rpc()));
+        let sign_in = |cx: &mut TestAppContext| {
+            let now = list(vec![account("a", "Avery", true, true)]);
+            accounts.update(cx, |a, cx| a.adopt(now, cx));
+            cx.run_until_parked();
+        };
+        sign_in(cx);
+        let store = cx.new(|cx| ProfileStore::new(daemon.rpc(), accounts.clone(), cx));
+        let told = std::rc::Rc::new(std::cell::Cell::new(0));
+        cx.update(|cx| {
+            let told = told.clone();
+            cx.subscribe(&store, move |_, answered: &ProfileAnswered, _| {
+                told.set(told.get() + usize::from(answered.tell));
+            })
+            .detach();
+        });
+        let held = daemon.hold::<methods::ProfileUpdate>();
+        for name in ["One", "Two"] {
+            daemon.once::<methods::ProfileUpdate>(Err(RpcError::new(ErrorCode::ServerError)));
+            let asked = [Some(name.into()), None, None, None];
+            store.update(cx, |s, cx| s.save(ProfileEdit::default(), asked, None, cx));
+            cx.run_until_parked();
+        }
+        held.release();
+        cx.run_until_parked();
+        assert_eq!(told.get(), 1);
+        sign_in(cx);
+        store.update(cx, |s, cx| s.follow(cx));
+        cx.run_until_parked();
+        assert_eq!(told.get(), 1);
     }
 }

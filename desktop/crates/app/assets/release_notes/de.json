@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Neuigkeiten",
-      "intro": "In den Einstellungen wartest du weniger, und deine Worte bleiben, wenn dein Server eine Änderung ablehnt.",
+      "intro": "Nachrichten behalten ihre Zeilen, Fragen von Hermes lassen sich leichter beantworten, und weniger von dem, was du tippst, geht verloren.",
       "bullets": [
         {
-          "text": "Dein System-Prompt und dein Profil zeigen eine Änderung, sobald du sie speicherst. Lehnt dein Open-WebUI-Server sie ab, steht dein Text wieder im Feld.",
+          "text": "Eine Nachricht, die du über mehrere Zeilen schreibst, behält sie im Chat.",
           "icon": "polish"
         },
         {
-          "text": "Auf dem Mac ist die Tastatur wieder in dem Formular, das in der Schnellfrage offen war.",
+          "text": "Bei Open WebUI nimmt eine neue Notiz sofort auf, was du tippst. Bisher konnten die ersten Wörter verloren gehen.",
+          "icon": "direct"
+        },
+        {
+          "text": "Dein System-Prompt und dein Profil zeigen eine Änderung, sobald du sie speicherst. Lehnt dein Open-WebUI-Server sie ab, steht dein Text wieder im Feld.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "Bei LibreChat beendet „Stoppen“ eine Antwort sofort, auch während Conduit darauf wartet, deine Nachricht noch einmal zu senden.",
-          "icon": "direct"
-        },
-        {
-          "text": "„Neuigkeiten“ sagt dir, was ein Update bringt: gleich danach und später unter Einstellungen › Über.",
+          "text": "Auf dem Mac sagt dir ein Sprachanruf, wenn seine Antwort im Chat auf dich wartet.",
           "icon": "polish"
         }
       ]
