@@ -150,14 +150,16 @@ impl ArtifactsPane {
             return;
         }
         let first = (scrolled / ROW_HEIGHT) as usize;
-        let moved = was.0.iter().enumerate().skip(first).find_map(|(ix, id)| {
+        let held = was.0.iter().enumerate().skip(first).find_map(|(ix, id)| {
             let now = now.0.iter().position(|now| now == id)?;
-            Some(now as f32 - ix as f32)
+            // How much of it is above the edge is the first one's alone.
+            let above = match ix == first {
+                true => scrolled - first as f32 * ROW_HEIGHT,
+                false => 0.,
+            };
+            Some(now as f32 * ROW_HEIGHT + above)
         });
-        if let Some(moved) = moved
-            && moved != 0.
-        {
-            let held = (scrolled + moved * ROW_HEIGHT).max(0.);
+        if let Some(held) = held {
             self.scroll
                 .base_handle()
                 .set_offset(gpui_kit::point(px(0.), px(-held)));
@@ -851,6 +853,23 @@ mod tests {
         vcx.run_until_parked();
         let held = px(-(12. * ROW_HEIGHT + 7.));
         assert_eq!(read_again(7, vcx), ("a7".into(), held));
+
+        // The first in sight is taken away: the next one stands in its place, whole.
+        for (gone, top) in [(vec!["a19"], 12.), (vec!["a18", "a19", "a20", "a21"], 11.)] {
+            pane.update(vcx, |p, _| {
+                let to = gpui_kit::point(px(0.), held);
+                p.scroll.base_handle().set_offset(to);
+            });
+            let mut list = rows(7, 60, false);
+            let items = list["items"].as_array_mut().unwrap();
+            items.retain(|a| !gone.iter().any(|gone| a["id"] == *gone));
+            daemon.on::<methods::ArtifactsList>(move |_| Ok(list.clone()));
+            stores.artifacts.update(vcx, |a, cx| a.refresh(cx));
+            vcx.run_until_parked();
+            let at = pane.read_with(vcx, |p, _| p.scroll.offset().y);
+            assert_eq!(at, px(-(top * ROW_HEIGHT)), "{gone:?}");
+            read_again(7, vcx);
+        }
     }
 
     /// Opened from the list, a page stands beside it, and not beside a chat:

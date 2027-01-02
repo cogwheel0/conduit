@@ -249,6 +249,9 @@ pub struct NotesList {
     search_failed: bool,
     closed: HashSet<Group>,
     rows: Vec<Row>,
+    /// The query [`Self::rows`] answer, empty for all notes: the last one's while a
+    /// search is out.
+    rows_of: String,
     list: ListState,
     /// The row the arrows are on (a note's id).
     cursor: Option<String>,
@@ -302,6 +305,7 @@ impl NotesList {
             search_failed: false,
             closed: HashSet::new(),
             rows: vec![],
+            rows_of: String::new(),
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             cursor: None,
             column: false,
@@ -476,13 +480,18 @@ impl NotesList {
         } else {
             self.stores.areas.read(cx).notes.clone().unwrap_or_default()
         };
+        let of = match searching {
+            true => self.answered.clone(),
+            false => Some(String::new()),
+        };
+        let another = of.is_some_and(|of| std::mem::replace(&mut self.rows_of, of.clone()) != of);
         let rows = rows(&notes, &self.closed, searching);
         if rows != self.rows {
-            // At the very top the list stays there, and shows what comes in above.
-            // Further down the first row in sight that is still there stays where it
-            // is (a reveal still waiting wins).
+            // At the very top the list stays there, and shows what comes in above, as
+            // what another search found does. Further down the first row in sight that
+            // is still there stays where it is (a reveal still waiting wins).
             let top = self.list.logical_scroll_top();
-            let scrolled = top.item_ix > 0 || top.offset_in_item > px(0.);
+            let scrolled = !another && (top.item_ix > 0 || top.offset_in_item > px(0.));
             let kept = self
                 .rows
                 .iter()
@@ -1336,6 +1345,56 @@ mod tests {
         assert_eq!(at(vcx), (to + 1, "b".into(), px(7.)));
         has(&["t3", "t2", "t1", "a", "c", "d"], vcx);
         assert_eq!(at(vcx), (to + 1, "c".into(), px(0.)));
+    }
+
+    /// What another search found shows from its first note, though one that was in sight
+    /// is among them. The same search, read again, moves nothing.
+    #[gpui_kit::test]
+    fn another_search_shows_its_first_note(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let list = vcx.update(|window, cx| cx.new(|cx| NotesList::new(stores, window, cx)));
+        let finds = |ids: &[&str]| {
+            let notes = ids.iter().map(|id| note(id, NoteSection::Today, false));
+            daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+                notes: notes.collect(),
+            });
+        };
+        let answered = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_millis(200));
+            vcx.run_until_parked();
+            list.read_with(vcx, |s, _| {
+                let top = s.list.logical_scroll_top();
+                let note = s.rows[top.item_ix..].iter().find_map(|r| match r {
+                    Row::Note(n) => Some(n.id.clone()),
+                    Row::Heading { .. } => None,
+                });
+                (note.unwrap(), top.offset_in_item)
+            })
+        };
+        let scroll_to = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            list.read_with(vcx, |s, _| {
+                let it = |r: &Row| matches!(r, Row::Note(n) if n.id == id);
+                let item_ix = s.rows.iter().position(it).unwrap();
+                s.list.scroll_to(gpui_kit::ListOffset {
+                    item_ix,
+                    offset_in_item: px(7.),
+                })
+            });
+        };
+        finds(&["a", "b", "c", "d"]);
+        list.update(vcx, |s, cx| s.set_query("tide".into(), cx));
+        assert_eq!(answered(vcx), ("a".into(), px(0.)));
+        scroll_to("c", vcx);
+        finds(&["new", "a", "b", "c", "d"]);
+        list.update(vcx, |s, cx| s.refresh_search(false, cx));
+        assert_eq!(answered(vcx), ("c".into(), px(7.)), "the same search");
+
+        for (query, found) in [("tides", ["a", "b", "d"]), ("tid", ["b", "d", "e"])] {
+            finds(&found);
+            list.update(vcx, |s, cx| s.set_query(query.into(), cx));
+            assert_eq!(answered(vcx), (found[0].into(), px(0.)), "{query}");
+            scroll_to(found[2], vcx);
+        }
     }
 
     /// A search that fails isn't one that found nothing; Try Again asks once
