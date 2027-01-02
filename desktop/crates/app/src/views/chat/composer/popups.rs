@@ -18,6 +18,20 @@ impl ChatComposer {
         self.has_popup() || self.picker_drawn.get()
     }
 
+    /// Closes the model picker and the `/`, `@`, `#` or `$` menu, wherever the keyboard is
+    /// and without moving it.
+    pub fn close_lists(&mut self, cx: &mut Context<Self>) {
+        let menu = self.menu.take().is_some();
+        let picker = self.picker.take();
+        if picker.is_some() {
+            self.leaving_picker = picker;
+            cx.emit(ChatComposerEvent::PickerChanged);
+        } else if !menu {
+            return;
+        }
+        cx.notify();
+    }
+
     /// Whether Esc is for something here: open now, or closed by the very press that is being
     /// dispatched. A key taken before everyone else still reaches the window's first listener.
     pub fn takes_esc(&self) -> bool {
