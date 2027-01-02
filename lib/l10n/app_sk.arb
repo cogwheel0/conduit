@@ -3282,6 +3282,7 @@
   "channelMessageDeleteTitle": "Odstrániť túto správu?",
   "channelMessageDeleteConfirm": "Odstráni sa všetkým v kanáli.",
   "channelMessageDeleteConfirmThread": "Odstráni sa všetkým v kanáli, aj so svojím vláknom.",
+  "channelMessageDeleted": "Správa odstránená",
   "channelLoadError": "Kanály sa nepodarilo načítať",
   "@channelLoadError": {
     "description": "Error message when channels fail to load"

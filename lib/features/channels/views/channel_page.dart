@@ -1700,8 +1700,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
                       failed: send.failed,
                       text: stripMentions(send.message.content),
                       onRetry: () => _sendAgain(send),
-                      onDrop: () =>
-                          ref.read(channelSendsProvider.notifier).drop(send.id),
+                      onDrop: () => dropChannelSend(context, ref, send),
                     ),
               onReactionTap: (emoji) => _toggleReaction(message, emoji),
               onThreadTap: message.parentId == null && send == null

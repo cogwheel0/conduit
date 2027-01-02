@@ -1495,6 +1495,7 @@
   "channelMessageDeleteTitle": "要删除此消息吗？",
   "channelMessageDeleteConfirm": "将对频道中的所有人删除。",
   "channelMessageDeleteConfirmThread": "将对频道中的所有人删除，其话题串也会一并删除。",
+  "channelMessageDeleted": "消息已删除",
   "channelLoadError": "无法加载频道",
   "channelSendError": "无法发送消息",
   "channelDeleted": "此频道已被删除",

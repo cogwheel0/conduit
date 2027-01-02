@@ -1500,6 +1500,7 @@
   "channelMessageDeleteTitle": "Diese Nachricht löschen?",
   "channelMessageDeleteConfirm": "Sie wird für alle im Kanal gelöscht.",
   "channelMessageDeleteConfirmThread": "Sie wird für alle im Kanal gelöscht, ihr Thread ebenfalls.",
+  "channelMessageDeleted": "Nachricht gelöscht",
   "channelLoadError": "Kanäle konnten nicht geladen werden",
   "channelSendError": "Nachricht konnte nicht gesendet werden",
   "channelDeleted": "Dieser Kanal wurde gelöscht",
