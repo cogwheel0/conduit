@@ -124,7 +124,8 @@ final class ComposerService {
   final ProviderContainer _container;
 
   /// Called once the terminals are here that the options of a chat couldn't wait for:
-  /// they said that it has none.
+  /// they said that it has none. Once for all who asked, and by the chat: told without
+  /// one, windows on two chats of a slow server would have each other ask for ever.
   final void Function(String chatId)? _terminalKnown;
 
   /// The chat a send in it reads (`TurnsService.readChat`): an open
@@ -750,6 +751,12 @@ final class ComposerService {
         })
       >{};
 
+  /// The questions that waited for a chat's terminals, in order, and by chat the last
+  /// one asked before the windows were told: all of them ask again then, so a list that
+  /// comes for an earlier one is no news.
+  int _waited = 0;
+  final _lateTold = <String, int>{};
+
   void _keepLate(
     String chatId,
     AccountScope account,
@@ -838,13 +845,17 @@ final class ComposerService {
     if (own == null) return (id: selectedTerminalIdForChat(_container.read));
     if (own.id == null) return own;
     final account = AccountScope.capture(_container);
+    final waited = ++_waited;
     return terminalAsListed(
       own.id!,
       _takeLate(chatId) ??
           await _serversIn(
             chatId,
             late: (servers) {
-              if (!account.isCurrent) return;
+              if (!account.isCurrent || waited <= (_lateTold[chatId] ?? 0)) {
+                return;
+              }
+              _lateTold[chatId] = _waited;
               _keepLate(chatId, account, servers);
               _terminalKnown?.call(chatId);
             },

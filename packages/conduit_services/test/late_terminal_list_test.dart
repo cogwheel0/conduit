@@ -120,8 +120,13 @@ void main() {
     test('a list that is late every time: $windows with the chat open ask once more, '
         'and it is ticked', () {
       fakeAsync((async) {
+        var reads = 0;
         final terminals = _Terminals(
-          () => Future.delayed(const Duration(seconds: 4), () => _loom),
+          // The second read begins as the first ends, as the account's reads do.
+          () => Future.delayed(
+            Duration(seconds: 4 * ++reads),
+            () => _loom,
+          ),
         );
         final ticked = List<ChatTerminal?>.filled(windows, null);
         var asked = 0, told = 0;
@@ -144,10 +149,10 @@ void main() {
         check(ticked).every((it) => it.equals(const ChatTerminal()));
         async.elapse(const Duration(minutes: 2));
         check(ticked).every((it) => it.equals(const ChatTerminal(id: 'loom')));
-        // Each window's own question was late, and each is answered for it.
-        check(told).equals(windows);
+        // Each window's own question was late; they are told once, and ask once more.
+        check(told).equals(1);
         check(terminals.reads).equals(windows);
-        check(asked).equals(windows * (1 + windows));
+        check(asked).equals(windows * 2);
       });
     });
   }
