@@ -408,7 +408,7 @@ impl ChatPane {
             }
             Err(e) => {
                 log::warn!("hermes.work.editQueued: {e}");
-                let text = l10n.desktop_action_failed();
+                let text = l10n.desktop_channel_edit_failed();
                 self.toast_of_hermes(opened, NoticeLevel::Warning, text, cx);
             }
         }
@@ -436,7 +436,9 @@ impl ChatPane {
             if let Err(e) = done.await {
                 log::warn!("hermes.work.dismiss: {e}");
                 let _ = this.update(cx, |this: &mut Self, cx| {
-                    let message = cx.l10n().desktop_action_failed();
+                    let message = cx
+                        .l10n()
+                        .named_action_failed(&cx.l10n().desktop_release_dismiss());
                     this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                 });
             }
@@ -470,15 +472,16 @@ impl ChatPane {
     ) {
         use conduit_protocol::HermesQueueOutcome as Outcome;
         let l10n = cx.l10n().clone();
+        let failed = || l10n.named_action_failed(&l10n.desktop_remove_from_queue());
         let (level, message) = match result.map(|answer| answer.outcome) {
             Ok(Outcome::Done) => (NoticeLevel::Info, l10n.queued_draft_removed()),
             Ok(Outcome::Started) => (NoticeLevel::Warning, l10n.hermes_queue_remove_started()),
             Ok(Outcome::Gone) => (NoticeLevel::Info, l10n.hermes_queue_remove_gone()),
             Ok(Outcome::Unknown) => (NoticeLevel::Warning, l10n.hermes_queue_remove_unknown()),
-            Ok(Outcome::Unsupported) => (NoticeLevel::Warning, l10n.desktop_action_failed()),
+            Ok(Outcome::Unsupported) => (NoticeLevel::Warning, failed()),
             Err(e) => {
                 log::warn!("hermes.work.removeQueued: {e}");
-                (NoticeLevel::Warning, l10n.desktop_action_failed())
+                (NoticeLevel::Warning, failed())
             }
         };
         self.toast_of_hermes(opened, level, message, cx);

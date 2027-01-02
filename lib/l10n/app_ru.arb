@@ -56,6 +56,7 @@
   "searchModels": "Поиск моделей...",
   "searchFiles": "Поиск файлов...",
   "errorMessage": "Что-то пошло не так. Пожалуйста, попробуйте еще раз.",
+  "namedActionFailed": "«{action}»: не получилось. Попробуйте ещё раз.",
   "closeButtonSemantic": "Закрыть",
   "loadingContent": "Загрузка содержимого",
   "noItems": "Нет элементов",

@@ -108,6 +108,27 @@ pub fn or_by_code(
     }
 }
 
+/// `said`, or where that is no more than that it failed, what did: a notice stands over
+/// the whole chat. Not for what several actions share.
+pub fn or_by_action(said: String, action: ChatAction, l10n: &L10n) -> String {
+    if said != l10n.desktop_action_failed() {
+        return said;
+    }
+    let pressed = match action {
+        ChatAction::Edit => return l10n.desktop_channel_edit_failed(),
+        ChatAction::Delete => return l10n.desktop_channel_delete_failed(),
+        ChatAction::Prompt => return l10n.libre_chat_answer_failed(),
+        // `desktop_channel_send_failed` says that the words are lost.
+        ChatAction::Send => l10n.send(),
+        ChatAction::Regenerate => l10n.regenerate(),
+        ChatAction::Continue => l10n.desktop_continue_response(),
+        ChatAction::Copy => l10n.copy(),
+        ChatAction::Save => l10n.save_chat(),
+        _ => return said,
+    };
+    l10n.named_action_failed(&pressed)
+}
+
 /// Why whatever was asked for in a chat has no model to run on, by the
 /// refusal's `args` alone: a server that isn't reached, the chat's model gone,
 /// its backend not ready. `None` for anything else.
@@ -489,6 +510,23 @@ mod tests {
             assert_eq!(by_code(said.clone()), said);
         }
         assert_eq!(or_by_code(plain.clone(), None, None, &l10n), plain);
+    }
+
+    /// A notice over the chat says what didn't work; a reason of its own stays.
+    #[test]
+    fn a_plain_failure_names_what_was_asked() {
+        let l10n = L10n::new("en");
+        let plain = l10n.desktop_action_failed();
+        let said = |action| or_by_action(plain.clone(), action, &l10n);
+        assert_eq!(said(ChatAction::Send), "“Send” didn't work. Try again.");
+        assert_eq!(said(ChatAction::Delete), "The message wasn't deleted.");
+        assert_eq!(
+            said(ChatAction::Regenerate),
+            "“Regenerate” didn't work. Try again."
+        );
+        assert_eq!(said(ChatAction::Queue), plain);
+        let away = l10n.desktop_couldnt_reach_server();
+        assert_eq!(or_by_action(away.clone(), ChatAction::Send, &l10n), away);
     }
 
     /// A chat kept on this computer, asked to go on with a server's model.

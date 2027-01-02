@@ -2269,6 +2269,7 @@ impl ChatPane {
                                 reason.as_deref(),
                                 &l10n,
                             );
+                            let text = send_refusal::or_by_action(text, *action, &l10n);
                             this.tell_failure(text, refused_for_https(args), cx);
                         }
                         // Gone (deleted elsewhere): the files its message
@@ -2716,6 +2717,7 @@ impl ChatPane {
                                 e.args.get("reason").map(String::as_str),
                                 cx.l10n(),
                             );
+                            let msg = send_refusal::or_by_action(msg, ChatAction::Send, cx.l10n());
                             this.tell_refusal(msg, refused_for_https(&e.args), cx);
                         }
                     }
@@ -2905,7 +2907,7 @@ impl ChatPane {
                         Err(e) => {
                             log::warn!("hermes.work.ask: {e}");
                             if this.refused_come_home(words, &e, window, cx) {
-                                let message = cx.l10n().desktop_action_failed();
+                                let message = cx.l10n().named_action_failed(&cx.l10n().send());
                                 this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                             }
                         }
@@ -3111,11 +3113,11 @@ impl ChatPane {
                 let failure = match result {
                     Ok(r) if r.accepted => None,
                     Ok(r) if r.uncertain => Some(l10n.hermes_steer_uncertain()),
-                    Ok(_) => Some(l10n.desktop_action_failed()),
+                    Ok(_) => Some(l10n.named_action_failed(&l10n.hermes_turn_steer())),
                     Err(e) => {
                         log::warn!("turns.steer: {e}");
                         words.used = words.used.refused_by(&e);
-                        Some(l10n.desktop_action_failed())
+                        Some(l10n.named_action_failed(&l10n.hermes_turn_steer()))
                     }
                 };
                 if let Some(message) = failure {
@@ -3246,7 +3248,7 @@ impl ChatPane {
                     Ok(_) => (NoticeLevel::Info, l10n.desktop_saved_as_note()),
                     Err(e) => {
                         log::warn!("notes.save: {e}");
-                        (NoticeLevel::Warning, l10n.error_message())
+                        (NoticeLevel::Warning, l10n.desktop_note_create_failed())
                     }
                 };
                 this.toast_of(&asked, level, text, cx);
@@ -3291,7 +3293,7 @@ impl ChatPane {
                     Err(e) => {
                         log::warn!("notes.save: {e}");
                         if this.come_home(words, window, cx) {
-                            let text = l10n.error_message();
+                            let text = l10n.desktop_note_create_failed();
                             this.toast_of(&asked, NoticeLevel::Warning, text, cx);
                         }
                     }

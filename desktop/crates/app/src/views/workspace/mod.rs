@@ -992,7 +992,9 @@ impl WorkspacePane {
                     }
                     Err(e) => {
                         log::warn!("workspace.duplicate: {e}");
-                        let text = editor::failure_text(&e, &cx.l10n().clone());
+                        let l = cx.l10n().clone();
+                        let what = l.named_action_failed(&l.desktop_workspace_model_clone());
+                        let text = editor::refused_text(&e, what, &l);
                         s.toast(NoticeLevel::Error, text, cx);
                     }
                 });

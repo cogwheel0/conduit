@@ -868,10 +868,12 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
             if !same {
                 return;
             }
+            let mut hides = true;
             let result = match detail {
                 Ok(mut detail) => {
                     if let Some(m) = detail.model.as_mut() {
                         m.hidden = !m.hidden;
+                        hides = m.hidden;
                     }
                     rpc.call::<methods::WorkspaceSave>(&WorkspaceSave {
                         detail,
@@ -890,9 +892,12 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
                     Ok(_) => p.load(WorkspaceSection::Models, false, cx),
                     Err(e) => {
                         log::warn!("hide model: {e}");
-                        toasts.update(cx, |t, cx| {
-                            t.show(NoticeLevel::Error, editor::failure_text(&e, &l), cx)
+                        let what = l.named_action_failed(&match hides {
+                            true => l.workspace_model_hide(),
+                            false => l.workspace_model_unhide(),
                         });
+                        let text = editor::refused_text(&e, what, &l);
+                        toasts.update(cx, |t, cx| t.show(NoticeLevel::Error, text, cx));
                     }
                 }
             });

@@ -104,7 +104,7 @@ fn a_change_shows_at_once_and_goes_back_when_refused(cx: &mut TestAppContext) {
             let end = if taken { at_once } else { &["Tea", "Sea"][..] };
             assert_eq!(shown(&store, cx), end, "{what}, taken: {taken}");
             store.update(cx, |s, _| {
-                assert_eq!(s.failed, (!taken).then_some(Refused::List), "{what}");
+                assert_eq!(matches!(s.failed, Some(Refused::List(_))), !taken, "{what}");
                 assert_eq!(s.take_refused(), kept.clone().filter(|_| !taken), "{what}");
             });
         }

@@ -50,6 +50,7 @@
   "searchModels": "搜索模型...",
   "searchFiles": "搜索文件...",
   "errorMessage": "出了点问题。请重试。",
+  "namedActionFailed": "“{action}”未成功，请重试。",
   "closeButtonSemantic": "关闭",
   "loadingContent": "加载内容中",
   "noItems": "无项目",

@@ -328,7 +328,9 @@ impl DataControlsPane {
                             if s.summary.is_some() {
                                 s.outcome = Some(Outcome {
                                     ok: false,
-                                    text: cx.l10n().desktop_action_failed(),
+                                    text: cx.l10n().named_action_failed(
+                                        &cx.l10n().chat_data_controls_sync_now(),
+                                    ),
                                 });
                             }
                         }
@@ -347,8 +349,13 @@ impl DataControlsPane {
         self.load(call, window, cx);
     }
 
-    /// A failure's sentence, in the phone's words.
-    pub fn failure_text(result: &DataActionResult, importing: bool, l10n: &L10n) -> String {
+    /// A failure's sentence, in the phone's words; `otherwise` for one it has none for.
+    pub fn failure_text(
+        result: &DataActionResult,
+        importing: bool,
+        otherwise: String,
+        l10n: &L10n,
+    ) -> String {
         match result.failure.as_deref() {
             None => String::new(),
             Some("malformedExport") => l10n.chat_data_controls_export_failed(),
@@ -370,7 +377,7 @@ impl DataControlsPane {
             Some("outcomeUnknown") => l10n.chat_data_controls_unknown(),
             Some("ownerChanged") => l10n.chat_data_controls_owner_changed(),
             Some("accountUnknown") => l10n.chat_data_controls_account_unknown(),
-            Some(_) => l10n.desktop_action_failed(),
+            Some(_) => otherwise,
         }
     }
 
@@ -442,13 +449,18 @@ impl DataControlsPane {
                         },
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, false, &l10n),
+                            text: Self::failure_text(
+                                &r,
+                                false,
+                                l10n.chat_data_controls_export_failed(),
+                                &l10n,
+                            ),
                         },
                         Err(e) => {
                             log::warn!("data.export: {e}");
                             Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: l10n.chat_data_controls_export_failed(),
                             }
                         }
                     };
@@ -515,7 +527,12 @@ impl DataControlsPane {
                             s.busy = false;
                             s.outcome = Some(Outcome {
                                 ok: false,
-                                text: Self::failure_text(p, true, &l10n),
+                                text: Self::failure_text(
+                                    p,
+                                    true,
+                                    l10n.named_action_failed(&l10n.chat_data_controls_import()),
+                                    &l10n,
+                                ),
                             });
                             cx.notify();
                             None
@@ -525,7 +542,7 @@ impl DataControlsPane {
                             s.busy = false;
                             s.outcome = Some(Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             });
                             cx.notify();
                             None
@@ -564,13 +581,18 @@ impl DataControlsPane {
                         }
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, true, &l10n),
+                            text: Self::failure_text(
+                                &r,
+                                true,
+                                l10n.named_action_failed(&l10n.chat_data_controls_import()),
+                                &l10n,
+                            ),
                         },
                         Err(e) => {
                             log::warn!("data.import: {e}");
                             Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: l10n.named_action_failed(&l10n.chat_data_controls_import()),
                             }
                         }
                     };
@@ -677,6 +699,14 @@ impl DataControlsPane {
                 }
                 let _ = this.update_in(cx, |s, window, cx| {
                     let l10n = cx.l10n().clone();
+                    let failed = || {
+                        l10n.named_action_failed(&match action {
+                            Bulk::Archive => l10n.chat_data_controls_archive_all(),
+                            Bulk::Unarchive => l10n.chat_data_controls_unarchive_all(),
+                            Bulk::Unshare => l10n.chat_data_controls_unshare_all(),
+                            Bulk::Delete => l10n.chat_data_controls_delete_all(),
+                        })
+                    };
                     let outcome = match result {
                         Ok(r) if r.failure.is_none() => Outcome {
                             ok: true,
@@ -684,13 +714,13 @@ impl DataControlsPane {
                         },
                         Ok(r) => Outcome {
                             ok: false,
-                            text: Self::failure_text(&r, false, &l10n),
+                            text: Self::failure_text(&r, false, failed(), &l10n),
                         },
                         Err(e) => {
                             log::warn!("data: {e}");
                             Outcome {
                                 ok: false,
-                                text: l10n.desktop_action_failed(),
+                                text: failed(),
                             }
                         }
                     };

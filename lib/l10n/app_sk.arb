@@ -133,6 +133,7 @@
   "@errorMessage": {
     "description": "Generic error message for unexpected failures."
   },
+  "namedActionFailed": "„{action}“ sa nepodarilo. Skúste to znova.",
   "closeButtonSemantic": "Zavrieť",
   "@closeButtonSemantic": {
     "description": "Accessible label for a generic Close button."
