@@ -119,21 +119,14 @@ extension _SilentSpeech on TtsManager {
   }
 }
 
-final _wholeSentence = RegExp(r'''[.!?…。！？]["'”’»）)」』]*\s*$''');
-
 extension TtsAside on TtsManager {
   /// Says [text] after what the reply being spoken has so far. It is no part
-  /// of the reply, whose chunks count on without it. The reply's last sentence,
-  /// held back while it may go on, comes first if it is whole.
+  /// of the reply, whose chunks count on without it.
   Future<void> sayAside(String text) async {
     final session = _activeSession;
     if (session == null || !_isStreamingSession || _streamingFinalized) return;
     _watch.held = false;
     _streamingFeedSerial = _streamingFeedSerial.then((_) async {
-      if (!_owns(session)) return;
-      if (_wholeSentence.hasMatch(_streamingText)) {
-        await _feedStreamingChunks(session, _streamingText, finalized: true);
-      }
       if (!_owns(session)) return;
       _asides.add(session.chunks.length);
       await _appendStreamingChunk(session, text);
