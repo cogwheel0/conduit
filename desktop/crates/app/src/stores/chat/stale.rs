@@ -13,6 +13,9 @@ pub struct Stale {
     /// How many versions the last of them has: the new answer has one more, the
     /// old one itself.
     versions: usize,
+    /// When the old one was written, where the new one has no version more that tells
+    /// them apart ([`ChatStore::keeps_replaced`]).
+    written_ms: Option<i64>,
 }
 
 impl Stale {
@@ -20,12 +23,15 @@ impl Stale {
         Self {
             texts: vec![stored.content.clone()],
             versions: stored.versions.len(),
+            written_ms: None,
         }
     }
 
     /// Before the answer after `ended`, which kept its id and is not stored yet.
     fn after(ended: &LiveTurn) -> Option<Self> {
         let mut stale = ended.stale.clone()?;
+        // The stored copy can be of either.
+        stale.written_ms = None;
         stale.texts.push(ended.text.clone());
         // Continue Response makes no version.
         stale.versions += usize::from(ended.continued.is_none());
@@ -35,7 +41,8 @@ impl Stale {
     /// Whether `stored` is still an old answer. By its versions first: the new one
     /// can say the same.
     pub fn is(&self, stored: &ChatMessageDto) -> bool {
-        self.is_after(stored.versions.len(), &stored.content)
+        self.written_ms.is_none_or(|ms| ms == stored.timestamp_ms)
+            && self.is_after(stored.versions.len(), &stored.content)
     }
 
     /// [`Self::is`] of an answer that says `text`, with `versions` before it.
@@ -249,6 +256,7 @@ impl ChatStore {
         let next = self.live.as_ref().map(|live| &live.message_id);
         let is_gone = own.is_none() && self.messages().iter().any(|m| Some(&m.id) == next);
         let mut at = at.unwrap_or(self.messages().len());
+        let keeps_replaced = self.keeps_replaced();
         let (Some(ended), Some(detail)) = (&mut self.finished, self.detail.get_mut()) else {
             return;
         };
@@ -277,6 +285,9 @@ impl ChatStore {
         };
         if anew && let Some(new) = in_place_of(m, &answer.message_id) {
             *m = new;
+            if !keeps_replaced {
+                m.versions.clear();
+            }
         }
         m.id = answer.message_id.clone();
         m.streaming = false;
@@ -367,8 +378,20 @@ impl ChatStore {
     pub(super) fn stale_before(&self, old: &str) -> Option<Stale> {
         let ended = self.live.as_ref().filter(|l| l.message_id == old);
         ended.and_then(Stale::after).or_else(|| {
-            let stored = self.messages().iter().find(|m| m.id == old);
-            stored.map(Stale::of)
+            let stored = self.messages().iter().find(|m| m.id == old)?;
+            let written_ms = (!self.keeps_replaced()).then_some(stored.timestamp_ms);
+            Some(Stale {
+                written_ms,
+                ..Stale::of(stored)
+            })
         })
+    }
+
+    /// Whether an answer that was asked for again is among the versions of the new one.
+    /// Hermes's gateway keeps none, and is where its chats are read from. Its chats are
+    /// those that go out as JSON alone.
+    pub(super) fn keeps_replaced(&self) -> bool {
+        !(self.detail.as_ref())
+            .is_some_and(|detail| detail.hermes.is_some() && detail.abilities.export_json_only)
     }
 }
