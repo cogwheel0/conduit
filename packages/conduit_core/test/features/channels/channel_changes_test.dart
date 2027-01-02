@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_answer_gone.dart';
 import 'package:conduit_core/features/channels/providers/channel_changes.dart';
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/features/channels/utils/channel_reactions.dart';
@@ -343,6 +344,63 @@ void main() {
       async.flushMicrotasks();
       expect(off, hasLength(1));
       expect(m2(shown())!.reactions.single.name, '+1');
+    });
+  });
+
+  group('a message that is answered', () {
+    bool gone(String id) => container.read(
+      channelAnswerGoneProvider((channelId: 'c', messageId: id)),
+    );
+    void answers(FakeAsync async, String id) {
+      container.listen(
+        channelAnswerGoneProvider((channelId: 'c', messageId: id)),
+        (_, _) {},
+      );
+      async.flushMicrotasks();
+    }
+
+    test('is asked about again with the next read where the server could not '
+        'be asked, and then no more', () {
+      inChannel((async) {
+        answers(async, 'older');
+        expect(server.requests, ['read']);
+        server.asked[0].$2.completeError(StateError('offline'));
+        async.flushMicrotasks();
+        expect(gone('older'), isFalse);
+
+        void readAgain() {
+          container.read(channelMessagesProvider('c').notifier).readAgain();
+          async.elapse(const Duration(seconds: 1));
+        }
+
+        readAgain();
+        expect(server.requests, ['read', 'read']);
+        server.asked[1].$2.complete(_row('older', 0));
+        async.flushMicrotasks();
+        readAgain();
+        expect(server.requests, ['read', 'read']);
+        expect(gone('older'), isFalse);
+      });
+    });
+
+    test('is asked about where deleting it is refused once the channel is '
+        'without it', () {
+      inChannel((async) {
+        answers(async, 'm1');
+        heard([changes().delete('c', 'm1')]);
+        async.flushMicrotasks();
+        expect(gone('m1'), isTrue);
+        container
+            .read(channelMessagesProvider('c').notifier)
+            .removeMessage('m1');
+        async.flushMicrotasks();
+        server.asked.single.$2.completeError(StateError('no'));
+        async.elapse(Duration.zero);
+        expect(server.requests, ['delete', 'read']);
+        server.asked[1].$2.complete(null);
+        async.flushMicrotasks();
+        expect(gone('m1'), isTrue);
+      });
     });
   });
 
