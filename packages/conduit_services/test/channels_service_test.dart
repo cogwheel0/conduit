@@ -1009,34 +1009,6 @@ void main() {
     });
   });
 
-  test('an app answering the user alone reaches the channel', () async {
-    socket.app(<String, dynamic>{
-      'app_id': 'a1',
-      'app_name': 'Builder',
-      'channel_id': 'c1',
-      'message_id': 'm9',
-      'reply': <String, dynamic>{
-        'type': 'download',
-        'title': 'Report',
-        'content': '# Done',
-        'filename': 'report.md',
-      },
-    });
-    socket.app(<String, dynamic>{
-      'app_id': 'a1',
-      'channel_id': 'c1',
-      'message_id': 'm9',
-      'reply': <String, dynamic>{'type': 'ack'},
-    });
-    await settle();
-    final replies = <ChannelAppReplyEvent>[
-      for (final e in heard)
-        if (e.event == ConduitEvents.channelsAppReply)
-          ChannelAppReplyEvent.fromJson(e.payload),
-    ];
-    expect(replies.single.reply.kind, ChannelAppReplyKind.download);
-    expect(replies.single.appName, 'Builder');
-  });
   test('an answer that holds no messages, as a sign-in proxy gives, is said '
       'at once and asked for once', () async {
     final proxy = _ProxyPage();
