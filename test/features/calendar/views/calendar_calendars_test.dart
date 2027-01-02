@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:conduit/features/calendar/views/calendar_sheet_frame.dart';
+import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit_core/features/calendar/models/calendar_models.dart';
 import 'package:flutter/widgets.dart';
@@ -125,6 +127,47 @@ void main() {
       });
       // The form folds away again once the calendar exists.
       expect(find.byKey(const Key('calendar-new-name')), findsNothing);
+    });
+
+    testWidgets('a new calendar with a name asks before it goes', (
+      tester,
+    ) async {
+      await pumpCalendar(tester);
+      final name = find.byKey(const Key('calendar-new-name'));
+      final frame = find.byType(CalendarSheetFrame);
+      for (final pulled in [false, true]) {
+        Future<void> closes() async {
+          if (pulled) {
+            await tester.flingFrom(
+              tester.getRect(frame).topCenter + const Offset(0, 12),
+              const Offset(0, 400),
+              1500,
+            );
+          } else {
+            await tester.tapAt(const Offset(10, 10));
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await openCalendars(tester);
+        await tester.tap(find.byKey(const Key('calendar-new-calendar')));
+        await tester.pumpAndSettle();
+        await tester.enterText(name, 'Gym');
+        await tester.pump();
+        await closes();
+        final l10n = AppLocalizations.of(tester.element(name))!;
+        await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+        await tester.pumpAndSettle();
+        expect(find.text('Gym'), findsOneWidget);
+        await closes();
+        await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+        await tester.pumpAndSettle();
+        expect(frame, findsNothing);
+      }
+      await openCalendars(tester);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(frame, findsNothing);
     });
 
     testWidgets('on iOS 26 a colour from the system picker is written like '

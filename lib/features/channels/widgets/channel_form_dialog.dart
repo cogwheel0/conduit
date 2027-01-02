@@ -5,6 +5,7 @@ import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/shared/theme/conduit_input_styles.dart';
 import 'package:conduit/shared/theme/theme_extensions.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,8 +93,15 @@ Future<ChannelFormResult?> showChannelFormDialog(
     builder: (dialogContext) => StatefulBuilder(
       builder: (dialogContext, setDialogState) {
         final theme = dialogContext.conduitTheme;
-        return PopScope(
-          canPop: !submitting,
+        return ListenableBuilder(
+          listenable: Listenable.merge([nameController, descriptionController]),
+          builder: (context, dialog) => DiscardChangesScope(
+            dirty:
+                nameController.text.trim() != initialName.trim() ||
+                descriptionController.text.trim() != initialDescription.trim(),
+            busy: submitting,
+            child: dialog!,
+          ),
           child: ThemedDialogs.buildBase(
             context: dialogContext,
             title: title,
@@ -171,7 +179,7 @@ Future<ChannelFormResult?> showChannelFormDialog(
                 text: l10n.cancel,
                 onPressed: submitting
                     ? null
-                    : () => Navigator.of(dialogContext).pop(),
+                    : () => Navigator.of(dialogContext).maybePop(),
               ),
               ConduitTextButton(
                 text: submitText,

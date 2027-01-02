@@ -12,6 +12,7 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/utils/ui_utils.dart';
 import '../../../shared/widgets/closes_for_chat.dart';
 import '../../../shared/widgets/conduit_components.dart';
+import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/widgets/utility_components.dart';
@@ -198,10 +199,12 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
     final visible = data == null ? const <String>{} : _visible(data);
     final creating = _creating || calendars.isEmpty;
 
-    return CalendarSheetFrame(
+    final sheet = CalendarSheetFrame(
       title: widget.picking
           ? l10n.calendarPickTitle
           : l10n.calendarCalendarsTitle,
+      onClose: () => Navigator.of(context).maybePop(),
+      holdDismiss: holdsOpen,
       footer: _error == null
           ? null
           : OwnFirstText(
@@ -267,6 +270,11 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
             ),
         ],
       ),
+    );
+    return DiscardChangesScope(
+      dirty: _name.text.trim().isNotEmpty,
+      busy: _busy,
+      child: sheet,
     );
   }
 

@@ -15,6 +15,7 @@ import 'package:conduit/platform/flutter_key_value_store.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/timeline_day_headers.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
@@ -523,6 +524,48 @@ void main() {
           kMaxHermesRoomNameInput,
         );
       }
+    });
+
+    testWidgets('a room filled in asks before it goes', (tester) async {
+      await pumpSection(
+        tester,
+        capabilities: const HermesRoomCapabilities(driver: true),
+      );
+      final l10n = AppLocalizationsEn();
+      final name = find.byKey(const ValueKey('hermes-room-create-name'));
+      for (final pulled in [false, true]) {
+        Future<void> closes() async {
+          if (pulled) {
+            await tester.flingFrom(
+              tester.getRect(find.byType(SheetHandle)).topCenter +
+                  const Offset(0, 2),
+              const Offset(0, 500),
+              1500,
+            );
+          } else {
+            await tester.tapAt(const Offset(10, 10));
+          }
+          await tester.pumpAndSettle();
+        }
+
+        await tester.tap(find.byKey(const ValueKey('hermes-rooms-create')));
+        await tester.pumpAndSettle();
+        await tester.enterText(name, 'Planning');
+        await tester.pump();
+        await closes();
+        await tester.tap(find.text(l10n.workspaceEditorKeepEditing));
+        await tester.pumpAndSettle();
+        expect(find.text('Planning'), findsOneWidget);
+        await closes();
+        await tester.tap(find.text(l10n.workspaceEditorDiscardConfirm));
+        await tester.pumpAndSettle();
+        expect(name, findsNothing);
+      }
+      await tester.tap(find.byKey(const ValueKey('hermes-rooms-create')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(name, findsNothing);
     });
 
     testWidgets('a picked bot the roster drops is not seated', (tester) async {
