@@ -7,7 +7,8 @@
 use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    AnyElement, App, ElementId, Entity, FontWeight, Role, SharedString, Window, div, px, relative,
+    AnyElement, App, Bounds, ElementId, Entity, FontWeight, Pixels, Role, ScrollHandle,
+    SharedString, Window, div, point, px, relative,
 };
 
 use crate::announce::{Priority, live_text};
@@ -165,6 +166,42 @@ fn question_keys(
             cx.stop_propagation();
         }
     }
+}
+
+/// Where a card's answers stand: in their own list, and in the card, which scrolls
+/// where it is short of room.
+#[derive(Clone, Default)]
+struct Scrolls {
+    answers: ScrollHandle,
+    card: ScrollHandle,
+}
+
+impl Scrolls {
+    /// Brings answer `ix` into sight, as the keys choose it: focus stays on the group,
+    /// so nothing else does.
+    fn show(&self, ix: usize) {
+        let Some(answer) = self.answers.bounds_for_item(ix) else {
+            return;
+        };
+        let scrolled = bring_into(&self.answers, answer + self.answers.offset());
+        bring_into(&self.card, answer + scrolled);
+    }
+}
+
+/// Scrolls `scroll` by as little as shows `item`, which stands there in the window now.
+/// The offset after it.
+fn bring_into(scroll: &ScrollHandle, item: Bounds<Pixels>) -> gpui_kit::Point<Pixels> {
+    let (view, offset) = (scroll.bounds(), scroll.offset());
+    let by = if view.size.height <= px(0.) {
+        px(0.)
+    } else if item.top() < view.top() || item.size.height > view.size.height {
+        view.top() - item.top()
+    } else {
+        (view.bottom() - item.bottom()).min(px(0.))
+    };
+    let offset = point(offset.x, offset.y + by);
+    scroll.set_offset(offset);
+    offset
 }
 
 /// `⌥⌘↩` and `⌥⌘⌫`, as the cards show them.
@@ -339,6 +376,22 @@ impl RenderOnce for ApprovalCard {
         let m = t.metrics;
         let id = self.id.to_string();
         let on_option = self.on_option.clone();
+        let step = self.step.unwrap_or(0);
+        let scrolls = window
+            .use_keyed_state(
+                ElementId::Name(format!("approval-scrolls-{id}-{step}").into()),
+                cx,
+                |_, _| Scrolls::default(),
+            )
+            .read(cx)
+            .clone();
+        let by_key = on_option.clone().map(|choose| -> SelectHandler {
+            let scrolls = scrolls.clone();
+            std::rc::Rc::new(move |i, window, cx| {
+                scrolls.show(i);
+                choose(i, window, cx);
+            })
+        });
         let (tile, body, buttons): (IconName, AnyElement, Vec<AnyElement>) = match &self.kind {
             ApprovalKind::Tool { tool, preview } => (
                 IconName::ShieldAlert,
@@ -400,7 +453,7 @@ impl RenderOnce for ApprovalCard {
                 let focus = full_keyboard_access(cx)
                     .then(|| control_focus_handle(&group_id, window, cx).tab_stop(true));
                 let focused = focus.as_ref().is_some_and(|f| f.is_focused(window));
-                let keys = radio_keys(*selected, count, on_option.clone());
+                let keys = radio_keys(*selected, count, by_key);
                 (
                     IconName::ListChecks,
                     div()
@@ -412,6 +465,7 @@ impl RenderOnce for ApprovalCard {
                                 .on_any_mouse_down(|_, window, _| window.prevent_default())
                                 .on_key_down(keys)
                         })
+                        .track_scroll(&scrolls.answers)
                         .flex()
                         .flex_col()
                         .gap(px(2.))
@@ -419,6 +473,7 @@ impl RenderOnce for ApprovalCard {
                             let on = i == *selected;
                             div()
                                 .id(ElementId::Name(format!("approval-option-{id}-{i}").into()))
+                                .debug_selector(move || format!("approval-answer-{i}"))
                                 .role(Role::RadioButton)
                                 .aria_label(o.label.clone())
                                 .aria_toggled(gpui_kit::Toggled::from(on))
@@ -509,7 +564,7 @@ impl RenderOnce for ApprovalCard {
                 } else {
                     *selected
                 };
-                let keys = question_keys(current, count, on_option.clone());
+                let keys = question_keys(current, count, by_key);
                 let row = |i: usize,
                            on: bool,
                            label: SharedString,
@@ -517,6 +572,7 @@ impl RenderOnce for ApprovalCard {
                            extra: Option<AnyElement>| {
                     div()
                         .id(ElementId::Name(format!("approval-choice-{id}-{i}").into()))
+                        .debug_selector(move || format!("approval-answer-{i}"))
                         .role(Role::RadioButton)
                         .aria_label(match &detail {
                             Some(d) => SharedString::from(format!("{label}. {d}")),
@@ -633,8 +689,10 @@ impl RenderOnce for ApprovalCard {
                                 .when_some(focus, |d, focus| {
                                     d.track_focus(&focus).on_key_down(keys)
                                 })
+                                .debug_selector(|| "approval-answers".into())
                                 .max_h(px(320.))
                                 .overflow_y_scroll()
+                                .track_scroll(&scrolls.answers)
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
@@ -941,8 +999,10 @@ impl RenderOnce for ApprovalCard {
                 Some(room) => d.max_h(room).child(
                     div()
                         .id("approval-scroll")
+                        .debug_selector(|| "approval-scroll".into())
                         .min_h_0()
                         .overflow_y_scroll()
+                        .track_scroll(&scrolls.card)
                         .child(said),
                 ),
                 None => d.child(said),
@@ -987,3 +1047,6 @@ mod question_tests {
         assert_eq!(question_step("up", Some(0), 3), None);
     }
 }
+
+#[cfg(test)]
+mod in_sight_tests;
