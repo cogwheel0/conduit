@@ -249,6 +249,9 @@ pub struct NotesList {
     search_failed: bool,
     closed: HashSet<Group>,
     rows: Vec<Row>,
+    /// The query [`Self::rows`] answer, empty for all notes: the last one's while a
+    /// search is out.
+    rows_of: String,
     list: ListState,
     /// The row the arrows are on (a note's id).
     cursor: Option<String>,
@@ -302,6 +305,7 @@ impl NotesList {
             search_failed: false,
             closed: HashSet::new(),
             rows: vec![],
+            rows_of: String::new(),
             list: ListState::new(0, ListAlignment::Top, px(600.)),
             cursor: None,
             column: false,
@@ -476,18 +480,39 @@ impl NotesList {
         } else {
             self.stores.areas.read(cx).notes.clone().unwrap_or_default()
         };
+        let of = match searching {
+            true => self.answered.clone(),
+            false => Some(String::new()),
+        };
+        let another = of.is_some_and(|of| std::mem::replace(&mut self.rows_of, of.clone()) != of);
         let rows = rows(&notes, &self.closed, searching);
-        if rows != self.rows {
-            // The row at the top stays there (a reveal still waiting wins).
+        if another || rows != self.rows {
+            // At the very top the list stays there, and shows what comes in above, as
+            // what another search found does. Further down the first row in sight that
+            // is still there stays where it is (a reveal still waiting wins).
             let top = self.list.logical_scroll_top();
+            let scrolled = !another && (top.item_ix > 0 || top.offset_in_item > px(0.));
             let kept = self
                 .rows
-                .get(top.item_ix)
-                .and_then(|was| rows.iter().position(|r| r.same_row(was)));
+                .iter()
+                .enumerate()
+                .skip(if scrolled {
+                    top.item_ix
+                } else {
+                    self.rows.len()
+                })
+                .find_map(|(ix, was)| {
+                    let item_ix = rows.iter().position(|r| r.same_row(was))?;
+                    let within = ix == top.item_ix;
+                    Some(gpui_kit::ListOffset {
+                        item_ix,
+                        offset_in_item: if within { top.offset_in_item } else { px(0.) },
+                    })
+                });
             self.rows = rows;
             self.list.reset(self.rows.len());
-            if let Some(item_ix) = kept {
-                self.list.scroll_to(gpui_kit::ListOffset { item_ix, ..top });
+            if let Some(kept) = kept {
+                self.list.scroll_to(kept);
             }
             self.revision += 1;
             self.apply_reveal(true);
@@ -1267,6 +1292,116 @@ mod tests {
             "Beans along the fence"
         );
         assert_eq!(without_title("Beans", "Garden plan"), "Beans");
+    }
+
+    /// Notes made elsewhere come in above: seen where the list stands at its very top,
+    /// and further down without moving the row that is read, or the next one where that
+    /// is gone.
+    #[gpui_kit::test]
+    fn new_notes_show_at_the_top_and_move_nothing_further_down(cx: &mut gpui_kit::TestAppContext) {
+        let (_daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let has = |ids: &[&str], vcx: &mut gpui_kit::VisualTestContext| {
+            let today = |id: &&str| id.starts_with('t');
+            let notes = ids.iter().map(|id| match today(id) {
+                true => note(id, NoteSection::Today, false),
+                false => note(id, NoteSection::Older, false),
+            });
+            let notes = notes.collect();
+            stores.areas.update(vcx, |a, cx| {
+                a.notes = Some(notes);
+                cx.notify();
+            });
+            vcx.run_until_parked();
+        };
+        has(&["a", "b", "c", "d"], vcx);
+        let list = vcx.update(|window, cx| cx.new(|cx| NotesList::new(stores.clone(), window, cx)));
+        let at = |vcx: &mut gpui_kit::VisualTestContext| {
+            list.read_with(vcx, |s, _| {
+                let top = s.list.logical_scroll_top();
+                let id = match &s.rows[top.item_ix] {
+                    Row::Note(n) => n.id.clone(),
+                    Row::Heading { .. } => "heading".into(),
+                };
+                (top.item_ix, id, top.offset_in_item)
+            })
+        };
+        // The first of the day, with its heading, and a further one.
+        has(&["t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (0, "heading".into(), px(0.)));
+        has(&["t2", "t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (0, "heading".into(), px(0.)));
+
+        let to = list.read_with(vcx, |s, _| {
+            let b = |r: &Row| matches!(r, Row::Note(n) if n.id == "b");
+            s.rows.iter().position(b).unwrap()
+        });
+        list.read_with(vcx, |s, _| {
+            s.list.scroll_to(gpui_kit::ListOffset {
+                item_ix: to,
+                offset_in_item: px(7.),
+            })
+        });
+        has(&["t3", "t2", "t1", "a", "b", "c", "d"], vcx);
+        assert_eq!(at(vcx), (to + 1, "b".into(), px(7.)));
+        has(&["t3", "t2", "t1", "a", "c", "d"], vcx);
+        assert_eq!(at(vcx), (to + 1, "c".into(), px(0.)));
+    }
+
+    /// What another search found shows from its first note, though one that was in sight
+    /// is among them. The same search, read again, moves nothing.
+    #[gpui_kit::test]
+    fn another_search_shows_its_first_note(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let list = vcx.update(|window, cx| cx.new(|cx| NotesList::new(stores, window, cx)));
+        let finds = |ids: &[&str]| {
+            let notes = ids.iter().map(|id| note(id, NoteSection::Today, false));
+            daemon.returns::<methods::NotesList>(conduit_protocol::NoteList {
+                notes: notes.collect(),
+            });
+        };
+        let answered = |vcx: &mut gpui_kit::VisualTestContext| {
+            vcx.executor().advance_clock(Duration::from_millis(200));
+            vcx.run_until_parked();
+            list.read_with(vcx, |s, _| {
+                let top = s.list.logical_scroll_top();
+                let note = s.rows[top.item_ix..].iter().find_map(|r| match r {
+                    Row::Note(n) => Some(n.id.clone()),
+                    Row::Heading { .. } => None,
+                });
+                (note.unwrap(), top.offset_in_item)
+            })
+        };
+        let scroll_to = |id: &str, vcx: &mut gpui_kit::VisualTestContext| {
+            list.read_with(vcx, |s, _| {
+                let it = |r: &Row| matches!(r, Row::Note(n) if n.id == id);
+                let item_ix = s.rows.iter().position(it).unwrap();
+                s.list.scroll_to(gpui_kit::ListOffset {
+                    item_ix,
+                    offset_in_item: px(7.),
+                })
+            });
+        };
+        finds(&["a", "b", "c", "d"]);
+        list.update(vcx, |s, cx| s.set_query("tide".into(), cx));
+        assert_eq!(answered(vcx), ("a".into(), px(0.)));
+        scroll_to("c", vcx);
+        finds(&["new", "a", "b", "c", "d"]);
+        list.update(vcx, |s, cx| s.refresh_search(false, cx));
+        assert_eq!(answered(vcx), ("c".into(), px(7.)), "the same search");
+
+        for (query, found) in [
+            ("tides", ["a", "b", "d"]),
+            ("tid", ["b", "d", "e"]),
+            // The very same notes.
+            ("tidal", ["b", "d", "e"]),
+        ] {
+            finds(&found);
+            list.update(vcx, |s, cx| s.set_query(query.into(), cx));
+            assert_eq!(answered(vcx), (found[0].into(), px(0.)), "{query}");
+            scroll_to(found[2], vcx);
+        }
+        list.update(vcx, |s, cx| s.refresh_search(false, cx));
+        assert_eq!(answered(vcx), ("e".into(), px(7.)), "the same once more");
     }
 
     /// A search that fails isn't one that found nothing; Try Again asks once
