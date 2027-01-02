@@ -38,7 +38,8 @@ void main() {
     check(buttons.every((button) => button.onPressed == null)).isTrue();
   });
 
-  testWidgets('says how much of a long command is left out', (tester) async {
+  testWidgets('says how much of a long command is left out, and that a part is '
+      'hidden', (tester) async {
     for (final (hidden, line) in [(4321, findsOneWidget), (0, findsNothing)]) {
       await tester.pumpWidget(
         ProviderScope(
@@ -51,6 +52,7 @@ void main() {
                 state: HermesApprovalState.pending,
                 summary: 'rm -r shed/old…',
                 summaryHidden: hidden,
+                summaryPartHidden: hidden > 0,
                 onDecision: (_) {},
               ),
             ),
@@ -58,6 +60,14 @@ void main() {
         ),
       );
       expect(find.textContaining('4321'), line);
+      expect(find.textContaining('Part of this is hidden'), line);
+      // Heard with the command, ahead of it.
+      expect(
+        find.bySemanticsLabel(
+          RegExp(r'^Part of this is hidden.*\n.*4321.*\nrm -r shed/old…$'),
+        ),
+        line,
+      );
     }
   });
 
@@ -90,7 +100,8 @@ void main() {
           ),
         ),
       );
-      expect(find.textContaining('Allow for Session'), findsOneWidget);
+      // The answer is first: a long command is cut after three lines.
+      expect(find.textContaining('Allow for Session\nrm -r'), findsOneWidget);
       expect(find.textContaining('rm -r shed/old'), findsOneWidget);
       expect(find.textContaining(said), findsOneWidget);
       expect(find.textContaining('Approved'), findsNothing);

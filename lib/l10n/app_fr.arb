@@ -3677,6 +3677,7 @@
   "hermesApprovalAccessReadOnly": "Lecture seule",
   "hermesApprovalAccessReadWrite": "Lecture et écriture",
   "hermesApprovalRestNotShown": "{count, plural, =1{Environ 1 caractère de plus n'est pas affiché ici.} other{Environ {count} caractères de plus ne sont pas affichés ici.}}",
+  "hermesApprovalPartHidden": "Une partie est masquée, car elle peut contenir un mot de passe ou une clé.",
   "hermesClarificationTitle": "Hermes a besoin d'une clarification",
   "hermesSudoTitle": "Hermes a besoin d'un accès sudo",
   "hermesSecretTitle": "Hermes a besoin d'un secret",

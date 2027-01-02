@@ -3677,6 +3677,7 @@
   "hermesApprovalAccessReadOnly": "只读",
   "hermesApprovalAccessReadWrite": "读写",
   "hermesApprovalRestNotShown": "此处还有约 {count} 个字符未显示。",
+  "hermesApprovalPartHidden": "部分内容已隐藏，因为其中可能含有密码或密钥。",
   "hermesClarificationTitle": "Hermes 需要澄清",
   "hermesSudoTitle": "Hermes 需要 sudo 权限",
   "hermesSecretTitle": "Hermes 需要一个密钥",

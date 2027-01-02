@@ -556,6 +556,18 @@ void main() {
     check(why.evaluate()).length.equals(1);
     check(service.decisions).isEmpty();
 
+    // Another one begins at its top, however far the last one was read.
+    ScrollPosition read() =>
+        tester.state<ScrollableState>(find.byType(Scrollable).last).position;
+    asksNext('echo fifth\n' * 200);
+    await tester.pump();
+    read().jumpTo(read().maxScrollExtent);
+    await tester.pump();
+    check(read().pixels).isGreaterThan(0);
+    asksNext('echo sixth\n' * 200);
+    await tester.pump();
+    check(read().pixels).equals(0);
+
     service.refusal = null;
     await tester.tap(find.text('Allow for Session'));
     await tester.pump();

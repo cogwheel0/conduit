@@ -190,20 +190,10 @@ HermesApprovalText hermesApprovalSubject(
     redacted = redacted.substring(0, redacted.length - dropSuffix.length);
     if (redacted.trim().isEmpty) return (text: '', hidden: 0);
   }
-  final shown = StringBuffer();
-  for (final rune in redacted.runes) {
-    if (!_hiddenInApprovalName.hasMatch(String.fromCharCode(rune))) {
-      shown.writeCharCode(rune);
-    } else if (rune < 0x20) {
-      shown.writeCharCode(0x2400 + rune);
-    } else if (rune == 0x7F) {
-      shown.writeCharCode(0x2421);
-    } else {
-      final code = rune.toRadixString(16).toUpperCase().padLeft(4, '0');
-      shown.write('\u27E8U+$code\u27E9');
-    }
-  }
-  final (:text, :hidden) = hermesApprovalCut(shown.toString(), maxCharacters);
+  final (:text, :hidden) = hermesApprovalCut(
+    hermesApprovalVisible(redacted),
+    maxCharacters,
+  );
   return (
     text: text.startsWith(' ') || text.endsWith(' ') ? '"$text"' : text,
     hidden: hidden,
@@ -214,6 +204,17 @@ HermesApprovalText hermesApprovalSubject(
 /// as shown (a made-visible character counts as its marker): as long as a
 /// path can be on Linux.
 const int kMaxHermesApprovalNameCharacters = 4096;
+
+/// [text] with each character that does not show made visible: a control as its
+/// symbol, any other as `⟨U+…⟩`. With [keepLines] line breaks and tabs stay.
+String hermesApprovalVisible(String text, {bool keepLines = false}) =>
+    text.replaceAllMapped(_hiddenInApprovalName, (match) {
+      final rune = match[0]!.runes.single;
+      if (keepLines && (rune == 0x0A || rune == 0x09)) return match[0]!;
+      if (rune < 0x20) return String.fromCharCode(0x2400 + rune);
+      if (rune == 0x7F) return '\u2421';
+      return '\u27E8U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}\u27E9';
+    });
 
 final _hiddenInApprovalName = RegExp(
   r'[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|(?! )\p{Zs}',
@@ -228,6 +229,13 @@ String hermesApprovalBound(String text, int limit) =>
 /// What an approval card shows, and how many characters of it the card leaves
 /// out: it says so, as somebody allows what they can't read in full.
 typedef HermesApprovalText = ({String text, int hidden});
+
+/// Whether a part of [text], as an approval shows it, is hidden: by this app,
+/// or by Hermes (`***`).
+bool hermesApprovalHidesPart(String? text) =>
+    text != null && _hiddenPart.hasMatch(text);
+
+final _hiddenPart = RegExp(r'\[REDACTED\]|(?<!\*)\*{3}(?!\*)');
 
 /// [hermesApprovalBound], and how much it cuts off.
 HermesApprovalText hermesApprovalCut(String text, int limit) {

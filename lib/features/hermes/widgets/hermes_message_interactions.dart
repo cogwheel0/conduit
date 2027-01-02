@@ -196,6 +196,8 @@ class _HermesComposerPromptOverlayState
     }
 
     final card = HermesApprovalCard(
+      // Another approval in its place begins at its top.
+      key: ValueKey(approval.promptKey),
       state: approval.resolving
           ? HermesApprovalState.resolving
           : approval.unsure
@@ -209,6 +211,7 @@ class _HermesComposerPromptOverlayState
       },
       summary: approval.summary,
       summaryHidden: approval.summaryHidden,
+      summaryPartHidden: approval.summaryPartHidden,
       kind: approval.kind,
       access: approval.access,
       cost: approval.cost,

@@ -367,6 +367,62 @@ void main() {
       check(withoutDeviceText(others)).identicalTo(others);
     });
 
+    // The command somebody is asked to allow is theirs: a server with the chat
+    // has what it had before, its beginning or what Hermes says of it.
+    test('has no more of a Hermes approval than its beginning', () {
+      Map<String, dynamic> message(Map<String, dynamic> approval) => {
+        'id': 'm',
+        'metadata': {
+          'transport': 'hermesRun',
+          'hermesApproval': {
+            'state': 'pending',
+            'approvalId': 'p',
+            'runId': 'r',
+            ...approval,
+          },
+        },
+      };
+      final command = 'rm -r shed/${'x' * 2000}';
+      final name = '/srv/${'y' * 2000}';
+      for (final (here, sent) in [
+        (
+          {'summary': command, 'summaryHidden': 7},
+          {'summary': '${command.substring(0, 511)}…', 'summaryCut': true},
+        ),
+        (
+          {'summary': 'Delete\n\nrm -r shed', 'reason': 'Delete'},
+          {'summary': 'Delete', 'summaryCut': true},
+        ),
+        (
+          {'summary': '$name\n\nA risk.', 'subject': name},
+          {
+            'summary': '${name.substring(0, 511)}…',
+            'subject': '${name.substring(0, 239)}…',
+            'summaryCut': true,
+          },
+        ),
+      ]) {
+        final out = withoutDeviceOwn(message(here))! as Map<String, dynamic>;
+        check(out).deepEquals(message(sent));
+        check(withoutDeviceOwn(out)).identicalTo(out);
+        // This device keeps its own, whichever way a copy comes back.
+        final back = {...message(sent)};
+        (back['metadata'] as Map)['hermesApproval']['state'] = 'approved';
+        final expected = message({...here, 'state': 'approved'});
+        for (final fromServer in [false, true]) {
+          check(
+            withStoredDeviceText(
+              back,
+              jsonEncode(message(here)),
+              fromServer: fromServer,
+            ),
+          ).deepEquals(expected);
+        }
+      }
+      final short = message({'summary': 'rm -r shed'});
+      check(withoutDeviceOwn(short)).identicalTo(short);
+    });
+
     test('gets it back from the stored one', () {
       final stored = jsonEncode(payload(withText: true));
       check(

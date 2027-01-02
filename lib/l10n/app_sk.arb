@@ -5826,6 +5826,7 @@
   "hermesApprovalAccessReadOnly": "Len na čítanie",
   "hermesApprovalAccessReadWrite": "Čítanie aj zápis",
   "hermesApprovalRestNotShown": "{count, plural, one{Približne 1 ďalší znak tu nie je zobrazený.} few{Približne {count} ďalšie znaky tu nie sú zobrazené.} other{Približne {count} ďalších znakov tu nie je zobrazených.}}",
+  "hermesApprovalPartHidden": "Časť je skrytá, pretože môže obsahovať heslo alebo kľúč.",
   "hermesClarificationTitle": "Hermes potrebuje spresnenie",
   "hermesSudoTitle": "Hermes potrebuje prístup sudo",
   "hermesSecretTitle": "Hermes potrebuje tajný kľúč",

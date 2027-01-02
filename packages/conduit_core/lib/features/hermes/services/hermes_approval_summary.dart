@@ -1,24 +1,14 @@
 part of 'hermes_run_transport.dart';
 
-/// [raw] as a card shows it, cut to [maxCharacters]. Null when nothing is left.
+/// [raw], a question or a prompt, as a card shows it: on one line but for its
+/// first blank line, and cut to 512 characters. Null when nothing is left.
 String? _sanitizeHermesDecisionText(
   String raw, {
   required Iterable<String> sensitiveValues,
-  int maxCharacters = kMaxHermesDecisionCharacters,
-}) => _sanitizeHermesApprovalText(
-  raw,
-  sensitiveValues: sensitiveValues,
-  maxCharacters: maxCharacters,
-)?.text;
-
-HermesApprovalText? _sanitizeHermesApprovalText(
-  String raw, {
-  required Iterable<String> sensitiveValues,
-  int maxCharacters = kMaxHermesApprovalSummaryCharacters,
 }) {
   // Folds and bounds what is already redacted: no secret is matched again
   // (one could match inside a marker), and the cut is the marked one.
-  HermesApprovalText? sanitize(String text, int maxCharacters) {
+  String? sanitize(String text, int maxCharacters) {
     // Its label pass may match again beside a marker, which makes the text
     // longer (under three times): the only cut is the marked one below.
     final safe = sanitizeHermesProviderErrorMessage(
@@ -27,7 +17,7 @@ HermesApprovalText? _sanitizeHermesApprovalText(
     );
     return safe == 'Hermes run failed.' || safe == '[REDACTED]'
         ? null
-        : hermesApprovalCut(safe, maxCharacters);
+        : hermesApprovalBound(safe, maxCharacters);
   }
 
   // Configured secrets and credential labels, both found on the raw text
@@ -42,24 +32,35 @@ HermesApprovalText? _sanitizeHermesApprovalText(
   );
   if (redacted == null) return null;
   raw = redacted;
-  // Sanitizing folds whitespace: the opening paragraph (where Hermes states
-  // a price) stays apart from the tool's input after it, which must never
-  // read as a price.
   final split = raw.indexOf('\n\n');
-  if (split < 0) return sanitize(raw, maxCharacters);
+  if (split < 0) return sanitize(raw, kMaxHermesDecisionCharacters);
   final head =
-      sanitize(raw.substring(0, split), maxCharacters) ??
-      (text: '[REDACTED]', hidden: 0);
-  final room = maxCharacters - head.text.runes.length - 2;
-  final rest = raw.substring(split + 2);
-  final tail = sanitize(rest, room > 0 ? room : 3 * rest.runes.length + 1);
-  if (tail == null) return head;
-  return room > 0
-      ? (
-          text: '${head.text}\n\n${tail.text}',
-          hidden: head.hidden + tail.hidden,
-        )
-      : (text: head.text, hidden: head.hidden + tail.text.runes.length);
+      sanitize(raw.substring(0, split), kMaxHermesDecisionCharacters) ??
+      '[REDACTED]';
+  final room = kMaxHermesDecisionCharacters - head.runes.length - 2;
+  final tail = room <= 0 ? null : sanitize(raw.substring(split + 2), room);
+  return tail == null ? head : '$head\n\n$tail';
+}
+
+/// [raw], what an approval says or asks to run, as its card shows it: line for
+/// line, as a comment ends with its line. Null where it says nothing; what only
+/// holds a secret leaves a marker.
+HermesApprovalText? _sanitizeHermesApprovalText(
+  String raw, {
+  required Iterable<String> sensitiveValues,
+  int maxCharacters = kMaxHermesApprovalSummaryCharacters,
+}) {
+  if (raw.trim().isEmpty) return null;
+  final redacted = redactSecretsAndCredentialLabels(
+    raw,
+    sensitiveValues: sensitiveValues,
+    passes: hermesCommandCredentials,
+  );
+  final shown = hermesApprovalVisible(
+    (redacted ?? '[REDACTED]').replaceAll('\r\n', '\n'),
+    keepLines: true,
+  ).trim();
+  return hermesApprovalCut(shown, maxCharacters);
 }
 
 /// A command approval's text for its card, the same live and saved: the whole
@@ -68,38 +69,50 @@ HermesApprovalText? _sanitizeHermesApprovalText(
 ///
 /// The API server sends both, and its reason alone (`recursive delete`) would
 /// have somebody allow a command they never saw. What [said] has of it is cut
-/// first. A price the command states is taken out of it: the card has it apart.
+/// first.
 HermesApprovalText? hermesCommandApprovalText(
   String? said, {
   Object? command,
   required Iterable<String> sensitiveValues,
 }) {
-  HermesApprovalText? read(Object? text, int maxCharacters) =>
-      text is String && text.trim().isNotEmpty
-      ? _sanitizeHermesApprovalText(
-          text,
-          sensitiveValues: sensitiveValues,
-          maxCharacters: maxCharacters,
-        )
-      : null;
-  if (command is! String ||
-      command.trim().isEmpty ||
-      command.trim() == said?.trim()) {
-    return read(said, kMaxHermesApprovalSummaryCharacters);
-  }
-  final reason = read(said, kMaxHermesApprovalNameCharacters);
-  if (reason == null) return read(command, kMaxHermesApprovalSummaryCharacters);
-  final asked = read(
-    command,
-    kMaxHermesApprovalSummaryCharacters - reason.text.runes.length - 2,
+  final asks = command is String && command.trim() != said?.trim()
+      ? command
+      : '';
+  final reason = hermesApprovalReason(
+    said,
+    command: asks,
+    sensitiveValues: sensitiveValues,
   );
-  if (asked == null) return reason;
-  final shown = parseHermesApprovalCost([asked.text])?.remainder ?? asked.text;
-  return (
-    text: shown.isEmpty ? reason.text : '${reason.text}\n\n$shown',
-    hidden: reason.hidden + asked.hidden,
+  final asked = _sanitizeHermesApprovalText(
+    asks.trim().isEmpty ? said ?? '' : asks,
+    sensitiveValues: sensitiveValues,
+    maxCharacters:
+        kMaxHermesApprovalSummaryCharacters -
+        (reason == null ? 0 : reason.text.runes.length + 2),
   );
+  return reason == null || asked == null
+      ? asked
+      : (
+          text: '${reason.text}\n\n${asked.text}',
+          hidden: reason.hidden + asked.hidden,
+        );
 }
+
+/// What Hermes [said] of a [command] it sent apart, for its card. Null where
+/// what it said is all there is.
+HermesApprovalText? hermesApprovalReason(
+  String? said, {
+  required Object? command,
+  required Iterable<String> sensitiveValues,
+}) => command is! String ||
+            command.trim().isEmpty ||
+            said?.trim() == command.trim()
+    ? null
+    : _sanitizeHermesApprovalText(
+        said ?? '',
+        sensitiveValues: sensitiveValues,
+        maxCharacters: kMaxHermesApprovalNameCharacters,
+      );
 
 /// The longest risk a folder or site approval shows, a sentence or two of
 /// Hermes's.
@@ -121,7 +134,7 @@ const int kMaxHermesApprovalLabelCharacters = 120;
 ///   it is the host; a label ending in ` (<host>)` once redacted drops that
 ///   host;
 /// - the command, if any, through the command approval's sanitizer (each
-///   credential label and connection secret redacted, whitespace folded);
+///   credential and connection secret redacted, line for line);
 /// - Hermes's one-line risk, through the same sanitizer, cut to
 ///   [kMaxHermesApprovalRiskCharacters];
 /// each its own paragraph. Together they are at most
@@ -151,11 +164,10 @@ HermesApprovalText? hermesSandboxApprovalText(
   HermesApprovalText? prose(Object? value, int limit) {
     if (value is! String || value.trim().isEmpty) return null;
     return _sanitizeHermesApprovalText(
-          value,
-          sensitiveValues: sensitiveValues,
-          maxCharacters: limit,
-        ) ??
-        (text: '[REDACTED]', hidden: 0);
+      value,
+      sensitiveValues: sensitiveValues,
+      maxCharacters: limit,
+    );
   }
 
   final risk = prose(payload['risk'], kMaxHermesApprovalRiskCharacters);

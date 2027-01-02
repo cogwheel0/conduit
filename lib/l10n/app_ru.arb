@@ -3711,6 +3711,7 @@
   "hermesApprovalAccessReadOnly": "Только чтение",
   "hermesApprovalAccessReadWrite": "Чтение и запись",
   "hermesApprovalRestNotShown": "{count, plural, one{Ещё примерно {count} символ здесь не показан.} few{Ещё примерно {count} символа здесь не показаны.} many{Ещё примерно {count} символов здесь не показаны.} other{Ещё примерно {count} символа здесь не показаны.}}",
+  "hermesApprovalPartHidden": "Часть скрыта, так как может содержать пароль или ключ.",
   "hermesClarificationTitle": "Hermes требуется уточнение",
   "hermesSudoTitle": "Hermes требуется доступ sudo",
   "hermesSecretTitle": "Hermes требуется секрет",

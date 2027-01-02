@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart'
     show ChatStatusPhrase, kHermesRunQueuedAction;
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_command_redaction.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show hermesSentSecrets, hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
@@ -2103,6 +2104,14 @@ void _handleEvent(
               sensitiveValues: sensitiveValues,
             );
       final safeSummary = shownText?.text;
+      // All a server with the chat on it is told of the command.
+      final reason = target != null
+          ? null
+          : hermesApprovalReason(
+              summary,
+              command: raw['command'],
+              sensitiveValues: sensitiveValues,
+            )?.text;
       final safeChoices = _boundedHermesDecisionChoices(
         choices.isEmpty ? raw['choices'] : choices,
       );
@@ -2129,8 +2138,9 @@ void _handleEvent(
           'runId': safeRunId,
           'storedSessionId': ?safeStoredSessionId,
           'summary': ?safeSummary,
-          if (shownText case (text: _, :final hidden) when hidden > 0)
-            'summaryHidden': hidden,
+          if (shownText case final shown? when shown.hidden > 0)
+            'summaryHidden': shown.hidden,
+          'reason': ?reason,
           if (safeChoices.isNotEmpty) 'choices': safeChoices,
           'executionGeneration': ?executionGeneration,
           if (cost != null) 'cost': cost.toJson(),

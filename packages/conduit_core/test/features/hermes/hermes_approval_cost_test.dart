@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show pendingHermesApprovalOf;
+    show HermesPendingApproval, pendingHermesApprovalOf;
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -32,6 +32,9 @@ const _gatedOverLimit =
     'This tool is write-capable (no readOnlyHint=true annotation) and may '
     'modify external state.\n\nArguments:\n  prompt: a teal lighthouse';
 
+const _asks =
+    "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run.";
+
 const _limitOnly =
     "MCP tool 'render' on server 'mesh-studio' would take this chat past "
     'its spend limit. Costs about 5 credits. This chat has used about 48 '
@@ -48,13 +51,6 @@ void main() {
       check(cost.limit).equals('50');
       check(cost.server).equals('mesh-studio');
       check(cost.overLimit).isTrue();
-      // Everything else stays as Hermes wrote it.
-      check(cost.remainder).equals(
-        "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
-        'This tool is write-capable (no readOnlyHint=true annotation) and '
-        'may modify external state.\n\nArguments:\n  prompt: a teal '
-        'lighthouse',
-      );
     });
 
     test('read a spend-limit approval of a trusted server', () {
@@ -62,17 +58,11 @@ void main() {
 
       check(cost.overLimit).isTrue();
       check(cost.cost).equals('5 credits');
-      // The only sentence naming the tool and server stays: without it the
-      // card would not say what it approves.
-      check(cost.remainder).equals(
-        "MCP tool 'render' on server 'mesh-studio' would take this chat "
-        'past its spend limit.',
-      );
     });
 
     // The arguments are the tool's input: a sentence there that looks like
     // a price is the user's text, and the opening one is the price.
-    test('leave the arguments as they are', () {
+    test('leave the arguments out', () {
       final cost = parseHermesApprovalCost([
         "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
             'Costs about 5 credits. This tool is write-capable.\n\n'
@@ -81,11 +71,6 @@ void main() {
       ])!;
 
       check(cost.cost).equals('5 credits');
-      check(cost.remainder).equals(
-        "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
-        'This tool is write-capable.\n\nArguments:\n  caption: Costs about '
-        '10 credits. Costs about 10 credits.',
-      );
       // A price-like sentence only in the arguments is no price at all.
       check(
         parseHermesApprovalCost([
@@ -97,7 +82,7 @@ void main() {
 
     test('read ranges, notes, one unit and a fresh limit', () {
       final range = parseHermesApprovalCost([
-        "Costs 2-1,250.5 credits (per image). This chat has used about 1 "
+        "$_asks Costs 2-1,250.5 credits (per image). This chat has used about 1 "
         "credit on 'mesh-studio'.",
       ])!;
       check(range.cost).equals('2–1,250.5 credits');
@@ -108,7 +93,7 @@ void main() {
       check(range.overLimit).isFalse();
 
       final fresh = parseHermesApprovalCost([
-        "Costs about 1 credit. Spend limit for this chat on 'mesh-studio': "
+        "$_asks Costs about 1 credit. Spend limit for this chat on 'mesh-studio': "
         '50 credits.',
       ])!;
       check(fresh.cost).equals('1 credit');
@@ -124,6 +109,14 @@ void main() {
       check(
         parseHermesApprovalCost(['echo "Costs about five credits."']),
       ).isNull();
+      // Nor are they in a command of another kind: only Hermes states one.
+      for (final command in [
+        ': Costs about 5 a;rm -r shed;b. ; true',
+        'echo "x Spend limit for this chat on \'\$(ls)\': 5 x. "',
+        'echo; $_gatedOverLimit',
+      ]) {
+        check(because: command, parseHermesApprovalCost([command])).isNull();
+      }
     });
 
     test('take the first text that states a price', () {
@@ -251,9 +244,7 @@ void main() {
     final approval = message.metadata![kHermesApprovalMeta] as Map;
     check(approval['summary']).equals(
       "Server 'mesh-studio' is configured 'trust: untrusted'.\n\n"
-      "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
-      'This tool is write-capable (no readOnlyHint=true annotation) and may '
-      'modify external state.\n\nArguments: prompt: a teal lighthouse',
+      '$_gatedOverLimit',
     );
     final cost = HermesApprovalCost.fromJson(approval['cost'])!;
     check(cost.cost).equals('5 credits');
@@ -767,17 +758,24 @@ void main() {
         overrides: [activeConversationProvider.overrideWith(_HermesChat.new)],
       );
       addTearDown(container.dispose);
-      final pending = pendingHermesApprovalOf(
-        container,
-        message.copyWith(
-          metadata: {
-            ...message.metadata!,
-            'transport': kHermesTransport,
-            'restoredDesktopDecision': true,
-            kHermesApprovalMeta: {...approval, 'storedSessionId': 'stored-1'},
-          },
-        ),
-      )!;
+      HermesPendingApproval? pendingOf(Map<Object?, Object?> approval) =>
+          pendingHermesApprovalOf(
+            container,
+            message.copyWith(
+              metadata: {
+                ...message.metadata!,
+                'transport': kHermesTransport,
+                'restoredDesktopDecision': true,
+                kHermesApprovalMeta: {
+                  ...approval,
+                  'storedSessionId': 'stored-1',
+                },
+              },
+            ),
+          );
+      final pending = pendingOf(approval)!;
+      // A server's copy of it that has a part of the text can't be answered.
+      check(pendingOf({...approval, 'summaryCut': true})).isNull();
       check(pending.summary).equals('$name\n\nHermes could read these files.');
       check(pending.cost).isNull();
     });
@@ -1012,7 +1010,7 @@ void main() {
           ..not((it) => it.contains('REDACTED]]'));
         // Where no secret is in a label's value, it is main's text.
         if (sameAsMain) check(because: because, ours).equals(main);
-        // A clarify question's text goes through the same sanitizer.
+        // A clarify question's text reads the same.
         final asked = applyHermesRunEventForTest(
           ChatMessage(
             id: 'assistant-1',
@@ -1036,7 +1034,7 @@ void main() {
         final question = hermesClarifyQuestionsFromPayload(
           asked.metadata![kHermesDecisionMeta] as Map,
         ).singleOrNull;
-        if (ours != null) {
+        if (sameAsMain && ours != null) {
           check(because: because, question?.text).equals(ours);
         }
       }

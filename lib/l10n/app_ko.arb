@@ -3449,6 +3449,7 @@
   "hermesApprovalAccessReadOnly": "읽기 전용",
   "hermesApprovalAccessReadWrite": "읽기 및 쓰기",
   "hermesApprovalRestNotShown": "나머지 약 {count}자는 여기에 표시되지 않습니다.",
+  "hermesApprovalPartHidden": "비밀번호나 키가 포함되었을 수 있어 일부를 숨겼습니다.",
   "hermesClarificationTitle": "Hermes에 설명이 필요합니다",
   "hermesSudoTitle": "Hermes에 sudo 액세스가 필요합니다",
   "hermesSecretTitle": "Hermes에 시크릿이 필요합니다",

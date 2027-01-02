@@ -45,6 +45,9 @@ final class HermesPendingApproval {
   /// How many characters [summary] leaves out, which the card has to say.
   final int summaryHidden;
 
+  /// Whether a part of [summary] is hidden, which the card has to say, too.
+  bool get summaryPartHidden => hermesApprovalHidesPart(summary);
+
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
   final String? kind;
@@ -179,6 +182,9 @@ HermesPendingApproval? pendingHermesApprovalOf(
       open;
   final resolving = approval['state'] == 'resolving';
   if (resolving && !includeResolving) return null;
+  // A server's copy has a part of it: nobody allows what they can't read.
+  // The run tells it again, whole.
+  if (approval[kHermesApprovalSummaryCutKey] == true) return null;
   HermesApprovalRun? run;
   if (!restored) {
     run = _hermesApprovalRunOf(ref, messageId: message.id, runId: runId);
@@ -192,9 +198,9 @@ HermesPendingApproval? pendingHermesApprovalOf(
       ? approval['summary'] as String
       : null;
   // A folder's or site's name is shown as it is, never read for a price.
-  final shown = kind != null
-      ? (summary: summary, cost: null)
-      : hermesApprovalPresentation(summary, approval['cost']);
+  final cost = kind != null
+      ? null
+      : hermesApprovalCostOf(summary, approval['cost']);
   return HermesPendingApproval._(
     messageId: message.id,
     approvalId: approvalId,
@@ -206,7 +212,7 @@ HermesPendingApproval? pendingHermesApprovalOf(
         restored ||
         approval['executionGeneration'] is int ||
         ref.read(hermesApiServiceProvider) is HermesDesktopApiService,
-    summary: shown.summary,
+    summary: summary,
     summaryHidden: switch (approval['summaryHidden']) {
       final int hidden when hidden > 0 => hidden,
       _ => 0,
@@ -216,11 +222,11 @@ HermesPendingApproval? pendingHermesApprovalOf(
       'read' || 'read_write' => approval['access'] as String,
       _ => null,
     },
-    cost: shown.cost,
+    cost: cost,
     choices: [
       for (final choice in hermesApprovalChoices(
         approval['choices'],
-        overLimit: shown.cost?.overLimit == true,
+        overLimit: cost?.overLimit == true,
       ))
         // A folder or site is allowed until the sandbox is switched off, or
         // always: Hermes Desktop offers no session answer for it.

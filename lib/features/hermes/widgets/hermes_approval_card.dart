@@ -24,6 +24,7 @@ class HermesApprovalCard extends StatelessWidget {
     required this.onDecision,
     this.summary,
     this.summaryHidden = 0,
+    this.summaryPartHidden = false,
     this.kind,
     this.access,
     this.choices = const <String>[],
@@ -39,6 +40,9 @@ class HermesApprovalCard extends StatelessWidget {
 
   /// How many characters [summary] leaves out, said above the buttons.
   final int summaryHidden;
+
+  /// Whether a part of [summary] is hidden, said there too.
+  final bool summaryPartHidden;
 
   /// A sandbox's request for a folder (`access`) or a site (`network`),
   /// which [summary] names; null for a command.
@@ -83,12 +87,22 @@ class HermesApprovalCard extends StatelessWidget {
     if (given case final given? when state != HermesApprovalState.pending) {
       return ComposerPromptAnswered(
         title: l10n.hermesApprovalRequired,
-        answer: [?summary, label(given)].join('\n'),
+        answer: [label(given), ?summary].join('\n'),
         unsure: state == HermesApprovalState.unsure,
         failed: held,
         onSendAgain: onSendAgain,
       );
     }
+
+    final text = [
+      summary ?? l10n.hermesApprovalFallback,
+      if (access == 'read') l10n.hermesApprovalAccessReadOnly,
+      if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
+    ].join('\n');
+    final notes = [
+      if (summaryPartHidden) l10n.hermesApprovalPartHidden,
+      if (summaryHidden > 0) l10n.hermesApprovalRestNotShown(summaryHidden),
+    ];
 
     return ComposerPromptSurface(
       child: ComposerPromptColumn(
@@ -115,11 +129,11 @@ class HermesApprovalCard extends StatelessWidget {
         body: [
           ComposerPromptQuestion(
             child: Text(
-              [
-                summary ?? l10n.hermesApprovalFallback,
-                if (access == 'read') l10n.hermesApprovalAccessReadOnly,
-                if (access == 'read_write') l10n.hermesApprovalAccessReadWrite,
-              ].join('\n'),
+              text,
+              // What is left out is heard before a long text.
+              semanticsLabel: notes.isEmpty
+                  ? null
+                  : [...notes, text].join('\n'),
               style: AppTypography.bodySmallStyle.copyWith(
                 color: theme.textSecondary,
               ),
@@ -143,12 +157,14 @@ class HermesApprovalCard extends StatelessWidget {
           ],
         ],
         footer: [
-          if (summaryHidden > 0) ...[
+          for (final note in notes) ...[
             const SizedBox(height: Spacing.sm),
-            Text(
-              l10n.hermesApprovalRestNotShown(summaryHidden),
-              style: AppTypography.bodySmallStyle.copyWith(
-                color: theme.textPrimary,
+            ExcludeSemantics(
+              child: Text(
+                note,
+                style: AppTypography.bodySmallStyle.copyWith(
+                  color: theme.textPrimary,
+                ),
               ),
             ),
           ],

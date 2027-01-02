@@ -1907,7 +1907,6 @@ void main() {
       check(summary).not((value) => value.contains(sessionKey));
       check(summary).not((value) => value.contains('reflected-approval-token'));
       check(summary).not((value) => value.contains('\u0000'));
-      check(summary).not((value) => value.contains('\n'));
     },
   );
 

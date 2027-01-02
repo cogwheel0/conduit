@@ -7668,6 +7668,7 @@
   "hermesApprovalAccessReadWrite": "Odczyt i zapis",
   "hermesApprovalRestNotShown": "{count, plural, one{Około 1 dalszy znak nie jest tu pokazany.} few{Około {count} dalsze znaki nie są tu pokazane.} many{Około {count} dalszych znaków nie jest tu pokazanych.} other{Około {count} dalszego znaku nie jest tu pokazane.}}",
   "@hermesApprovalRestNotShown": {"description": "On a Hermes approval whose command or text is too long for the card: how much of it is left out, above the buttons that allow or deny it.", "placeholders": {"count": {"type": "int"}}},
+  "hermesApprovalPartHidden": "Część jest ukryta, bo może zawierać hasło lub klucz.",
   "hermesClarificationTitle": "Hermes potrzebuje doprecyzowania",
   "hermesSudoTitle": "Hermes potrzebuje dostępu sudo",
   "hermesSecretTitle": "Hermes potrzebuje sekretu",
