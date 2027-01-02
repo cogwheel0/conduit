@@ -236,8 +236,12 @@ extension _NativeRecognition on VoiceCapture {
         );
       case 'done':
         if (event.code case final code?) {
-          lastListenFailure = _nameNativeFailure(
-            NativeSttException('The recognizer did not begin', code: code),
+          // It doesn't work, whatever it heard before.
+          _heardWords = false;
+          lastListenFailure = _orNoVoiceProvider(
+            _nameNativeFailure(
+              NativeSttException('The recognizer did not begin', code: code),
+            ),
           );
         }
         if (_isListening && !_usingServerStt) {
