@@ -19,6 +19,7 @@ class NoteFloatingActions extends StatelessWidget {
     required this.isEnhancing,
     required this.onVoicePressed,
     required this.onEnhance,
+    required this.onStopEnhancing,
     required this.onGenerateTitle,
   });
 
@@ -27,6 +28,7 @@ class NoteFloatingActions extends StatelessWidget {
   final bool isEnhancing;
   final VoidCallback onVoicePressed;
   final VoidCallback onEnhance;
+  final VoidCallback onStopEnhancing;
   final VoidCallback onGenerateTitle;
 
   @override
@@ -45,25 +47,35 @@ class NoteFloatingActions extends StatelessWidget {
           color: isRecording ? theme.error : null,
           isLoading: isUploadingAudio,
           tooltip: isRecording ? l10n.stopRecording : l10n.voiceOptions,
-          onPressed: isUploadingAudio ? null : onVoicePressed,
+          onPressed: isUploadingAudio || isEnhancing ? null : onVoicePressed,
         ),
-        _FloatingActionButton(
-          nativeSymbol: 'sparkles',
-          icon: Platform.isIOS
-              ? CupertinoIcons.sparkles
-              : Icons.auto_awesome_rounded,
-          isLoading: isEnhancing,
-          tooltip: l10n.enhanceWithAI,
-          onPressed: isEnhancing ? null : onEnhance,
-          enhancementActions: {
-            _NoteEnhancementAction.enhance: l10n.enhanceNote,
-            _NoteEnhancementAction.title: l10n.generateTitle,
-          },
-          onEnhancementSelected: (action) => switch (action) {
-            _NoteEnhancementAction.enhance => onEnhance(),
-            _NoteEnhancementAction.title => onGenerateTitle(),
-          },
-        ),
+        if (isEnhancing)
+          _FloatingActionButton(
+            nativeSymbol: 'stop.fill',
+            icon: Platform.isIOS
+                ? CupertinoIcons.stop_fill
+                : Icons.stop_rounded,
+            isLoading: true,
+            tooltip: l10n.stopGenerating,
+            onPressed: onStopEnhancing,
+          )
+        else
+          _FloatingActionButton(
+            nativeSymbol: 'sparkles',
+            icon: Platform.isIOS
+                ? CupertinoIcons.sparkles
+                : Icons.auto_awesome_rounded,
+            tooltip: l10n.enhanceWithAI,
+            onPressed: onEnhance,
+            enhancementActions: {
+              _NoteEnhancementAction.enhance: l10n.enhanceNote,
+              _NoteEnhancementAction.title: l10n.generateTitle,
+            },
+            onEnhancementSelected: (action) => switch (action) {
+              _NoteEnhancementAction.enhance => onEnhance(),
+              _NoteEnhancementAction.title => onGenerateTitle(),
+            },
+          ),
       ],
     );
   }
@@ -187,8 +199,12 @@ class _AdaptiveFloatingButton extends StatelessWidget {
         ? theme.surfaceContainerHighest
         : color;
 
+    // Under way, and to be stopped: a ring round the stop mark. iOS's spinner has no
+    // room for one.
+    final stops = isLoading && onPressed != null;
+
     if (conduitSupportsNativeGlass()) {
-      if (isLoading) {
+      if (isLoading && !stops) {
         return SizedBox.square(
           key: const ValueKey<String>('note-floating-native-glass-loading'),
           dimension: TouchTarget.button,
@@ -253,22 +269,27 @@ class _AdaptiveFloatingButton extends StatelessWidget {
         width: TouchTarget.button,
         height: TouchTarget.button,
         child: Center(
-          child: isLoading
-              ? SizedBox(
-                  width: IconSize.md,
-                  height: IconSize.md,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (isLoading && !(stops && Platform.isIOS))
+                SizedBox.square(
+                  dimension: stops ? IconSize.lg : IconSize.md,
                   child: AdaptiveProgressIndicator(
                     strokeWidth: BorderWidth.medium,
                     color: labelColor,
-                    semanticLabel: name,
+                    semanticLabel: stops ? null : name,
                   ),
-                )
-              : Icon(
+                ),
+              if (!isLoading || stops)
+                Icon(
                   icon,
                   color: color == null ? labelColor : Colors.white,
-                  size: IconSize.md,
+                  size: stops ? IconSize.sm : IconSize.md,
                   semanticLabel: name,
                 ),
+            ],
+          ),
         ),
       ),
     );

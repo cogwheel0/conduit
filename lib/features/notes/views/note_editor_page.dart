@@ -98,6 +98,7 @@ import '../widgets/note_editor_theme.dart';
 import '../widgets/note_file_attachment.dart';
 import '../widgets/note_floating_actions.dart';
 
+part 'note_editor_ai.dart';
 part 'note_editor_copy.dart';
 part 'note_editor_opening.dart';
 part 'note_editor_page_formatting.dart';
@@ -146,7 +147,10 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   bool _isLoading = true;
   bool get _isSaving => _persistence.isSaving || _removingFile;
   bool _isGeneratingTitle = false;
-  bool _isEnhancing = false;
+
+  /// The enhancement under way: another one, or none, once it was stopped.
+  Object? _enhancement;
+  bool get _isEnhancing => _enhancement != null;
   bool _isRecording = false;
   Note? _note;
 
@@ -436,8 +440,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   }
 
   /// Out of sight, the note is left: dictation, which writes into the text in
-  /// view, ends, and what was written is saved and sent.
+  /// view, ends, as an enhancement does, and what was written is saved and sent.
   Future<void> _leaveView() async {
+    _stopEnhancing();
     if (_isRecording || _dictationStarting) {
       // A start still under way is called off too.
       _dictation.invalidateStart();
@@ -1103,97 +1108,6 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
     ConduitHaptics.selectionClick();
   }
 
-  // AI title generation
-  Future<void> _generateTitle() async {
-    if (_note == null || _isGeneratingTitle || _readOnly) return;
-    final l10n = AppLocalizations.of(context)!;
-
-    setState(() => _isGeneratingTitle = true);
-    ConduitHaptics.lightImpact();
-    try {
-      final result = await generateNoteTitle(_container, _contentMarkdown);
-      if (!mounted) return;
-      switch (result.outcome) {
-        // It would be saved nowhere.
-        case NoteAiOutcome.done when _readOnly:
-          if (_note != null) _showError(l10n.failedToGenerateTitle);
-        case NoteAiOutcome.done:
-          _titleController.text = result.text!;
-          ConduitHaptics.mediumImpact();
-        case NoteAiOutcome.noContent:
-          _showError(l10n.noContentToGenerateTitle);
-        case NoteAiOutcome.noModel:
-          _showError(l10n.noModelSelected);
-        case NoteAiOutcome.failed:
-          _showError(l10n.failedToGenerateTitle);
-        case NoteAiOutcome.unavailable:
-        case NoteAiOutcome.empty:
-          break;
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isGeneratingTitle = false);
-      }
-    }
-  }
-
-  // AI content enhancement
-  Future<void> _enhanceContent() async {
-    if (_note == null || _isEnhancing || _readOnly) return;
-    final l10n = AppLocalizations.of(context)!;
-
-    setState(() => _isEnhancing = true);
-    ConduitHaptics.lightImpact();
-    try {
-      final enhancedPage = _pageId;
-      final result = await enhanceNote(_container, _contentMarkdown);
-      // The result belongs to the page it was made from.
-      if (!mounted || _pageId != enhancedPage || _persistence.pageMissing) {
-        return;
-      }
-      switch (result.outcome) {
-        // It would be saved nowhere.
-        case NoteAiOutcome.done when _readOnly:
-          if (_note != null) _showError(l10n.failedToEnhanceNote);
-        case NoteAiOutcome.done:
-          // On Open WebUI 0.12.5 files are attached by links in the text; one
-          // the model left out is put back, as enhancing detaches nothing.
-          final before = noteFileLinksInMarkdown(_contentMarkdown);
-          final enhanced = appendNoteFileLinks(result.text!, [
-            for (final link in before) link.toAttachment(),
-          ]);
-          setState(() {
-            _installContentDocument(noteDocumentFromMarkdown(enhanced));
-          });
-          // _installContentDocument deliberately leaves _persistence.savedMarkdown
-          // untouched, so the enhanced content now differs from the saved
-          // baseline; re-run change detection to flag the enhancement for
-          // auto-save.
-          _onContentChanged();
-          ConduitHaptics.mediumImpact();
-          AdaptiveSnackBar.show(
-            context,
-            message: l10n.noteEnhanced,
-            type: AdaptiveSnackBarType.success,
-            duration: const Duration(seconds: 2),
-          );
-        case NoteAiOutcome.noContent:
-          _showError(l10n.noContentToEnhance);
-        case NoteAiOutcome.noModel:
-          _showError(l10n.noModelSelected);
-        case NoteAiOutcome.failed:
-          _showError(l10n.failedToEnhanceNote);
-        case NoteAiOutcome.unavailable:
-        case NoteAiOutcome.empty:
-          break;
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _isEnhancing = false);
-      }
-    }
-  }
-
   // Voice dictation
   Future<void> _toggleDictation() async {
     if (_isRecording) {
@@ -1204,7 +1118,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
   }
 
   Future<void> _startDictation() async {
-    if (_readOnly || _dictationStarting) return;
+    if (_readOnly || _isEnhancing || _dictationStarting) return;
     if (!_isOpenSessionCurrent) {
       _showError(AppLocalizations.of(context)!.noteSessionChangedNotice);
       return;
@@ -1216,7 +1130,9 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
         ref.read(accountVoiceInputServiceProvider),
         page: _pageId,
         editablePage: () =>
-            mounted && !_readOnly && _isOpenSessionCurrent ? _pageId : null,
+            mounted && !_readOnly && !_isEnhancing && _isOpenSessionCurrent
+            ? _pageId
+            : null,
       );
       if (!mounted) return;
       if (result.stream == null && !_isOpenSessionCurrent) {
@@ -1645,6 +1561,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
                           ? _toggleDictation
                           : _showRecordingOptions,
                       onEnhance: _enhanceContent,
+                      onStopEnhancing: _stopEnhancing,
                       onGenerateTitle: _generateTitle,
                     ),
                   ),
@@ -1712,6 +1629,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
               canShare: canShareNote(ref, note),
               hasPages: note.isMultiPage,
               onStopDictation: _toggleDictation,
+              onStopEnhancing: _stopEnhancing,
               onShare: () => _handleEditorToolbarMenuSelection('share'),
               onPages: () => _handleEditorToolbarMenuSelection('pages'),
               onAction: _handleNoteToolbarAction,
@@ -2686,7 +2604,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       child: FleatherEditor(
         controller: controller,
         focusNode: _contentFocusNode,
-        readOnly: _readOnly,
+        readOnly: _readOnly || _isEnhancing,
         embedBuilder: _buildEmbed,
         contextMenuBuilder: (context, state) =>
             AdaptiveDocumentSelectionMenu.richText(
@@ -2697,7 +2615,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
             ),
         // Set while editing too, Fleather would take a long press on a link
         // from the text's own selection.
-        onLaunchUrl: _readOnly ? _openLink : null,
+        onLaunchUrl: _readOnly || _isEnhancing ? _openLink : null,
         // Lives inside the page's SingleChildScrollView; the editor must not
         // scroll independently so the whole note grows with the content. Give
         // Fleather the parent controller so context-menu actions can reveal the
