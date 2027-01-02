@@ -138,6 +138,19 @@ bool isActiveConversationInPlaceRemap(
   }
 }
 
+/// Goes up as another chat is opened, or none: the same one opened again after that is
+/// told from one that was open all along. Only to compare.
+final openChatVisitProvider = NotifierProvider<OpenChatVisit, int>(
+  OpenChatVisit.new,
+);
+
+class OpenChatVisit extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void next() => state++;
+}
+
 class ActiveConversationNotifier extends Notifier<Conversation?> {
   ActiveConversationNotifier({this.followsAccount = false});
 
@@ -181,6 +194,7 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
               !isSameStoredConversation(previous, conversation);
     if (selectionChanged) {
       ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
+      ref.read(openChatVisitProvider.notifier).next();
     }
     state = previous == null || conversation == null
         ? conversation
@@ -202,6 +216,7 @@ class ActiveConversationNotifier extends Notifier<Conversation?> {
 
   void clear() {
     ref.read(hermesSessionNavigationEpochProvider.notifier).bump();
+    ref.read(openChatVisitProvider.notifier).next();
     state = null;
   }
 }
