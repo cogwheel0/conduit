@@ -8514,6 +8514,8 @@
   "@directMcpContentUnsupported": {"description":"Error shown when MCP content cannot be inserted as text."},
   "directMcpContentChanged": "This item changed on the server. Refresh and choose it again.",
   "@directMcpContentChanged": {"description":"Error shown when the selected MCP inventory item changed before retrieval."},
+  "directMcpContentPromptRenewed": "This prompt changed on the server. Check it, then continue.",
+  "@directMcpContentPromptRenewed": {"description":"Shown above the form for an MCP prompt's arguments, which shows the prompt as its server has it now. Continue is the form's button."},
   "directMcpContentTooLarge": "This content is too large to insert.",
   "@directMcpContentTooLarge": {"description":"Error shown when fetched MCP content exceeds fixed insertion limits."},
   "directMcpContentComposerTooLarge": "The draft and this content exceed the 256 KiB message limit. Shorten the draft or content and try again.",

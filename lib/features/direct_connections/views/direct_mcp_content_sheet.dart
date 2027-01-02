@@ -181,11 +181,13 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
         .where((other) => other.name == prompt.name)
         .firstOrNull;
     if (current?.inventoryIdentity == prompt.inventoryIdentity) return;
+    final l10n = AppLocalizations.of(context)!;
     setState(() {
       _argumentPrompt = current;
-      if (current != null) return;
-      _argumentServer = null;
-      _error = AppLocalizations.of(context)!.directMcpContentChanged;
+      if (current == null) _argumentServer = null;
+      _error = current == null
+          ? l10n.directMcpContentChanged
+          : l10n.directMcpContentPromptRenewed;
     });
   }
 
@@ -597,6 +599,16 @@ class _DirectMcpPromptArgumentsFormState
   @override
   bool get holdsOpen =>
       _fields.values.any((controller) => controller.text.isNotEmpty);
+
+  @override
+  void didUpdateWidget(_DirectMcpPromptArgumentsForm old) {
+    super.didUpdateWidget(old);
+    if (identical(old.prompt, widget.prompt)) return;
+    // An argument that is gone takes its words along.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onFilledIn(holdsOpen);
+    });
+  }
 
   @override
   void dispose() {

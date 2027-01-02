@@ -3835,6 +3835,7 @@
   ,"directMcpContentRequestFailed": "无法加载此 MCP 内容。请重试。"
   ,"directMcpContentUnsupported": "此项为二进制内容或不受支持。请选择文本提示词或文本资源。"
   ,"directMcpContentChanged": "此项已在服务器上更改。请刷新后重新选择。"
+  ,"directMcpContentPromptRenewed": "此提示词已在服务器上更改。请检查后继续。"
   ,"directMcpContentTooLarge": "此内容太大，无法插入。"
   ,"directMcpContentComposerTooLarge": "草稿和此内容超出了 256 KiB 的消息上限。请缩短草稿或内容后重试。"
   ,"directMcpContentLoading": "正在加载 MCP 内容…"

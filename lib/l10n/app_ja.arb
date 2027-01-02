@@ -5678,6 +5678,7 @@
   ,"directMcpContentRequestFailed": "この MCP コンテンツを読み込めませんでした。もう一度お試しください。"
   ,"directMcpContentUnsupported": "この項目はバイナリか、サポートされていません。テキストのプロンプトまたはリソースを選択してください。"
   ,"directMcpContentChanged": "この項目はサーバー上で変更されました。更新してから、もう一度選択してください。"
+  ,"directMcpContentPromptRenewed": "このプロンプトはサーバー上で変更されました。内容を確認して続けてください。"
   ,"directMcpContentTooLarge": "このコンテンツは大きすぎるため挿入できません。"
   ,"directMcpContentComposerTooLarge": "下書きとこのコンテンツの合計が、メッセージの上限 256 KiB を超えています。下書きまたはコンテンツを短くして、もう一度お試しください。"
   ,"directMcpContentLoading": "MCP コンテンツを読み込んでいます…"

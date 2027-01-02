@@ -3835,6 +3835,7 @@
   ,"directMcpContentRequestFailed": "Impossible de charger ce contenu MCP. Réessayez."
   ,"directMcpContentUnsupported": "Cet élément est binaire ou non pris en charge. Choisissez un prompt ou une ressource texte."
   ,"directMcpContentChanged": "Cet élément a changé sur le serveur. Actualisez, puis choisissez-le à nouveau."
+  ,"directMcpContentPromptRenewed": "Ce prompt a changé sur le serveur. Vérifiez-le, puis continuez."
   ,"directMcpContentTooLarge": "Ce contenu est trop volumineux pour être inséré."
   ,"directMcpContentComposerTooLarge": "Le brouillon et ce contenu dépassent la limite de 256 Kio par message. Raccourcissez le brouillon ou le contenu, puis réessayez."
   ,"directMcpContentLoading": "Chargement du contenu MCP…"

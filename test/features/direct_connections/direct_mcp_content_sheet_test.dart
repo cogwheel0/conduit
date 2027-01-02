@@ -404,6 +404,11 @@ void main() {
       version = 2;
       await readAgain();
       expect(
+        find.text('This prompt changed on the server. Check it, then continue.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('choose it again'), findsNothing);
+      expect(
         find.descendant(of: topic, matching: find.text('tides')),
         findsOneWidget,
       );
@@ -435,6 +440,60 @@ void main() {
       await tester.pumpAndSettle();
     });
   }
+
+  testWidgets('closes without asking where the only argument with words is gone', (
+    tester,
+  ) async {
+    var arguments = const ['topic', 'tone'];
+    final container = await _container(
+      inventoryLoader: (server) async => DirectMcpContentInventory(
+        serverId: server.id,
+        serverName: server.name,
+        prompts: [
+          DirectMcpPromptSummary(
+            name: 'explain',
+            displayName: 'Explain',
+            description: '',
+            arguments: [
+              for (final name in arguments)
+                DirectMcpPromptArgument(
+                  name: name,
+                  label: name,
+                  description: '',
+                  required: false,
+                ),
+            ],
+            inventoryIdentity: arguments.join(),
+          ),
+        ],
+        resources: const [],
+      ),
+      promptLoader: (server, prompt, arguments, signal) async =>
+          DirectMcpPromptPreview(messages: const []),
+      resourceLoader: (server, resource, signal) async =>
+          const DirectMcpResourcePreview(text: ''),
+    );
+    addTearDown(container.dispose);
+    await _pumpHost(tester, container);
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('direct-mcp-prompt-explain')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('direct-mcp-argument-tone')),
+      'dry',
+    );
+    Future<void> refresh() async {
+      await tester.tap(find.byKey(const Key('direct-mcp-content-refresh')));
+      await tester.pumpAndSettle();
+    }
+
+    arguments = const ['topic'];
+    await refresh();
+    expect(NavigationService.closeOverChat(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.byType(DirectMcpContentSheet), findsNothing);
+  });
 
   testWidgets('cancels a pending preview without inserting', (tester) async {
     final aborted = Completer<void>();

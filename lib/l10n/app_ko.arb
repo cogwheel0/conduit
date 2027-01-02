@@ -3607,6 +3607,7 @@
   ,"directMcpContentRequestFailed": "이 MCP 콘텐츠를 불러올 수 없습니다. 다시 시도하세요."
   ,"directMcpContentUnsupported": "이 항목은 바이너리이거나 지원되지 않습니다. 텍스트 프롬프트나 텍스트 리소스를 선택하세요."
   ,"directMcpContentChanged": "이 항목이 서버에서 변경되었습니다. 새로 고친 후 다시 선택하세요."
+  ,"directMcpContentPromptRenewed": "이 프롬프트가 서버에서 변경되었습니다. 확인한 후 계속하세요."
   ,"directMcpContentTooLarge": "이 콘텐츠는 너무 커서 삽입할 수 없습니다."
   ,"directMcpContentComposerTooLarge": "초안과 이 콘텐츠가 메시지 한도인 256KiB를 초과합니다. 초안이나 콘텐츠를 줄인 후 다시 시도하세요."
   ,"directMcpContentLoading": "MCP 콘텐츠를 불러오는 중…"

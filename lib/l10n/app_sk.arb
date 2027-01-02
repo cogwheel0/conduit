@@ -5984,6 +5984,7 @@
   ,"directMcpContentRequestFailed": "Tento obsah MCP sa nepodarilo načítať. Skúste to znova."
   ,"directMcpContentUnsupported": "Táto položka je binárna alebo nepodporovaná. Vyberte textový prompt alebo textový zdroj."
   ,"directMcpContentChanged": "Táto položka sa na serveri zmenila. Obnovte obsah a vyberte ju znova."
+  ,"directMcpContentPromptRenewed": "Tento prompt sa na serveri zmenil. Skontrolujte ho a pokračujte."
   ,"directMcpContentTooLarge": "Tento obsah je príliš veľký na vloženie."
   ,"directMcpContentComposerTooLarge": "Koncept a tento obsah spolu prekračujú limit správy 256 KiB. Skráťte koncept alebo obsah a skúste to znova."
   ,"directMcpContentLoading": "Načítava sa obsah MCP…"
