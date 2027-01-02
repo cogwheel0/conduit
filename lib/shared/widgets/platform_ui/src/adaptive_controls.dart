@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
@@ -7,12 +9,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/services/haptic_service.dart';
 import '../../../../core/services/ios_native_dropdown_bridge.dart';
 import '../../../theme/color_tokens.dart' show accentTextOf;
-import '../../../theme/theme_extensions.dart' show Alpha;
+import '../../../theme/theme_extensions.dart' show Alpha, Spacing;
 import 'adaptive_focus_target.dart';
 import 'native_button.dart';
 import 'platform_ui_capabilities.dart';
 import 'popup_anchor.dart';
 import 'sf_symbols.dart';
+
 import 'package:conduit/shared/widgets/closes_for_chat.dart';
 
 /// Native SF Symbol extent for 44-point iOS toolbar and composer controls.
@@ -235,50 +238,112 @@ class AdaptiveButton extends StatelessWidget {
       ? content
       : Semantics(label: semanticLabel, excludeSemantics: true, child: content);
 
+  /// The size of [label], as iOS draws it.
+  Size _words(BuildContext context, {double maxWidth = double.infinity}) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: CupertinoTheme.of(context).textTheme.textStyle
+            .merge(labelStyle)
+            .copyWith(
+              fontWeight: MediaQuery.boldTextOf(context)
+                  ? FontWeight.bold
+                  : null,
+            ),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout(maxWidth: math.max(0, maxWidth));
+    final size = painter.size;
+    painter.dispose();
+    return size;
+  }
+
+  static bool _isLarge(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(1) > 1.3;
+
+  /// The height one line of large words needs where the usual one would cut it.
+  double? _heightOfWords(BuildContext context) {
+    if (!_isLarge(context)) return null;
+    final words = _words(context).height;
+    return words > (minSize?.height ?? _defaultHeight)
+        ? words + Spacing.xs * 2
+        : null;
+  }
+
+  /// Whether large words take several lines in [room]. The system's button has
+  /// one, and cuts the rest.
+  bool _wrapsIn(BuildContext context, BoxConstraints room) {
+    if (!_isLarge(context)) return false;
+    final insets = (padding ?? _defaultPadding).resolve(
+      Directionality.of(context),
+    );
+    final beside =
+        insets.horizontal + (sfSymbol == null ? 0 : sfSymbol!.size + 8);
+    final width = room.maxWidth - beside;
+    return _words(context).width > width &&
+        _words(context, maxWidth: width).height + insets.vertical <=
+            room.maxHeight;
+  }
+
   Widget _buildButton(BuildContext context) {
     if (_canUseNative(context)) {
       final resolvedPadding = padding?.resolve(Directionality.of(context));
       final resolvedRadius = borderRadius?.resolve(Directionality.of(context));
-      CNButtonConfig configFor({required bool shrinkWrap}) => CNButtonConfig(
-        padding: resolvedPadding,
-        borderRadius: resolvedRadius?.topLeft.x,
-        minHeight: minSize?.height ?? _defaultHeight,
-        width: label == null ? minSize?.width : null,
-        shrinkWrap: shrinkWrap,
-        style: _nativeStyle,
-        labelColor: textColor,
-        labelFontFamily: labelStyle?.fontFamily,
-        labelFontSize: label == null
-            ? null
-            : MediaQuery.textScalerOf(context).scale(
-                labelStyle?.fontSize ??
-                    CupertinoTheme.of(context).textTheme.textStyle.fontSize ??
-                    17,
-              ),
-        labelFontWeight: labelStyle?.fontWeight,
-        imagePadding: label != null && sfSymbol != null ? 8 : null,
-        customIconSize: iconSize,
-      );
+      CNButtonConfig configFor({required bool shrinkWrap, double? height}) =>
+          CNButtonConfig(
+            padding: resolvedPadding,
+            borderRadius: resolvedRadius?.topLeft.x,
+            minHeight: height ?? minSize?.height ?? _defaultHeight,
+            width: label == null ? minSize?.width : null,
+            shrinkWrap: shrinkWrap,
+            style: _nativeStyle,
+            labelColor: textColor,
+            labelFontFamily: labelStyle?.fontFamily,
+            labelFontSize: label == null
+                ? null
+                : MediaQuery.textScalerOf(context).scale(
+                    labelStyle?.fontSize ??
+                        CupertinoTheme.of(context)
+                            .textTheme
+                            .textStyle
+                            .fontSize ??
+                        17,
+                  ),
+            labelFontWeight: labelStyle?.fontWeight,
+            imagePadding: label != null && sfSymbol != null ? 8 : null,
+            customIconSize: iconSize,
+          );
       final config = configFor(shrinkWrap: label != null);
       final active = enabled && onPressed != null;
       Widget button;
       final symbol = sfSymbol;
       if (label != null) {
         button = LayoutBuilder(
-          builder: (context, constraints) => CNButton(
-            label: label!,
-            icon: symbol == null
-                ? null
-                : CNSymbol(symbol.name, size: symbol.size, color: symbol.color),
-            onPressed: onPressed,
-            enabled: active,
-            semanticLabel: semanticLabel,
-            tint: color ?? _accent(context),
-            // Sized to its label, the native button holds a new one until it
-            // has that label's width, or 0.3 s. A width the parent sets never
-            // comes to it, and the held label lands over a newer one.
-            config: configFor(shrinkWrap: !constraints.hasTightWidth),
-          ).hosted,
+          builder: (context, constraints) {
+            if (_wrapsIn(context, constraints)) return _buildCupertino(context);
+            return CNButton(
+              label: label!,
+              icon: symbol == null
+                  ? null
+                  : CNSymbol(
+                      symbol.name,
+                      size: symbol.size,
+                      color: symbol.color,
+                    ),
+              onPressed: onPressed,
+              enabled: active,
+              semanticLabel: semanticLabel,
+              tint: color ?? _accent(context),
+              // Sized to its label, the native button holds a new one until it
+              // has that label's width, or 0.3 s. A width the parent sets never
+              // comes to it, and the held label lands over a newer one.
+              config: configFor(
+                shrinkWrap: !constraints.hasTightWidth,
+                height: _heightOfWords(context),
+              ),
+            ).hosted;
+          },
         );
       } else if (symbol != null) {
         button = CNButton.icon(

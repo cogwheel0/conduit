@@ -258,14 +258,9 @@ class _ChatExportSheetState extends State<_ChatExportSheet> with HoldsOpen {
           Row(
             children: [
               Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    l10n.chatExportAction,
-                    style: theme.headingSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: SheetTitle(
+                  l10n.chatExportAction,
+                  style: theme.headingSmall,
                 ),
               ),
               SheetCloseButton(

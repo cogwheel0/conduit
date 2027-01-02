@@ -17,6 +17,7 @@ import 'package:cupertino_native_better/cupertino_native_better.dart'
         CNSymbolEffectType,
         CNSymbolReplaceTransition;
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -705,6 +706,66 @@ void main() {
       expect(find.byType(CNButton), bySystem ? findsOneWidget : findsNothing);
     }
     expect(find.text('Add a sketch'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  for (final system in [true, false]) {
+    testWidgets('a button shows all its words, also while it loads, at each '
+        'width (iOS 26: $system)', (tester) async {
+      PlatformUiCapabilities.debugNativeIOS26Override = system;
+      for (final loading in [false, true]) {
+        final words = loading ? 'Add a sketch…' : 'Add a sketch';
+        for (var width = 120.0; width < 480; width += 4) {
+          await tester.pumpWidget(
+            host(
+              ConduitButton(
+                text: 'Add a sketch',
+                width: width,
+                isLoading: loading,
+                onPressed: () {},
+              ),
+            ),
+          );
+          // One line of it is the system's to draw.
+          if (find.byType(CNButton).evaluate().isNotEmpty) continue;
+          final shown = tester.renderObject<RenderParagraph>(find.text(words));
+          expect(shown.didExceedMaxLines, isFalse, reason: '$words in $width');
+          expect(
+            tester.getSize(find.byType(ConduitButton)).height,
+            greaterThanOrEqualTo(shown.textSize.height),
+            reason: '$words in $width',
+          );
+        }
+      }
+      await tester.pump(const Duration(milliseconds: 500));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  }
+
+  testWidgets('a large text button the system would cut is drawn by the app, '
+      'where there is room for its lines', (tester) async {
+    for (final (scale, width, height, bySystem) in [
+      (1.0, 160.0, double.infinity, true),
+      (2.0, 800.0, double.infinity, true),
+      (2.0, 160.0, double.infinity, false),
+      (2.0, 160.0, 44.0, true),
+    ]) {
+      await tester.pumpWidget(
+        host(
+          MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: width, maxHeight: height),
+              child: ConduitTextButton(text: 'Add a sketch', onPressed: () {}),
+            ),
+          ),
+        ),
+      );
+      expect(
+        find.byType(CNButton),
+        bySystem ? findsOneWidget : findsNothing,
+        reason: '$scale in $width x $height',
+      );
+    }
     await tester.pump(const Duration(milliseconds: 500));
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
