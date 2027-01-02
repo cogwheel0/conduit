@@ -367,6 +367,47 @@ fn refused_variables(closed: bool, error: RpcError, cx: &mut TestAppContext) {
     });
 }
 
+/// Variables refused with another page in view leave the details as they are typed: a name
+/// typed back after its save was refused, or after that got no answer, which Save sends.
+#[gpui_kit::test]
+fn refused_variables_leave_the_details(cx: &mut TestAppContext) {
+    for lost in [false, true] {
+        let (daemon, stores, vcx) = bench(cx);
+        daemon.on::<methods::ProfileGet>(|_| Ok(serde_json::json!({"id": "a", "name": "Avery"})));
+        daemon.returns::<methods::ProfileVariables>(UserVariablesDto::default());
+        daemon.once::<methods::ProfileUpdate>(Err(match lost {
+            true => RpcError::new(ErrorCode::Other("transport.closed".into())),
+            false => refusal(),
+        }));
+        daemon.once::<methods::ProfileVariablesUpdate>(Err(refusal()));
+        let name = daemon.hold::<methods::ProfileUpdate>();
+        let rows = daemon.hold::<methods::ProfileVariablesUpdate>();
+        let view = page(&stores, vcx);
+        save(&view, |p| &p.name, "Avery Q", vcx);
+        view.update_in(vcx, |p, window, cx| {
+            p.add_variable(window, cx);
+            let row = p.variables.rows[0].name.clone();
+            row.update(cx, |i, cx| i.set_value("team", window, cx));
+            p.save(window, cx);
+            let name = p.name.clone();
+            name.update(cx, |i, cx| i.set_value("Avery", window, cx));
+        });
+        vcx.run_until_parked();
+        assert_eq!(names(&daemon).len(), 1);
+        name.release();
+        vcx.run_until_parked();
+        assert_eq!(typed(&view, vcx)[NAME], "Avery", "lost {lost}");
+        stores.profile.update(vcx, |p, _| p.away = true);
+        rows.release();
+        vcx.run_until_parked();
+        view.read_with(vcx, |p, _| assert!(p.variables.save_failed));
+        assert_eq!(typed(&view, vcx)[NAME], "Avery", "lost {lost}");
+        view.update_in(vcx, |p, window, cx| p.save(window, cx));
+        vcx.run_until_parked();
+        assert_eq!(names(&daemon).len(), 1 + usize::from(lost), "lost {lost}");
+    }
+}
+
 /// The answer to a closed page's save says nothing of user variables saved since.
 #[gpui_kit::test]
 fn newer_variables_outlast_an_older_answer(cx: &mut TestAppContext) {

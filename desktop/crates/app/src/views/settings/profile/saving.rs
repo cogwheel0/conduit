@@ -56,7 +56,10 @@ impl ProfilePane {
             }
         };
         forget(&mut self.held);
-        if !answered.photo {
+        // Variables refused say nothing of the details: what was typed back since stays.
+        let of_details =
+            !matches!(answered.ended, Ended::Refused) || answered.details != [false; 4];
+        if !answered.photo && of_details {
             self.fill_details(window, cx);
         }
         forget(&mut self.held);
