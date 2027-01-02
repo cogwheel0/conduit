@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Gdy Hermes zadaje pytanie, na które można wybrać kilka odpowiedzi, możesz je zaznaczyć i wysłać razem.",
+          "icon": "hermes"
+        },
+        {
           "text": "W LibreChat Zatrzymaj kończy odpowiedź od razu, także gdy Conduit czeka z ponownym wysłaniem Twojej wiadomości.",
           "icon": "direct"
         },

@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Stellt Hermes eine Frage, auf die mehrere Antworten passen, kannst du sie ankreuzen und zusammen senden.",
+          "icon": "hermes"
+        },
+        {
           "text": "Bei LibreChat beendet „Stoppen“ eine Antwort sofort, auch während Conduit darauf wartet, deine Nachricht noch einmal zu senden.",
           "icon": "direct"
         },

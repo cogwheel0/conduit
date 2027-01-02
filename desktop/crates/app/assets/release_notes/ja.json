@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Hermes が複数の回答を選べる質問をしたときは、回答にチェックを付けてまとめて送信できます。",
+          "icon": "hermes"
+        },
+        {
           "text": "LibreChat では、Conduit がメッセージの再送信を待っている間でも、「停止」で回答がすぐに終わります。",
           "icon": "direct"
         },

@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Als Hermes een vraag stelt waarop meer antwoorden mogelijk zijn, kun je ze aanvinken en samen versturen.",
+          "icon": "hermes"
+        },
+        {
           "text": "Bij LibreChat beëindigt Stoppen een antwoord meteen, ook terwijl Conduit wacht om je bericht opnieuw te sturen.",
           "icon": "direct"
         },

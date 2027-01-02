@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "當 Hermes 提出可以選擇多個答案的問題時，你可以勾選這些答案並一起傳送。",
+          "icon": "hermes"
+        },
+        {
           "text": "使用 LibreChat 時，即使 Conduit 正在等待重新傳送訊息，按下「停止」也會立即結束回答。",
           "icon": "direct"
         },

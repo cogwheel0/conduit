@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Když Hermes položí otázku, na kterou lze vybrat více odpovědí, můžete je zaškrtnout a odeslat najednou.",
+          "icon": "hermes"
+        },
+        {
           "text": "U LibreChatu Zastavit ukončí odpověď hned, i když Conduit čeká, až vaši zprávu pošle znovu.",
           "icon": "direct"
         },

@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Quand Hermes pose une question qui accepte plusieurs réponses, vous pouvez les cocher et les envoyer ensemble.",
+          "icon": "hermes"
+        },
+        {
           "text": "Avec LibreChat, Arrêter met fin à une réponse tout de suite, même quand Conduit attend pour renvoyer votre message.",
           "icon": "direct"
         },

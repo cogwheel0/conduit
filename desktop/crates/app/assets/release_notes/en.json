@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "When Hermes asks a question that takes several answers, you can tick them and send them together.",
+          "icon": "hermes"
+        },
+        {
           "text": "With LibreChat, Stop ends an answer at once, also while Conduit is waiting to send your message again.",
           "icon": "direct"
         },

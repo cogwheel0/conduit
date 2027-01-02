@@ -33,6 +33,10 @@
           "icon": "polish"
         },
         {
+          "text": "Quando Hermes fa una domanda che ammette più risposte, puoi selezionarle e inviarle insieme.",
+          "icon": "hermes"
+        },
+        {
           "text": "Con LibreChat, Stop termina subito una risposta, anche mentre Conduit aspetta di inviare di nuovo il tuo messaggio.",
           "icon": "direct"
         },
