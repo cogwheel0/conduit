@@ -430,7 +430,12 @@ class _UtilityPageScaffoldState extends State<UtilityPageScaffold> {
             cupertinoNavigationBar: ConduitAdaptiveCupertinoNavigationBar(
               textScaler: MediaQuery.textScalerOf(context),
               leading: leading ?? const SizedBox.shrink(),
-              middle: title,
+              // Titles of iOS's bars stop growing early, too. The large one
+              // under the bar doesn't.
+              middle: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: title,
+              ),
               trailing: widget.trailing,
               blurWhenScrolledUnder: true,
               systemOverlayStyle: Theme.of(context)
