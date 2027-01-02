@@ -51,6 +51,15 @@ void main() {
       ['tide.png', 'tides.csv'],
     ),
     (
+      'the files of an answer without a word, which only its end tells of',
+      const <Map<String, Object?>>[],
+      {
+        'content': const <Object?>[],
+        'attachments': [_picture, _table],
+      },
+      ['tide.png', 'tides.csv'],
+    ),
+    (
       'an error alone, and not its text as words',
       const <Map<String, Object?>>[],
       {'error': true, 'text': '{"type":"token_balance","balance":0}'},
@@ -90,7 +99,8 @@ void main() {
       final send = sendMessageWithContainer(app, _question, null);
       await opened;
       chat.created('u-srv', _question);
-      if (saved.containsKey('content')) chat.text('a-srv', 'Here it is.');
+      final says = (saved['content'] as List?)?.isNotEmpty ?? false;
+      if (says) chat.text('a-srv', 'Here it is.');
       for (final attachment in told) {
         chat.emit({
           'event': 'attachment',
@@ -98,7 +108,7 @@ void main() {
         });
       }
       await pumpEventQueue();
-      if (files.isNotEmpty) {
+      if (told.isNotEmpty) {
         final written = app.read(chatMessagesProvider).last;
         expect(written.isStreaming, isTrue);
         expect(written.files, hasLength(files.length));
@@ -136,7 +146,7 @@ void main() {
 
       for (final answer in [ended.first, app.read(chatMessagesProvider).last]) {
         expect([for (final file in answer.files ?? []) file['name']], files);
-        expect(answer.content, files.isEmpty ? '' : 'Here it is.');
+        expect(answer.content, says ? 'Here it is.' : '');
         expect(answer.error == null, files.isNotEmpty);
       }
     });
