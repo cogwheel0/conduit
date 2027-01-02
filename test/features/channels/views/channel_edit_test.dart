@@ -674,6 +674,38 @@ void main() {
       });
     }
 
+    testWidgets('a refused rename on the channel $name opens as it was filled '
+        'in, from the notice and from the menu, until it is cancelled', (
+      tester,
+    ) async {
+      final (server, _) = await _open(tester, home);
+      final action = find.widgetWithText(TextButton, 'Edit Channel');
+      Finder field(String words) => find.widgetWithText(TextField, words);
+      server.failing = '/c1/update';
+      await _rename(tester, openForm);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(field('rock-pools'), findsOneWidget);
+      expect(field('Low water'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ConduitTextButton, 'Save'));
+      await _answered(tester);
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(action, findsNothing);
+
+      await openForm(tester);
+      await tester.pumpAndSettle();
+      expect(field('rock-pools'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ConduitTextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      await openForm(tester);
+      await tester.pumpAndSettle();
+      expect(field('tide-pools'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ConduitTextButton, 'Cancel'));
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a rename on the channel $name that fails for the account '
         'before says nothing', (tester) async {
       final (server, _) = await _open(tester, home);

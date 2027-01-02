@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:conduit/core/services/haptic_service.dart';
@@ -238,7 +240,11 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final result = await showEditChannelFormDialog(context, channel: channel);
+    final result = await showEditChannelFormDialog(
+      context,
+      ref,
+      channel: channel,
+    );
     if (result == null ||
         !mounted ||
         !isChannelRequestOwnerCurrent(
@@ -272,21 +278,33 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
           )) {
         return;
       }
-      _showChannelActionError(l10n.errorMessage);
+      _showChannelActionError(
+        l10n.errorMessage,
+        action: l10n.channelEdit,
+        onAction: () => unawaited(_editChannel(channel)),
+      );
     }
   }
 
   /// Says [message] while the list is on screen: another page, sidebar tab
   /// or a closed sidebar keeps it mounted out of sight.
-  void _showChannelActionError(String message) {
-    if (!NavigationService.isShowing(context) ||
-        !DrawerChromeCompositionScope.isOpenAround(context)) {
-      return;
-    }
+  void _showChannelActionError(
+    String message, {
+    String? action,
+    VoidCallback? onAction,
+  }) {
+    bool shows() =>
+        mounted &&
+        NavigationService.isShowing(context) &&
+        DrawerChromeCompositionScope.isOpenAround(context);
+    if (!shows()) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.error,
+      action: action,
+      onActionPressed: onAction,
+      whileMeant: action == null ? null : shows,
     );
   }
 

@@ -208,11 +208,15 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
 
   /// What was typed here in the chat that is open, and not saved.
   String? get _typedBefore {
+    final words = _typedLast;
+    return words == widget.message.content ? null : words;
+  }
+
+  /// The same, also where that is the message as it was: newer than a refused edit.
+  String? get _typedLast {
     if (widget.readOnly || !widget.allowsEdit) return null;
     final edit = ref.read(openChatEditsProvider)[_messageId];
-    return edit == null || edit.saving || edit.words == widget.message.content
-        ? null
-        : edit.words;
+    return edit == null || edit.saving ? null : edit.words;
   }
 
   String get _messageId => widget.message?.id?.toString() ?? '';
@@ -252,7 +256,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         // One opened since the edit was shown keeps what is typed in it.
         // What was typed since it was sent is newer than what was refused.
         if (!_isEditing) {
-          _openEditor(_typedBefore ?? edit.words, focus: !edit.told);
+          _openEditor(_typedLast ?? edit.words, focus: !edit.told);
         }
       }
       if (edit.told) return;
@@ -1384,7 +1388,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
     _shown = held == null || held.shown ? null : held.edit;
     _openEditor(
       (held?.refusal == null ? _shown?.words : null) ??
-          _typedBefore ??
+          _typedLast ??
           _shown?.words ??
           widget.message.content ??
           '',

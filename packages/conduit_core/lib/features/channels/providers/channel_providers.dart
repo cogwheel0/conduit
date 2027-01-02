@@ -21,6 +21,7 @@ import 'package:conduit_core/features/chat/services/openwebui_session_request.da
 import 'channel_sends.dart';
 import 'channel_socket_handler.dart';
 import 'channel_drafts.dart';
+import 'refused_channel_edits.dart';
 
 part 'channel_providers.g.dart';
 
@@ -344,7 +345,8 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
   /// Edits [channel], which is as its form was filled in ([editChannel]): it
   /// shows at once in the list and as the open channel, then as the server
   /// stored it, and without this again when the server refuses. This then
-  /// throws. Nothing is sent where nothing was changed.
+  /// throws, and the edit is kept for the form ([refusedChannelEditsProvider]).
+  /// Nothing is sent where nothing was changed.
   Future<void> edit(
     Channel channel, {
     required String name,
@@ -355,7 +357,8 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
     final renamed = name != channel.name.trim();
     final described = description != channel.description.trim();
     final moved = isPrivate != null && isPrivate != channel.isPrivate;
-    if (!renamed && !described && !moved) return;
+    final refused = ref.read(refusedChannelEditsProvider);
+    if (!renamed && !described && !moved) return refused.forget(id);
     Channel edited(Channel now) => now.copyWith(
       name: renamed ? name : now.name,
       description: described ? description : now.description,
@@ -372,31 +375,38 @@ class ChannelsList extends _$ChannelsList with HeldForAccount<List<Channel>> {
       final active = ref.read(activeChannelProvider);
       open.read(active?.id == id ? active! : channel);
     }
-    await open.change(
-      over: edited,
-      // In turn by the list's changes.
-      send: () => _change(
-        over: (shown) => inRow(shown, edited),
-        send: (api) async => Channel.fromJson(
-          await editChannel(
-            api,
-            id,
-            shown: channel,
-            name: name,
-            description: description,
-            isPrivate: isPrivate,
-          ),
-        ),
-        taken: (said, stored) =>
-            inRow(said, (row) => row.withEditResponse(stored)),
-      ),
-      taken: (said, stored) => said?.withEditResponse(stored),
-      shows: () {
-        if (!isTheirs()) return;
-        _showEditOf(id);
-        if (!open.isWaiting) _openEdits.remove(id);
-      },
+    final edit = (
+      name: renamed ? name : null,
+      description: described ? description : null,
+      isPrivate: moved ? isPrivate : null,
     );
+    await refused.send(id, edit, () async {
+      await open.change(
+        over: edited,
+        // In turn by the list's changes.
+        send: () => _change(
+          over: (shown) => inRow(shown, edited),
+          send: (api) async => Channel.fromJson(
+            await editChannel(
+              api,
+              id,
+              shown: channel,
+              name: name,
+              description: description,
+              isPrivate: isPrivate,
+            ),
+          ),
+          taken: (said, stored) =>
+              inRow(said, (row) => row.withEditResponse(stored)),
+        ),
+        taken: (said, stored) => said?.withEditResponse(stored),
+        shows: () {
+          if (!isTheirs()) return;
+          _showEditOf(id);
+          if (!open.isWaiting) _openEdits.remove(id);
+        },
+      );
+    });
   }
 
   /// The server said [read] of the open channel. It is shown, and returned,

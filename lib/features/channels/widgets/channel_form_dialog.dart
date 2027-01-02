@@ -1,3 +1,4 @@
+import 'package:conduit_core/features/channels/providers/refused_channel_edits.dart';
 import 'package:conduit_core/features/channels/utils/channel_actions.dart';
 import 'package:conduit_core/models/channel.dart';
 import 'package:conduit/core/services/haptic_service.dart';
@@ -8,6 +9,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
 import 'package:material_ui/material_ui.dart';
 
 /// Submitted values from the channel create/edit form.
@@ -48,25 +50,34 @@ Future<ChannelFormResult?> showCreateChannelFormDialog(
   );
 }
 
-/// Shows the shared channel edit dialog.
+/// Shows the shared channel edit dialog, filled in as it was where the server
+/// refused that.
 Future<ChannelFormResult?> showEditChannelFormDialog(
-  BuildContext context, {
+  BuildContext context,
+  WidgetRef ref, {
   required Channel channel,
   bool includePrivacyToggle = true,
-}) {
+}) async {
   final l10n = AppLocalizations.of(context)!;
-  return showChannelFormDialog(
+  final refused = ref.read(refusedChannelEditsProvider);
+  final before = refused.of(channel.id);
+  final result = await showChannelFormDialog(
     context,
     title: l10n.channelEdit,
     submitText: l10n.save,
     initialName: channel.name,
     initialDescription: channel.description,
     initialIsPrivate: channel.isPrivate,
-    includePrivacyToggle: includePrivacyToggle,
+    filledIn: before,
+    includePrivacyToggle: includePrivacyToggle || before?.isPrivate != null,
   );
+  if (result == null && before != null) refused.forget(channel.id);
+  return result;
 }
 
 /// Shows the shared channel form dialog.
+///
+/// [filledIn] is what it shows instead of the initial values, as changed already.
 ///
 /// With [onSubmit] it stays open, and as it was sent, while that runs, and
 /// closes once it returns null. What it returns otherwise says why it failed: the form shows it and
@@ -79,12 +90,17 @@ Future<ChannelFormResult?> showChannelFormDialog(
   required String initialDescription,
   required bool initialIsPrivate,
   required bool includePrivacyToggle,
+  ChannelEdit? filledIn,
   Future<String?> Function(ChannelFormResult form)? onSubmit,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  final nameController = TextEditingController(text: initialName);
-  final descriptionController = TextEditingController(text: initialDescription);
-  var isPrivate = initialIsPrivate;
+  final nameController = TextEditingController(
+    text: filledIn?.name ?? initialName,
+  );
+  final descriptionController = TextEditingController(
+    text: filledIn?.description ?? initialDescription,
+  );
+  var isPrivate = filledIn?.isPrivate ?? initialIsPrivate;
   var submitting = false;
   String? failure;
 
