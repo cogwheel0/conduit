@@ -52,8 +52,11 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
   /// Whether what loads, or is shown, was asked for with words typed here.
   bool _fromWords = false;
 
+  /// Closing would throw away words typed here, or what was asked for with them.
   @override
-  bool get holdsOpen => _fromWords && (_loading || _preview != null);
+  bool get holdsOpen => _argumentPrompt != null
+      ? _filledIn
+      : _fromWords && (_loading || _preview != null);
 
   @override
   void dispose() {
@@ -184,7 +187,6 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
     final l10n = AppLocalizations.of(context)!;
     final theme = context.conduitTheme;
     final serversAsync = ref.watch(directMcpServersProvider);
-    final filledIn = _argumentPrompt != null && _filledIn;
     final sheet = Material(
       color: theme.surfaceBackground,
       child: SafeArea(
@@ -273,8 +275,8 @@ class _DirectMcpContentSheetState extends ConsumerState<DirectMcpContentSheet>
       ),
     );
     return DiscardChangesScope(
-      dirty: filledIn,
-      child: SheetDismissGuard(guarded: filledIn, child: sheet),
+      dirty: holdsOpen,
+      child: SheetDismissGuard(guarded: holdsOpen, child: sheet),
     );
   }
 

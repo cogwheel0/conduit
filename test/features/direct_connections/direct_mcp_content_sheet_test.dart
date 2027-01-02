@@ -207,10 +207,10 @@ void main() {
   testWidgets("asks before a prompt's arguments are thrown away, and only then", (
     tester,
   ) async {
+    final made = Completer<DirectMcpPromptPreview>();
     final container = await _container(
       inventoryLoader: (server) async => _inventory(server),
-      promptLoader: (server, prompt, arguments, signal) async =>
-          DirectMcpPromptPreview(messages: const []),
+      promptLoader: (server, prompt, arguments, signal) => made.future,
       resourceLoader: (server, resource, signal) async =>
           const DirectMcpResourcePreview(text: ''),
     );
@@ -228,6 +228,24 @@ void main() {
     await arguments();
     await tester.enterText(topic, 'tides');
     await tester.pump();
+    await expectSheetAsks(tester, sheet, beside: false);
+
+    // Sent off, they are in the preview that loads, and then in the one shown.
+    await arguments();
+    await tester.enterText(topic, 'tides');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    await tester.flingFrom(
+      tester.getRect(sheet).topCenter + const Offset(0, 12),
+      const Offset(0, 500),
+      1500,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tap(find.text('Keep Editing'));
+    made.complete(DirectMcpPromptPreview(messages: const []));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('direct-mcp-content-insert')), findsOneWidget);
     await expectSheetAsks(tester, sheet, beside: false);
 
     await arguments();
