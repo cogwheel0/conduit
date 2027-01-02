@@ -272,22 +272,35 @@ void main() {
     await gesture.up();
   });
 
-  for (final opensField in [false, true]) {
+  for (final (what, stays) in [
+    ('beside it', true),
+    ('in its place', false),
+  ]) {
     testWidgets(
-      'the dimming goes with the menu, and what was chosen happens '
-      '${opensField ? 'once the menu is gone, for the keyboard' : 'at once'}',
+      'the dimming goes with the menu, what was chosen happens at once, and a field '
+      '$what gets the keyboard once the menu is gone',
       (tester) async {
         final fixture = _MenuFixture();
         addTearDown(fixture.dispose);
         final controller = ScrollController();
         addTearDown(controller.dispose);
-        var copies = 0;
+        final happened = <String>[];
+        final field = ValueNotifier(false);
+        addTearDown(field.dispose);
         await tester.pumpWidget(
-          _harness(
-            controller,
-            () => copies++,
-            text: _text,
-            opensField: opensField,
+          ValueListenableBuilder(
+            valueListenable: field,
+            builder: (_, shown, _) => shown && !stays
+                ? const SizedBox()
+                : _harness(
+                    controller,
+                    () {
+                      happened.add('shown');
+                      field.value = true;
+                    },
+                    text: _text,
+                    takeKeyboard: () => happened.add('keyboard'),
+                  ),
           ),
         );
         await tester.pumpAndSettle();
@@ -316,57 +329,65 @@ void main() {
         expect(_focusBarrier.hitTestable(), findsNothing);
         await tester.pumpAndSettle();
         expect(_focusBarrier, findsNothing);
-        expect(copies, 0);
+        expect(happened, isEmpty);
 
         fixture.selection.complete('0');
         await tester.pumpAndSettle();
-        expect(copies, opensField ? 0 : 1);
+        expect(happened, ['shown']);
         fixture.gone.complete();
         await tester.pumpAndSettle();
-        expect(copies, 1);
+        expect(happened, ['shown', 'keyboard']);
       },
     );
   }
 
-  testWidgets('a message that its own action takes away leaves no dimming', (
-    tester,
-  ) async {
-    final fixture = _MenuFixture();
-    addTearDown(fixture.dispose);
-    final there = ValueNotifier(true);
-    addTearDown(there.dispose);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: ValueListenableBuilder(
-          valueListenable: there,
-          builder: (_, shown, _) => shown
-              ? NativeContextMenu(
-                  actions: [
-                    AdaptiveContextMenuAction(
-                      title: 'Delete',
-                      onPressed: () => there.value = false,
-                    ),
-                  ],
-                  fallbackBuilder: (_) => const SizedBox(),
-                  child: const ColoredBox(color: Colors.blue),
-                )
-              : const SizedBox(),
+  for (final inPlace in [false, true]) {
+    testWidgets('a message that its own action takes away leaves no dimming, and '
+        '${inPlace ? 'no picture over what is there instead' : 'fades'}', (
+      tester,
+    ) async {
+      final fixture = _MenuFixture();
+      addTearDown(fixture.dispose);
+      final there = ValueNotifier(true);
+      addTearDown(there.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ValueListenableBuilder(
+            valueListenable: there,
+            builder: (_, shown, _) => shown
+                ? NativeContextMenu(
+                    actions: [
+                      AdaptiveContextMenuAction(
+                        title: 'Delete',
+                        inPlace: inPlace,
+                        onPressed: () => there.value = false,
+                      ),
+                    ],
+                    fallbackBuilder: (_) => const SizedBox(),
+                    child: const ColoredBox(color: Colors.blue),
+                  )
+                : const SizedBox(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final gesture = await tester.startGesture(const Offset(200, 200));
-    await _waitForMenu(tester, fixture);
-    await gesture.up();
-    fixture.selection.complete('0');
-    await tester.pump();
-    await tester.pump();
-    expect(find.byType(NativeContextMenu), findsNothing);
-    expect(_focusBarrier, findsOneWidget);
-    await tester.pumpAndSettle();
-    expect(_focusBarrier, findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(const Offset(200, 200));
+      await _waitForMenu(tester, fixture);
+      await gesture.up();
+      fixture.selection.complete('0');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(NativeContextMenu), findsNothing);
+      expect(_focusBarrier, findsOneWidget);
+      expect(
+        find.byType(RawImage),
+        inPlace ? findsNothing : findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(_focusBarrier, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   for (final failCancellation in [false, true]) {
     testWidgets(
@@ -635,7 +656,7 @@ Widget _harness(
   double obscuredBottom = 0,
   GlobalKey? bottomOverlay,
   double voicePanelHeight = 0,
-  bool opensField = false,
+  VoidCallback? takeKeyboard,
 }) => MaterialApp(
   home: Scaffold(
     body: Center(
@@ -659,7 +680,7 @@ Widget _harness(
                           AdaptiveContextMenuAction(
                             title: 'Copy',
                             iosSymbol: 'doc.on.doc',
-                            opensField: opensField,
+                            takeKeyboard: takeKeyboard,
                             onPressed: onCopy,
                           ),
                         ],

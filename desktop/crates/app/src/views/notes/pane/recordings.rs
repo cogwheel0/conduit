@@ -446,7 +446,7 @@ impl NotePane {
                     Ok(list) => this.adopt_recordings(list.recordings, cx),
                     Err(e) => {
                         log::warn!("notes.retryRecording: {}", e.code);
-                        let text = this.l(cx).desktop_action_failed();
+                        let text = this.l(cx).desktop_transcription_failed();
                         this.toast(NoticeLevel::Error, text, cx);
                     }
                 }

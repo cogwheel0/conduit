@@ -208,6 +208,94 @@ void main() {
     );
   });
 
+  testWidgets('an answer that waits in the chat is said in the state line, '
+      'which opens the chat', (tester) async {
+    const waits = ChatVoiceModeSnapshot(
+      phase: ChatVoiceModePhase.sending,
+      waitsInChat: true,
+    );
+    final container = ProviderContainer(
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          () => _TestVoiceModeController(waits),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(
+      chatVoiceModeControllerProvider.notifier,
+    ) as _TestVoiceModeController;
+
+    await tester.pumpWidget(_buildActiveHarness(container));
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ChatVoiceModeOverlay)),
+    )!;
+    final line = find.text(l10n.notificationWaitingBody);
+    expect(line, findsOneWidget);
+    expect(find.text(l10n.voiceCallProcessing), findsNothing);
+    final chevron = find.byIcon(Icons.chevron_right);
+    expect(chevron, findsOneWidget);
+
+    await tester.tap(line);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(chatVoiceModeControllerProvider).isCollapsed,
+      isTrue,
+    );
+    expect(line, findsOneWidget);
+    expect(chevron, findsNothing);
+
+    controller.update(const ChatVoiceModeSnapshot(
+      phase: ChatVoiceModePhase.sending,
+    ));
+    await tester.pumpAndSettle();
+    expect(chevron, findsNothing);
+    await tester.tap(find.text(l10n.voiceCallProcessing));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(chatVoiceModeControllerProvider).isCollapsed,
+      isFalse,
+    );
+
+    controller.update(waits.copyWith(
+      phase: ChatVoiceModePhase.paused,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.voiceCallPaused), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('at the largest text the line that an answer waits shortens, '
+      'and its chevron stays beside it', (tester) async {
+    final container = ProviderContainer(
+      overrides: [
+        chatVoiceModeControllerProvider.overrideWith(
+          () => _TestVoiceModeController(const ChatVoiceModeSnapshot(
+            phase: ChatVoiceModePhase.sending,
+            waitsInChat: true,
+          )),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(_buildActiveHarness(
+      container,
+      textScaler: const TextScaler.linear(3.1),
+      width: 320,
+    ));
+    final l10n = AppLocalizations.of(
+      tester.element(find.byType(ChatVoiceModeOverlay)),
+    )!;
+    final words = tester.getRect(find.text(l10n.notificationWaitingBody));
+    final chevron = tester.getRect(find.byIcon(Icons.chevron_right));
+    final minimize = tester.getRect(
+      find.byIcon(Icons.keyboard_arrow_down_rounded),
+    );
+    expect(chevron.left, greaterThanOrEqualTo(words.right));
+    expect(chevron.right, lessThanOrEqualTo(minimize.left));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('an error is shown by its kind, never as an exception text', (
     tester,
   ) async {

@@ -277,11 +277,16 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
         selection: TextSelection.collapsed(offset: words.length),
       );
     });
-    if (!focus) return;
-    // Request focus after frame to show keyboard
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _editFocusNode.requestFocus();
-    });
+    if (focus) _focusEditor();
+  }
+
+  /// Once the editor is built.
+  void _focusEditor() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && _isEditing) _editFocusNode.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   Widget _buildUserAttachmentImages() {
@@ -1037,7 +1042,8 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
             materialIcon: Icons.edit_outlined,
             label: l10n.edit,
             onBeforeClose: () => ConduitHaptics.selectionClick(),
-            opensField: true,
+            takeKeyboard: _focusEditor,
+            inPlace: true,
             onSelected: () async {
               if (mounted) _startInlineEdit();
             },
@@ -1392,6 +1398,7 @@ class _UserMessageBubbleState extends ConsumerState<UserMessageBubble> {
           _shown?.words ??
           widget.message.content ??
           '',
+      focus: false,
     );
   }
 
