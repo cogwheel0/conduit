@@ -389,7 +389,10 @@ class ConduitGlassSearchField extends StatelessWidget {
           // Equal left/right insets so icon and clear button are balanced.
           prefixInsets: const EdgeInsetsDirectional.fromSTEB(14, 0, 9, 0),
           suffixInsets: const EdgeInsetsDirectional.fromSTEB(0, 0, 10, 0),
-          suffixIcon: const Icon(CupertinoIcons.xmark_circle_fill),
+          suffixIcon: Icon(
+            CupertinoIcons.xmark_circle_fill,
+            semanticLabel: MaterialLocalizations.of(context).clearButtonTooltip,
+          ),
           suffixMode: OverlayVisibilityMode.editing,
           itemColor: hintColor,
           // Small bottom offset nudges text up to align with the prefix icon.
