@@ -342,6 +342,7 @@ class _Edited {
     List<String?> answeredBy = const [],
     String words = 'Edited',
     _Gateway? server,
+    Widget? box,
   }) async {
     final edited = _Edited(
       tester,
@@ -358,7 +359,10 @@ class _Edited {
           theme: AppTheme.light(TweakcnThemes.t3Chat),
           localizationsDelegates: conduitLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(body: _Transcript(reusesRows: reusesRows)),
+          home: Scaffold(
+            body: _Transcript(reusesRows: reusesRows),
+            bottomNavigationBar: box,
+          ),
         ),
       ),
     );
@@ -767,17 +771,128 @@ void main() {
     await edited.close();
   });
 
-  testWidgets('what is typed in one chat does not show in its fork',
-      (tester) async {
-    final edited = await _Edited.waiting(tester, reusesRows: true);
+  for (final reusesRows in [false, true]) {
+    testWidgets('what is typed in one chat does not show in its fork, and is '
+        "there on coming back, ${reusesRows ? 'in the same' : 'in another'} "
+        'row', (tester) async {
+      final edited = await _Edited.waiting(tester, reusesRows: reusesRows);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await edited.edit();
+      await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
+      await edited.open('fork');
+      await tester.pump();
+      check(edited.editor()).isNull();
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).equals('Half typed');
+      check(tester.testTextInput.isVisible).isFalse();
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      await edited.open('fork');
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).isNull();
+      await edited.edit();
+      check(edited.editor()).equals('Original');
+      await edited.refuse();
+      await edited.close();
+    });
+  }
+
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets("Edit in the message's menu takes the keyboard, at the end of "
+        'the words', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      addTearDown(PlatformUiCapabilities.resetDebugOverrides);
+      final edited = await _Edited.waiting(
+        tester,
+        box: const TextField(key: Key('box')),
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      // The message box had the keyboard: the menu gives it back as it closes.
+      final box = find.byKey(const Key('box'));
+      for (final inBox in [false, true]) {
+        if (inBox) await tester.showKeyboard(box);
+        await tester.pump();
+        final press = await tester.startGesture(
+          tester.getCenter(
+            find.byKey(const Key('user-message-bubble-surface')).last,
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+        await press.up();
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        final field = tester.state<EditableTextState>(
+          find.descendant(
+            of: find.byType(UserMessageBubble),
+            matching: find.byType(EditableText),
+          ),
+        );
+        check(field.widget.focusNode.hasPrimaryFocus).isTrue();
+        check(tester.testTextInput.isVisible).isTrue();
+        check(field.textEditingValue.selection).equals(
+          const TextSelection.collapsed(offset: 'Original'.length),
+        );
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      }
+      await edited.refuse();
+      await edited.close();
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  for (final early in [true, false]) {
+    testWidgets('what is typed on ${early ? 'before' : 'after'} an edit is '
+        'refused is what is there on coming back', (tester) async {
+      final edited = await _Edited.waiting(tester);
+      Future<void> typeOn() async {
+        await tester.enterText(
+          find.byType(AdaptiveTextField),
+          'Edited, and more',
+        );
+        await tester.pump();
+      }
+
+      if (early) await typeOn();
+      await edited.refuse();
+      if (!early) await typeOn();
+      check(edited.editor()).equals('Edited, and more');
+      await edited.open('fork');
+      await edited.open('chat');
+      await tester.pump();
+      check(edited.editor()).equals('Edited, and more');
+      await edited.close();
+    });
+  }
+
+  testWidgets('a half-typed edit that left the screen is there again, and is '
+      'sent from there', (tester) async {
+    final edited = await _Edited.waiting(tester);
     await tester.tap(find.text('Cancel'));
     await tester.pump();
     await edited.edit();
     await tester.enterText(find.byType(AdaptiveTextField), 'Half typed');
-    await edited.open('fork');
+    // As scrolled far away: the row is gone, the chat is not.
+    final shown = edited.container.read(chatMessagesProvider);
+    edited.container.read(chatMessagesProvider.notifier).setMessages(const []);
     await tester.pump();
-    check(edited.editor()).isNull();
+    edited.container.read(chatMessagesProvider.notifier).setMessages(shown);
+    await tester.pump();
+    await tester.pump();
+    check(edited.editor()).equals('Half typed');
+    await tester.tap(find.text('Send'));
+    await tester.pump();
+    check(edited.container.read(unsentEditsProvider).map((e) => e.words))
+        .deepEquals(['Half typed']);
     await edited.refuse();
+    check(edited.editor()).equals('Half typed');
     await edited.close();
   });
 

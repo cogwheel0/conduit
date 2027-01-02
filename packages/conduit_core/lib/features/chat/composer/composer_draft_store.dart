@@ -598,6 +598,24 @@ class ComposerDraftStore {
         (await _database.composerDraftsDao.readDraft(scope, chatId))?.content,
   );
 
+  /// The open edits beside the draft, as [writeEdits] left them.
+  Future<String?> readEdits(String scope, String chatId) =>
+      _queue(() => _database.composerDraftsDao.readEdits(scope, chatId));
+
+  /// Writes what [edits] gives in its turn.
+  Future<void> writeEdits(
+    String scope,
+    String chatId,
+    String Function() edits,
+  ) => _queue(
+    () => _database.composerDraftsDao.saveEdits(
+      scope: scope,
+      chatId: chatId,
+      content: edits(),
+      updatedAt: clock.now().millisecondsSinceEpoch,
+    ),
+  );
+
   Future<String> resolveChatId(String scope, String chatId) =>
       _database.composerDraftsDao.resolveChatId(scope, chatId);
 

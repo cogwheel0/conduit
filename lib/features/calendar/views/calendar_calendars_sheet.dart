@@ -231,7 +231,8 @@ class _CalendarsSheetState extends ConsumerState<CalendarsSheet>
               // the actions; the whole text is still read out.
               maxLines: 3,
             ),
-      child: ListView(
+      body: (controller) => ListView(
+        controller: controller,
         shrinkWrap: true,
         children: [
           if (calendars.isEmpty)

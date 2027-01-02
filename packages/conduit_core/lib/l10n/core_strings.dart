@@ -604,26 +604,6 @@ abstract base class CoreStrings {
   /// Title of the data and connection preferences page.
   String get settingsData;
 
-  /// Accessibility
-  ///
-  /// Title of the accessibility preferences page.
-  String get settingsAccessibility;
-
-  /// Reduce Motion
-  ///
-  /// Switch for reducing motion in the interface.
-  String get settingsReduceMotion;
-
-  /// Animation Speed
-  ///
-  /// Slider for the animation speed multiplier.
-  String get settingsAnimationSpeed;
-
-  /// High Contrast
-  ///
-  /// Switch for increasing contrast in the interface.
-  String get settingsHighContrast;
-
   /// Sign in to Open WebUI to change the connection mode.
   ///
   /// Explains why socket transport settings are unavailable without an Open WebUI account.
@@ -1854,18 +1834,6 @@ final class _CoreStringsEn extends CoreStrings {
   String get settingsData => 'Data and Connection';
 
   @override
-  String get settingsAccessibility => 'Accessibility';
-
-  @override
-  String get settingsReduceMotion => 'Reduce Motion';
-
-  @override
-  String get settingsAnimationSpeed => 'Animation Speed';
-
-  @override
-  String get settingsHighContrast => 'High Contrast';
-
-  @override
   String get settingsTransportSignIn => 'Sign in to Open WebUI to change the connection mode.';
 
   @override
@@ -2741,18 +2709,6 @@ final class _CoreStringsCs extends CoreStrings {
 
   @override
   String get settingsData => 'Data a připojení';
-
-  @override
-  String get settingsAccessibility => 'Zpřístupnění';
-
-  @override
-  String get settingsReduceMotion => 'Omezit pohyb';
-
-  @override
-  String get settingsAnimationSpeed => 'Rychlost animací';
-
-  @override
-  String get settingsHighContrast => 'Vysoký kontrast';
 
   @override
   String get settingsTransportSignIn => 'Chcete-li změnit režim připojení, přihlaste se do Open WebUI.';
@@ -3632,18 +3588,6 @@ final class _CoreStringsDe extends CoreStrings {
   String get settingsData => 'Daten und Verbindung';
 
   @override
-  String get settingsAccessibility => 'Bedienungshilfen';
-
-  @override
-  String get settingsReduceMotion => 'Bewegung reduzieren';
-
-  @override
-  String get settingsAnimationSpeed => 'Animationsgeschwindigkeit';
-
-  @override
-  String get settingsHighContrast => 'Hoher Kontrast';
-
-  @override
   String get settingsTransportSignIn => 'Melde dich bei Open WebUI an, um den Verbindungsmodus zu ändern.';
 
   @override
@@ -4519,18 +4463,6 @@ final class _CoreStringsEs extends CoreStrings {
 
   @override
   String get settingsData => 'Datos y conexión';
-
-  @override
-  String get settingsAccessibility => 'Accesibilidad';
-
-  @override
-  String get settingsReduceMotion => 'Reducir movimiento';
-
-  @override
-  String get settingsAnimationSpeed => 'Velocidad de animación';
-
-  @override
-  String get settingsHighContrast => 'Alto contraste';
 
   @override
   String get settingsTransportSignIn => 'Inicia sesión en Open WebUI para cambiar el modo de conexión.';
@@ -5410,18 +5342,6 @@ final class _CoreStringsFr extends CoreStrings {
   String get settingsData => 'Données et connexion';
 
   @override
-  String get settingsAccessibility => 'Accessibilité';
-
-  @override
-  String get settingsReduceMotion => 'Réduire les animations';
-
-  @override
-  String get settingsAnimationSpeed => 'Vitesse des animations';
-
-  @override
-  String get settingsHighContrast => 'Contraste élevé';
-
-  @override
   String get settingsTransportSignIn => 'Connectez-vous à Open WebUI pour modifier le mode de connexion.';
 
   @override
@@ -6297,18 +6217,6 @@ final class _CoreStringsIt extends CoreStrings {
 
   @override
   String get settingsData => 'Dati e connessione';
-
-  @override
-  String get settingsAccessibility => 'Accessibilità';
-
-  @override
-  String get settingsReduceMotion => 'Riduci movimento';
-
-  @override
-  String get settingsAnimationSpeed => 'Velocità delle animazioni';
-
-  @override
-  String get settingsHighContrast => 'Contrasto elevato';
 
   @override
   String get settingsTransportSignIn => 'Accedi a Open WebUI per cambiare la modalità di connessione.';
@@ -7188,18 +7096,6 @@ final class _CoreStringsJa extends CoreStrings {
   String get settingsData => 'データと接続';
 
   @override
-  String get settingsAccessibility => 'アクセシビリティ';
-
-  @override
-  String get settingsReduceMotion => '視差効果を減らす';
-
-  @override
-  String get settingsAnimationSpeed => 'アニメーション速度';
-
-  @override
-  String get settingsHighContrast => 'コントラストを上げる';
-
-  @override
   String get settingsTransportSignIn => '接続モードを変更するには、Open WebUI にサインインしてください。';
 
   @override
@@ -8075,18 +7971,6 @@ final class _CoreStringsKo extends CoreStrings {
 
   @override
   String get settingsData => '데이터 및 연결';
-
-  @override
-  String get settingsAccessibility => '손쉬운 사용';
-
-  @override
-  String get settingsReduceMotion => '동작 줄이기';
-
-  @override
-  String get settingsAnimationSpeed => '애니메이션 속도';
-
-  @override
-  String get settingsHighContrast => '고대비';
 
   @override
   String get settingsTransportSignIn => '연결 모드를 변경하려면 Open WebUI에 로그인하세요.';
@@ -8966,18 +8850,6 @@ final class _CoreStringsNl extends CoreStrings {
   String get settingsData => 'Gegevens en verbinding';
 
   @override
-  String get settingsAccessibility => 'Toegankelijkheid';
-
-  @override
-  String get settingsReduceMotion => 'Verminder beweging';
-
-  @override
-  String get settingsAnimationSpeed => 'Animatiesnelheid';
-
-  @override
-  String get settingsHighContrast => 'Hoog contrast';
-
-  @override
   String get settingsTransportSignIn => 'Meld je aan bij Open WebUI om de verbindingsmodus te wijzigen.';
 
   @override
@@ -9853,18 +9725,6 @@ final class _CoreStringsPl extends CoreStrings {
 
   @override
   String get settingsData => 'Dane i połączenie';
-
-  @override
-  String get settingsAccessibility => 'Dostępność';
-
-  @override
-  String get settingsReduceMotion => 'Ogranicz ruch';
-
-  @override
-  String get settingsAnimationSpeed => 'Szybkość animacji';
-
-  @override
-  String get settingsHighContrast => 'Wysoki kontrast';
 
   @override
   String get settingsTransportSignIn => 'Zaloguj się do Open WebUI, aby zmienić tryb połączenia.';
@@ -10744,18 +10604,6 @@ final class _CoreStringsRu extends CoreStrings {
   String get settingsData => 'Данные и подключение';
 
   @override
-  String get settingsAccessibility => 'Универсальный доступ';
-
-  @override
-  String get settingsReduceMotion => 'Уменьшение движения';
-
-  @override
-  String get settingsAnimationSpeed => 'Скорость анимации';
-
-  @override
-  String get settingsHighContrast => 'Высокая контрастность';
-
-  @override
   String get settingsTransportSignIn => 'Войдите в Open WebUI, чтобы изменить режим подключения.';
 
   @override
@@ -11631,18 +11479,6 @@ final class _CoreStringsSk extends CoreStrings {
 
   @override
   String get settingsData => 'Dáta a pripojenie';
-
-  @override
-  String get settingsAccessibility => 'Prístupnosť';
-
-  @override
-  String get settingsReduceMotion => 'Obmedziť pohyb';
-
-  @override
-  String get settingsAnimationSpeed => 'Rýchlosť animácií';
-
-  @override
-  String get settingsHighContrast => 'Vysoký kontrast';
 
   @override
   String get settingsTransportSignIn => 'Ak chcete zmeniť režim pripojenia, prihláste sa do Open WebUI.';
@@ -12522,18 +12358,6 @@ final class _CoreStringsZh extends CoreStrings {
   String get settingsData => '数据与连接';
 
   @override
-  String get settingsAccessibility => '辅助功能';
-
-  @override
-  String get settingsReduceMotion => '减弱动态效果';
-
-  @override
-  String get settingsAnimationSpeed => '动画速度';
-
-  @override
-  String get settingsHighContrast => '高对比度';
-
-  @override
   String get settingsTransportSignIn => '请登录 Open WebUI 以更改连接模式。';
 
   @override
@@ -13409,18 +13233,6 @@ final class _CoreStringsZhHant extends CoreStrings {
 
   @override
   String get settingsData => '資料與連線';
-
-  @override
-  String get settingsAccessibility => '輔助使用';
-
-  @override
-  String get settingsReduceMotion => '減少動態效果';
-
-  @override
-  String get settingsAnimationSpeed => '動畫速度';
-
-  @override
-  String get settingsHighContrast => '高對比度';
 
   @override
   String get settingsTransportSignIn => '請登入 Open WebUI 以更改連線模式。';

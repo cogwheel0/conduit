@@ -894,7 +894,7 @@ impl QuickAskView {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &event.keystroke;
-        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).has_popup() {
+        if k.key == "escape" && !k.modifiers.modified() && !self.composer.read(cx).takes_esc() {
             cx.emit(QuickAskEvent::Hide);
             cx.stop_propagation();
         }
@@ -915,22 +915,22 @@ impl QuickAskView {
         let r = t.roles;
         let scrolled = self.scrolled(cx);
         if let Some(transcript) = self.shown_transcript() {
-            // Clipped: once the answer outgrows the panel, the list keeps
-            // its end in view and would otherwise paint older rows under
-            // the header. Its edges fade by the window's mask on GPUI's
-            // layer, into the panel's real surface: the bottom always (over
-            // the composer), the top once the answer has scrolled under the
-            // header, over a longer 28 pt so a line cut there is a trace.
+            // Clipped, or the list would paint older rows under the header.
+            // Its edges fade by the window's mask on GPUI's layer, into the
+            // panel's real surface: the bottom always, the top once scrolled, over
+            // 28 pt so a line cut there is a trace. Not under a menu: it would fade.
             #[cfg(target_os = "macos")]
             let edges = {
                 let chrome = self.chrome.clone();
                 let top_fade = if scrolled { SCROLLED_TOP_FADE } else { 0. };
+                let composer = self.composer.clone();
                 gpui_kit::canvas(
                     |_, _, _| {},
-                    move |b, _, _, _| {
+                    move |b, _, _, cx| {
+                        let fades = !composer.read(cx).popup_drawn();
                         if let Some(chrome) = chrome.borrow_mut().as_mut() {
                             chrome.sync_fade(
-                                Some((f32::from(b.top()), f32::from(b.bottom()))),
+                                fades.then(|| (f32::from(b.top()), f32::from(b.bottom()))),
                                 top_fade,
                                 Transcript::EDGE_FADE,
                             );

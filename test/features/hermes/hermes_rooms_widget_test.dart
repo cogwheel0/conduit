@@ -5,6 +5,7 @@ import 'package:checks/checks.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/hermes/views/hermes_room_page.dart';
+import 'package:conduit/features/hermes/widgets/hermes_room_info_sheet.dart';
 import 'package:conduit/features/hermes/widgets/hermes_room_timeline.dart';
 import 'package:conduit/features/hermes/widgets/hermes_rooms_section.dart';
 import 'package:conduit/features/hermes/widgets/hermes_sessions_tab.dart';
@@ -17,6 +18,8 @@ import 'package:conduit/shared/widgets/on_screen_scope.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/sheet_handle.dart';
 import 'package:conduit/shared/widgets/timeline_day_headers.dart';
+import 'package:conduit_core/database/app_database.dart';
+import 'package:conduit_core/database/database_provider.dart';
 import 'package:conduit_core/features/hermes/models/hermes_bot.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
@@ -38,6 +41,7 @@ import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/utils/recency_sections.dart';
 import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1003,6 +1007,7 @@ void main() {
       WidgetTester tester,
       HermesRoomView view, {
       ValueListenable<bool>? inView,
+      AppDatabase? database,
     }) async {
       const page = HermesRoomPage(roomId: 'standup');
       await tester.pumpWidget(
@@ -1013,6 +1018,8 @@ void main() {
             ),
             hermesBotsProvider.overrideWith((ref) async => _bots),
             hermesApiServiceProvider.overrideWithValue(null),
+            if (database != null)
+              directLocalDatabaseProvider.overrideWithValue(database),
           ],
           // The router keeps a page of a hidden destination mounted, with
           // its tickers muted.
@@ -1258,6 +1265,31 @@ void main() {
       await tester.pump();
       check(room.stops).equals(1);
 
+      await unmount(tester);
+    });
+
+    testWidgets('what is typed stays in its room', (tester) async {
+      final field = find.byKey(const ValueKey('hermes-room-composer'));
+      final database = AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      Future<void> shown(String words) async {
+        await pumpRoom(tester, liveView(), database: database);
+        await tester.runAsync(pumpEventQueue);
+        await tester.pump();
+        check(tester.widget<AdaptiveTextField>(field).controller!.text)
+            .equals(words);
+      }
+
+      await shown('');
+      await tester.enterText(field, 'Half a plan');
+      await tester.runAsync(pumpEventQueue);
+      await unmount(tester);
+      await shown('Half a plan');
+      await tester.tap(find.byKey(const ValueKey('hermes-room-send')));
+      await tester.runAsync(pumpEventQueue);
+      check(room.sent).deepEquals(['Half a plan']);
+      await unmount(tester);
+      await shown('');
       await unmount(tester);
     });
 

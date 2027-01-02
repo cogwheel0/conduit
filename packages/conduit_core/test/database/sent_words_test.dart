@@ -348,6 +348,30 @@ void main() {
     check(await draft('chat', 'kites')).equals('Rope?');
   });
 
+  test('so do the open edits of its messages, and no other chat has them', () async {
+    for (final id in ['local:kites', 'kites', 'tides']) {
+      await storeChat(id);
+    }
+    final drafts = db.composerDraftsDao;
+    Future<void> edit(String chat, String words) => drafts.saveEdits(
+      scope: 'chat',
+      chatId: chat,
+      content: words,
+      updatedAt: 1,
+    );
+    await edit('local:kites', 'Longer tail');
+    await edit('tides', 'At seven');
+    await drafts.remapDraft('chat', 'local:kites', 'kites');
+    check(await drafts.readEdits('chat', 'kites')).equals('Longer tail');
+    check(await drafts.readEdits('chat', 'local:kites')).isNull();
+    check(await draft('chat', 'kites')).isNull();
+
+    await db.chatsDao.hardDelete('kites');
+    await edit('kites', 'Too late');
+    check(await drafts.readEdits('chat', 'kites')).isNull();
+    check(await drafts.readEdits('chat', 'tides')).equals('At seven');
+  });
+
   test('new chats of a Hermes model brought together keep theirs', () async {
     await sent('new:hermes:harbour:', '');
     final store = ComposerDraftStore(db);

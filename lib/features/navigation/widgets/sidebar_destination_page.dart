@@ -227,13 +227,16 @@ class _SidebarDestinationPageState
           menuButtonKey: ValueKey<String>('destination-menu-button'),
         ),
         title: _searchExpanded
-            ? ConduitGlassSearchField(
-                controller: _searchController,
-                focusNode: _searchFocus,
-                hintText: tab.searchHint(l10n),
-                query: _searchController.text,
-                onChanged: (_) => setState(() {}),
-                onClear: () => setState(_searchController.clear),
+            ? MediaQuery.withClampedTextScaling(
+                maxScaleFactor: ConduitGlassSearchField.barMaxTextScaleFactor,
+                child: ConduitGlassSearchField(
+                  controller: _searchController,
+                  focusNode: _searchFocus,
+                  hintText: tab.searchHint(l10n),
+                  query: _searchController.text,
+                  onChanged: (_) => setState(() {}),
+                  onClear: () => setState(_searchController.clear),
+                ),
               )
             : Text(tab.label(l10n)),
         actions: buildConduitAdaptiveToolbarActionWidgets([

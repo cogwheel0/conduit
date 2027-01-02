@@ -141,7 +141,6 @@ void main() {
     ('privacy', 'temporary-chat-default', const SettingsValue(flag: true)),
     ('data', 'transport-mode', const SettingsValue(text: 'polling')),
     ('appearance', 'theme-palette', const SettingsValue(text: 'claude')),
-    ('accessibility', 'animation-speed', const SettingsValue(number: 1.5)),
   ]) {
     test(
       '$page announces once to a capable observer and never to the actor or fallback',

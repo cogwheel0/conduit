@@ -12,6 +12,7 @@ import 'package:conduit_core/features/hermes/providers/hermes_gone_drafts.dart'
 import 'package:conduit_core/features/hermes/providers/hermes_list_rows.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_providers.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_names.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_room_drafts.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_room_sends.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_transport.dart';
@@ -486,7 +487,9 @@ class HermesRoomController extends Notifier<HermesRoomView> {
 
   /// Ends the room for good: gone at once ([HermesRoomsLeaving]).
   Future<void> disband() async {
+    final (place, drafts) = (_place, ref.read(hermesRoomDraftsProvider));
     await ref.read(hermesRoomsLeavingProvider.notifier).disband(roomId);
+    drafts.type(place, '');
     if (ref.mounted) state = state.copyWith(gone: true);
   }
 }

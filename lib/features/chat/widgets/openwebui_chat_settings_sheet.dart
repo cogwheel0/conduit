@@ -22,6 +22,7 @@ import '../../../shared/widgets/discard_changes.dart';
 import '../../../shared/widgets/modal_safe_area.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/sheet_handle.dart';
+import '../../../shared/widgets/sheet_column.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 import '../../../shared/utils/setting_saved.dart';
 
@@ -108,6 +109,9 @@ class _OpenWebUiChatSettingsSheetState
   bool _confirmingClose = false;
   String? _failure;
 
+  /// How high the sheet was last, as a share of its room.
+  double? _extent;
+
   static const double _initialSheetSize = 0.8;
 
   @override
@@ -185,7 +189,11 @@ class _OpenWebUiChatSettingsSheetState
   }
 
   bool _onSheetExtent(DraggableScrollableNotification notification) {
+    final lowered =
+        notification.extent < (_extent ?? notification.initialExtent);
+    _extent = notification.extent;
     if (_form.isDirty &&
+        lowered &&
         notification.extent <= notification.minExtent + 0.001) {
       _close();
     }
@@ -361,9 +369,9 @@ class _OpenWebUiChatSettingsSheetState
                       ),
                       child: Material(
                         type: MaterialType.transparency,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
+                        child: SheetColumn.draggable(
+                          controller: scrollController,
+                          header: [
                             const SheetHandle(),
                             Row(
                               children: [
@@ -394,55 +402,55 @@ class _OpenWebUiChatSettingsSheetState
                               ),
                             ),
                             const SizedBox(height: Spacing.md),
-                            Expanded(
-                              child: ListView(
-                                controller: scrollController,
-                                padding: EdgeInsets.zero,
-                                children: [
-                                  _buildSystemPrompt(l10n, theme, access),
-                                  const SizedBox(height: Spacing.lg),
-                                  _buildParameters(l10n, theme, access),
-                                  if (unknownKeys) ...[
-                                    const SizedBox(height: Spacing.md),
-                                    Text(
-                                      l10n.chatSettingsOtherKept,
-                                      style: theme.bodySmall?.copyWith(
-                                        color: theme.textSecondary,
-                                      ),
+                          ],
+                          body: (controller) => ListView(
+                            controller: controller,
+                            shrinkWrap: true,
+                            padding: EdgeInsets.zero,
+                            children: [
+                              _buildSystemPrompt(l10n, theme, access),
+                              const SizedBox(height: Spacing.lg),
+                              _buildParameters(l10n, theme, access),
+                              if (unknownKeys) ...[
+                                const SizedBox(height: Spacing.md),
+                                Text(
+                                  l10n.chatSettingsOtherKept,
+                                  style: theme.bodySmall?.copyWith(
+                                    color: theme.textSecondary,
+                                  ),
+                                ),
+                              ],
+                              if (editsAnything) ...[
+                                const SizedBox(height: Spacing.md),
+                                Align(
+                                  alignment: AlignmentDirectional.centerStart,
+                                  child: ConduitButton(
+                                    key: const ValueKey(
+                                      'chat-settings-reset-all',
                                     ),
-                                  ],
-                                  if (editsAnything) ...[
-                                    const SizedBox(height: Spacing.md),
-                                    Align(
-                                      alignment:
-                                          AlignmentDirectional.centerStart,
-                                      child: ConduitButton(
-                                        key: const ValueKey(
-                                          'chat-settings-reset-all',
-                                        ),
-                                        text: l10n.chatSettingsResetAll,
-                                        isSecondary: true,
-                                        isCompact: true,
-                                        onPressed: _saving
-                                            ? null
-                                            : () => _edit(() {
-                                                _form.inheritAll(
-                                                  system: access
-                                                      .canEditSystemPrompt,
-                                                  parameters:
-                                                      access.canEditParameters,
-                                                );
-                                                for (final entry
-                                                    in _controllers.entries) {
-                                                  entry.value.text = '';
-                                                }
-                                              }),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                                    text: l10n.chatSettingsResetAll,
+                                    isSecondary: true,
+                                    isCompact: true,
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _edit(() {
+                                            _form.inheritAll(
+                                              system:
+                                                  access.canEditSystemPrompt,
+                                              parameters:
+                                                  access.canEditParameters,
+                                            );
+                                            for (final entry
+                                                in _controllers.entries) {
+                                              entry.value.text = '';
+                                            }
+                                          }),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          footer: [
                             if (_failure != null) ...[
                               const SizedBox(height: Spacing.sm),
                               Text(

@@ -98,6 +98,7 @@ const Map<String, String> iosAppStrings = {
   'native.send': 'send',
   'native.sheet.code.tab': 'terminalKeyTab',
   'native.sheet.noResults': 'noResults',
+  'native.sheet.pinned': 'pinned',
   'native.sheet.searches': 'iosStatusSearches',
   'native.sheet.sources': 'iosStatusSources',
   'native.unablePresentDropdown': 'iosDropdownUnavailable',

@@ -4,6 +4,8 @@ import 'package:checks/checks.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
     show ApiAuthSnapshot;
 import 'package:conduit_core/auth/messages_on_their_way.dart';
+import 'package:conduit_core/features/chat/composer/composer_draft_context.dart';
+import 'package:conduit_core/features/chat/providers/open_edits.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart';
 import 'package:conduit_core/features/chat/services/chat_message_actions.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
@@ -243,6 +245,16 @@ void main() {
       container.read(chatMessagesProvider.notifier).setMessages(_linearChat());
       return container;
     }
+
+    test('lets go of what is typed over them, and of nothing else', () async {
+      final ref = container(_RecordingApi());
+      final box = ref.read(composerDraftContextProvider);
+      final edits = ref.read(openEditsProvider.notifier)
+        ..type(box, 'u1', 'First')
+        ..type(box, 'u2', 'Second');
+      await deleteChatMessageGroup(ref, ['a1', 'u2']);
+      check(edits.of(box).keys).deepEquals(['u1']);
+    });
 
     test('deletes each id on the server, bottom-up', () async {
       final api = _RecordingApi();
