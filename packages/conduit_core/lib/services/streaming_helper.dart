@@ -5056,12 +5056,6 @@ ActiveChatStream attachUnifiedChunkedStreaming({
   );
 }
 
-/// Normalizes incoming file payloads and merges them with existing files
-/// on the assistant message, deduplicating by URL. A file already there
-/// takes the id and name a later entry for the same URL brings.
-///
-/// Returns the merged list if anything was added, or `null` if no update is
-/// needed (all files were duplicates with nothing new, or empty).
 /// [embeds] before those the answer has: none twice, as an event can come again.
 List<Map<String, dynamic>> _withEarlierEmbeds(
   List<Map<String, dynamic>> embeds,
@@ -5075,6 +5069,12 @@ List<Map<String, dynamic>> _withEarlierEmbeds(
   ];
 }
 
+/// Normalizes incoming file payloads and merges them with existing files
+/// on the assistant message, deduplicating by URL. A file already there
+/// takes the id and name a later entry for the same URL brings.
+///
+/// Returns the merged list if anything was added, or `null` if no update is
+/// needed (all files were duplicates with nothing new, or empty).
 List<Map<String, dynamic>>? _mergeNormalizedFiles({
   required List<Map<String, dynamic>> incoming,
   required List<Map<String, dynamic>> existing,
