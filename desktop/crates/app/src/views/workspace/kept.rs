@@ -267,7 +267,13 @@ pub(crate) fn forget(account: Option<&str>, cx: &mut App) {
 
 /// Goes on with a Quit, once edits that aren't saved may go.
 pub(crate) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
-    let Some(may) = may_quit(cx) else {
+    // With nothing to ask about, whoever quits waits for the saves.
+    let may = if has_edits(None, cx) {
+        may_quit(cx)
+    } else {
+        asks(cx)
+    };
+    let Some(may) = may else {
         return then(cx);
     };
     cx.spawn(async move |cx| {
@@ -278,10 +284,28 @@ pub(crate) fn quit_with(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
     .detach();
 }
 
-/// Asks whether the app may quit, however that came about: on the sheet that is down, if
-/// one is. None where nothing unsaved would go. While a question stands, or a sheet is at
-/// work, the answer is no at once.
+/// Whether the app may quit, however that came about: what can be saved is first
+/// ([`sheet::saves`]), and [`asks`] about what is left. None where there is neither.
 pub fn may_quit(cx: &mut App) -> Option<Task<bool>> {
+    if sheet::holds_still(cx) {
+        return asks(cx);
+    }
+    let Some(saves) = sheet::saves(cx) else {
+        return asks(cx);
+    };
+    Some(cx.spawn(async move |cx| {
+        saves.await;
+        match cx.update(asks) {
+            Some(answer) => answer.await,
+            None => true,
+        }
+    }))
+}
+
+/// Asks whether what is unsaved may go: on the sheet that is down, if one is. None where
+/// nothing unsaved would go. While a question stands, or a sheet is at work, the answer is
+/// no at once.
+pub(crate) fn asks(cx: &mut App) -> Option<Task<bool>> {
     // Saving, or asking something.
     if sheet::holds_still(cx) {
         beep(cx);

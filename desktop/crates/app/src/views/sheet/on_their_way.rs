@@ -7,7 +7,7 @@ use std::rc::Rc;
 use futures::FutureExt as _;
 use futures::channel::oneshot;
 use futures::future::{LocalBoxFuture, Shared};
-use gpui_kit::{App, Global};
+use gpui_kit::{App, Global, Task};
 
 type Changes = Rc<RefCell<Vec<Shared<oneshot::Receiver<()>>>>>;
 
@@ -96,4 +96,18 @@ pub fn make_way(cx: &mut App, then: impl FnOnce(&mut App) + 'static) {
 pub fn quit_waits(cx: &App) -> bool {
     cx.try_global::<OnTheirWay>()
         .is_some_and(|on_their_way| on_their_way.quits.get() > 0)
+}
+
+/// Runs the saves an end of the app waits for: done once they have landed, or after
+/// [`super::SAVES_BEFORE_QUIT`]. None where nothing is waiting to be saved.
+pub(crate) fn saves(cx: &mut App) -> Option<Task<()>> {
+    let saves = cx.default_global::<super::BeforeQuit>().0.clone();
+    let pending: Vec<_> = saves.iter().filter_map(|save| save(cx)).collect();
+    (!pending.is_empty()).then(|| {
+        cx.spawn(async move |cx| {
+            let timer = cx.background_executor().timer(super::SAVES_BEFORE_QUIT);
+            let all = futures::future::join_all(pending);
+            let _ = futures::future::select(all, Box::pin(timer)).await;
+        })
+    })
 }
