@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Novinky",
-      "intro": "V nastaveniach čakáte menej a váš text zostane, keď server zmenu odmietne.",
+      "intro": "Správy si zachovajú svoje riadky, na otázky od Hermesa sa odpovedá ľahšie a z toho, čo píšete, sa stratí menej.",
       "bullets": [
         {
-          "text": "Systémový prompt a profil ukážu zmenu, len čo ju uložíte. Ak ju server Open WebUI odmietne, váš text je znova vo svojom poli.",
+          "text": "Správa, ktorú napíšete na viac riadkov, si ich v chate zachová.",
           "icon": "polish"
         },
         {
-          "text": "Na Macu sa Rýchla otázka vráti s klávesnicou vo formulári, ktorý ste mali otvorený.",
+          "text": "S Open WebUI nová poznámka hneď prijíma, čo píšete. Doteraz sa prvé slová mohli stratiť.",
+          "icon": "direct"
+        },
+        {
+          "text": "Systémový prompt a profil ukážu zmenu, len čo ju uložíte. Ak ju server Open WebUI odmietne, váš text je znova vo svojom poli.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "Pri LibreChate Zastaviť ukončí odpoveď hneď, aj keď Conduit čaká, kým vašu správu pošle znova.",
-          "icon": "direct"
-        },
-        {
-          "text": "Novinky povedia, čo aktualizácia prináša: hneď po nej a neskôr v Nastavenia › O aplikácii.",
+          "text": "Na Macu vám hlasový hovor povie, keď jeho odpoveď čaká na vás v chate.",
           "icon": "polish"
         }
       ]

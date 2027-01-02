@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Nouveautés",
-      "intro": "Les réglages vous font moins attendre, et votre texte reste quand votre serveur refuse une modification.",
+      "intro": "Les messages gardent leurs lignes, il est plus facile de répondre aux questions de Hermes, et vous perdez moins de ce que vous tapez.",
       "bullets": [
         {
-          "text": "Votre prompt système et votre profil affichent une modification dès que vous l’enregistrez. Si votre serveur Open WebUI la refuse, votre texte est de nouveau dans son champ.",
+          "text": "Un message que vous tapez sur plusieurs lignes les garde dans le chat.",
           "icon": "polish"
         },
         {
-          "text": "Sur Mac, Question rapide revient avec le clavier dans le formulaire que vous aviez ouvert.",
+          "text": "Avec Open WebUI, une nouvelle note prend tout de suite ce que vous tapez. Jusqu’ici, les premiers mots pouvaient se perdre.",
+          "icon": "direct"
+        },
+        {
+          "text": "Votre prompt système et votre profil affichent une modification dès que vous l’enregistrez. Si votre serveur Open WebUI la refuse, votre texte est de nouveau dans son champ.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "Avec LibreChat, Arrêter met fin à une réponse tout de suite, même quand Conduit attend pour renvoyer votre message.",
-          "icon": "direct"
-        },
-        {
-          "text": "Nouveautés dit ce qu’apporte une mise à jour : juste après celle-ci, puis dans Réglages › À propos.",
+          "text": "Sur Mac, un appel vocal vous dit quand sa réponse vous attend dans le chat.",
           "icon": "polish"
         }
       ]

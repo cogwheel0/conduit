@@ -22,14 +22,18 @@
     {
       "version": "0.3.12",
       "title": "Co nowego",
-      "intro": "W ustawieniach czekasz krócej, a Twój tekst zostaje, gdy serwer odrzuci zmianę.",
+      "intro": "Wiadomości zachowują swoje wiersze, na pytania Hermesa łatwiej odpowiedzieć, a z tego, co piszesz, mniej się gubi.",
       "bullets": [
         {
-          "text": "Prompt systemowy i profil pokazują zmianę, gdy tylko ją zapiszesz. Jeśli serwer Open WebUI ją odrzuci, wpisany tekst znów jest w swoim polu.",
+          "text": "Wiadomość napisana w kilku wierszach zachowuje je na czacie.",
           "icon": "polish"
         },
         {
-          "text": "Na Macu Szybkie pytanie wraca z klawiaturą w formularzu, który był otwarty.",
+          "text": "W Open WebUI nowa notatka od razu przyjmuje to, co piszesz. Dotąd pierwsze słowa mogły się zgubić.",
+          "icon": "direct"
+        },
+        {
+          "text": "Prompt systemowy i profil pokazują zmianę, gdy tylko ją zapiszesz. Jeśli serwer Open WebUI ją odrzuci, wpisany tekst znów jest w swoim polu.",
           "icon": "polish"
         },
         {
@@ -37,11 +41,7 @@
           "icon": "hermes"
         },
         {
-          "text": "W LibreChat Zatrzymaj kończy odpowiedź od razu, także gdy Conduit czeka z ponownym wysłaniem Twojej wiadomości.",
-          "icon": "direct"
-        },
-        {
-          "text": "Co nowego mówi, co przynosi aktualizacja: zaraz po niej, a później w Ustawienia › O aplikacji.",
+          "text": "Na Macu połączenie głosowe mówi, gdy jego odpowiedź czeka na Ciebie na czacie.",
           "icon": "polish"
         }
       ]
