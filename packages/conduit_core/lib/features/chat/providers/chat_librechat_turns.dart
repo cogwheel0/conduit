@@ -864,6 +864,11 @@ Future<void> _runLibreChatTurn(
         ? null
         : LibreChatMessageMapper.outputItems(parts, citations: citations);
     final sources = parts == null ? null : sourcesOf(citations);
+    final files = LibreChatMessageMapper.filesMade(
+      savedFiles,
+      attachments: attachments,
+      parts: parts ?? const [],
+    );
     if (endedItems != null) {
       projector.project(parseOpenWebUIStructuredOutput(endedItems));
     }
@@ -890,6 +895,7 @@ Future<void> _runLibreChatTurn(
       content: parts == null ? run.assistant!.content : content,
       output: endedItems ?? run.assistant!.output,
       sources: sources ?? run.assistant!.sources,
+      files: files ?? run.assistant!.files,
       isStreaming: false,
       error: error ?? run.assistant!.error,
     );
@@ -903,6 +909,7 @@ Future<void> _runLibreChatTurn(
         (message) => over(message).copyWith(
           output: endedItems ?? message.output,
           sources: sources ?? message.sources,
+          files: files ?? message.files,
           error: error ?? message.error,
         ),
       );
