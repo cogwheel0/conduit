@@ -849,13 +849,15 @@ impl Render for RelationSheet {
 
 /// Hide from Selector / Show in Selector, from a context menu: the model
 /// saved with `hidden` flipped.
-pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<WorkspacePane>) {
+pub fn toggle_hidden(
+    pane: &mut WorkspacePane,
+    id: String,
+    hidden: bool,
+    cx: &mut Context<WorkspacePane>,
+) {
     let rpc = pane.rpc().clone();
     let toasts = pane.stores().toasts.clone();
     let account = super::active_account(pane.stores(), cx);
-    // As the menu said it, should the model not be read.
-    let list = pane.lists.get(&WorkspaceSection::Models);
-    let hidden = (list.and_then(|list| list.item(&id))).is_some_and(|item| item.hidden);
     cx.spawn(
         async move |this: WeakEntity<WorkspacePane>, cx: &mut AsyncApp| {
             let detail = rpc
@@ -871,6 +873,7 @@ pub fn toggle_hidden(pane: &mut WorkspacePane, id: String, cx: &mut Context<Work
             if !same {
                 return;
             }
+            // As the menu said it, should the model not be read.
             let mut hides = !hidden;
             let result = match detail {
                 Ok(mut detail) => {
@@ -1819,13 +1822,14 @@ mod tests {
                     "kind": "models", "id": "m", "name": "Trail Guide",
                     "writeAccess": true, "hidden": hidden,
                 });
-                let items = vec![serde_json::from_value(item).unwrap()];
-                let list = super::super::SectionList {
-                    items,
-                    ..Default::default()
-                };
-                p.lists.insert(WorkspaceSection::Models, list);
-                let hide = super::super::ItemCommand::Hide;
+                // In no list, as where a search leaves it out of the one shown.
+                let item = serde_json::from_value(item).unwrap();
+                let l10n = cx.l10n().clone();
+                let commands = p.item_commands(WorkspaceSection::Models, &item, &l10n);
+                let hide = (commands.into_iter().flatten())
+                    .map(|(_, command)| command)
+                    .find(|command| matches!(command, super::super::ItemCommand::Hide { .. }));
+                let hide = hide.expect("the menu offers it");
                 p.run(WorkspaceSection::Models, "m".into(), hide, window, cx);
             });
             vcx.run_until_parked();

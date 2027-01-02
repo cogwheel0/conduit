@@ -460,10 +460,14 @@ impl DataControlsPane {
                         },
                         Err(e) => {
                             log::warn!("data.export: {e}");
-                            Outcome {
-                                ok: false,
-                                text: l10n.chat_data_controls_export_failed(),
-                            }
+                            // Without an answer the file can be there all the same.
+                            let text = if crate::stores::rpc::outcome_unknown(&e) {
+                                let export = l10n.chat_data_controls_export_action();
+                                l10n.named_action_failed(&export)
+                            } else {
+                                l10n.chat_data_controls_export_failed()
+                            };
+                            Outcome { ok: false, text }
                         }
                     };
                     s.finish(outcome, window, cx);
@@ -1308,6 +1312,19 @@ mod tests {
             vcx.run_until_parked();
             view.read_with(vcx, |p, _| p.outcome.as_ref().map(|o| o.text.clone()))
         };
+        for (code, text) in [
+            (
+                "server.error",
+                "Nothing was saved. The export was interrupted or incomplete.",
+            ),
+            ("rpc.timeout", "“Export” didn't work. Try again."),
+        ] {
+            daemon.once::<methods::DataExport>(Err(conduit_daemon::protocol::error(code, "no")));
+            view.update_in(vcx, |p, window, cx| {
+                p.export_to("export.json".into(), window, cx)
+            });
+            assert_eq!(said(vcx).as_deref(), Some(text));
+        }
         let outcome = Outcome {
             ok: true,
             text: "Exported.".into(),

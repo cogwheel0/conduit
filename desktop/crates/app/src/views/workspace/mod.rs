@@ -238,7 +238,10 @@ pub enum ItemCommand {
     Export,
     Share,
     Toggle,
-    Hide,
+    Hide {
+        /// As the menu had it: Show in Selector then.
+        hidden: bool,
+    },
     Delete,
 }
 
@@ -915,7 +918,7 @@ impl WorkspacePane {
                 cx,
             ),
             ItemCommand::Toggle => self.toggle(section, id, cx),
-            ItemCommand::Hide => model::toggle_hidden(self, id, cx),
+            ItemCommand::Hide { hidden } => model::toggle_hidden(self, id, hidden, cx),
             ItemCommand::Delete => {
                 let spec = delete_spec(section, &name, &l10n);
                 let ask = crate::views::sheet::ask_for_account(&self.stores, window, spec, cx);
@@ -1114,7 +1117,9 @@ impl WorkspacePane {
                     } else {
                         l.workspace_model_hide()
                     },
-                    ItemCommand::Hide,
+                    ItemCommand::Hide {
+                        hidden: item.hidden,
+                    },
                 )));
             }
             out.push(None);
@@ -1901,7 +1906,7 @@ mod tests {
             pane.update(cx, |p, cx| {
                 for command in [
                     ItemCommand::Delete,
-                    ItemCommand::Hide,
+                    ItemCommand::Hide { hidden: false },
                     ItemCommand::Duplicate,
                 ] {
                     p.run(
