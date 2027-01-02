@@ -59,7 +59,7 @@ extension _NoteCopies on _NoteEditorPageState {
         !_persistence.writeRefused &&
         !_persistence.pageMissing;
     if (db == null || id == null || !follows()) return;
-    // The model's work can have ended while this save, or a file's removal, ran.
+    // The work on the text can have ended since.
     if (_restsForWork && !_busy) _endRest();
     try {
       final (row, copy) = await db.notesDao.getNoteWithCopy(id);
@@ -67,14 +67,22 @@ extension _NoteCopies on _NoteEditorPageState {
       if (row == null || row.deleted || !follows()) return;
       final note = Note.fromJson(noteRowToServer(row));
       if (_persistence.known == (text: _pageMarkdown(note), title: note.title)) {
-        // The copy can have gone elsewhere, or got its server's id.
-        if (copy.id != _copy.id) _rebuild(() => _copy.named(copy));
+        // The copy can have gone elsewhere, or got its server's id. Or it has the text
+        // that was shown until now.
+        if (copy.id != _copy.id || _copy.holdsShown) {
+          _rebuild(() => _copy.named(copy));
+        }
         return;
       }
       _rebuild(() => _meet(note, copy));
     } catch (error, stackTrace) {
       _logFailure('note-not-followed', error, stackTrace);
     }
+  }
+
+  /// Some work on the text has ended, which another text may have waited for.
+  void _workEnded() {
+    if (mounted && _awaitsRest) unawaited(_followStored());
   }
 
   Future<void> _takeRested() async {
