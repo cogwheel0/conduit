@@ -314,10 +314,11 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
             // under the last one opens in nobody's window.
             Ok(_) if stores.accounts.read(cx).is_another(&asked_under) => {}
             Ok(detail) => {
-                area::focus_body_next(cx);
-                stores.navigation.update(cx, |n, cx| {
-                    n.open_item(AreaItem::Note(detail.summary.id.clone()), cx)
-                });
+                let id = detail.summary.id.clone();
+                area::new_note_made(detail, cx);
+                stores
+                    .navigation
+                    .update(cx, |n, cx| n.open_item(AreaItem::Note(id), cx));
                 stores.areas.update(cx, |a, cx| {
                     a.refresh(crate::stores::navigation::Area::Notes, cx)
                 });
@@ -328,6 +329,8 @@ pub fn new_note(stores: &Stores, cx: &mut App) {
                 failed(&stores, &asked_under, text, cx);
             }
         });
+        // No window took it: opened later, it is read.
+        area::forget_made();
     })
     .detach();
 }
