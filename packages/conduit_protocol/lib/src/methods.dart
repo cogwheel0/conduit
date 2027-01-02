@@ -1475,6 +1475,11 @@ abstract final class ConduitMethods {
 
   static const String channelsPost = 'channels.post';
 
+  /// What wasn't sent in a channel or a thread, as it is stored here: the answer has
+  /// `unsent` alone. Nothing is asked of the server, so it is there also while
+  /// `channels.messages` can't be read.
+  static const String channelsUnsent = 'channels.unsent';
+
   /// Lets go of a message of `channels.messages`' `unsent`.
   static const String channelsDropUnsent = 'channels.dropUnsent';
   static const String channelsEditMessage = 'channels.editMessage';

@@ -27668,6 +27668,20 @@ pub mod methods {
         type Result = super::ChannelMessageDto;
     }
 
+    /// What wasn't sent in a channel or a thread, as it is stored here: the answer has
+    /// `unsent` alone. Nothing is asked of the server, so it is there also while
+    /// `channels.messages` can't be read.
+    ///
+    /// `channels.unsent`: ChannelMessagesQuery -> ChannelMessages.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsUnsent;
+
+    impl RpcMethod for ChannelsUnsent {
+        const NAME: &'static str = "channels.unsent";
+        type Params = super::ChannelMessagesQuery;
+        type Result = super::ChannelMessages;
+    }
+
     /// Lets go of a message of `channels.messages`' `unsent`.
     ///
     /// `channels.dropUnsent`: ChannelMessageRef -> OkResult.
@@ -31723,6 +31737,11 @@ pub const METHODS: &[MethodSpec] = &[
         name: "channels.post",
         params: Some("ChannelPost"),
         result: Some("ChannelMessageDto"),
+    },
+    MethodSpec {
+        name: "channels.unsent",
+        params: Some("ChannelMessagesQuery"),
+        result: Some("ChannelMessages"),
     },
     MethodSpec {
         name: "channels.dropUnsent",
@@ -36787,6 +36806,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8942059f39ac, // method channels.save
     0x5566f07c1cc4, // method channels.setMuted
     0x7ffe0978c04c, // method channels.typing
+    0xd43754337321, // method channels.unsent
     0x25351e3bafa7, // method chatPrompts.answer
     0x1c5a906987eb, // method chatPrompts.decide
     0x79904cb4f369, // method chatPrompts.elicit
@@ -37462,6 +37482,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x11f3b21baa91, // name ConduitMethods.channelsSave
     0xc13d9ecebdf8, // name ConduitMethods.channelsSetMuted
     0xc41c127121ba, // name ConduitMethods.channelsTyping
+    0x931251b28ecc, // name ConduitMethods.channelsUnsent
     0x4bf59bf546c8, // name ConduitMethods.chatPromptsAnswer
     0x5966fe916dc2, // name ConduitMethods.chatPromptsDecide
     0x207f84fa3f90, // name ConduitMethods.chatPromptsElicit

@@ -57418,6 +57418,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.ChannelMessageDto
   }
 
+  /// What wasn't sent in a channel or a thread, as it is stored here: the answer has
+  /// `unsent` alone. Nothing is asked of the server, so it is there also while
+  /// `channels.messages` can't be read.
+  ///
+  /// `channels.unsent`: ChannelMessagesQuery -> ChannelMessages.
+  public enum ChannelsUnsent: ConduitMethod {
+    public static let name = "channels.unsent"
+    public typealias Params = ConduitProtocol.ChannelMessagesQuery
+    public typealias Result = ConduitProtocol.ChannelMessages
+  }
+
   /// Lets go of a message of `channels.messages`' `unsent`.
   ///
   /// `channels.dropUnsent`: ChannelMessageRef -> OkResult.
@@ -59433,6 +59444,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "channels.leave", params: "ChannelRef", result: "ChannelList"),
   MethodSpec(name: "channels.messages", params: "ChannelMessagesQuery", result: "ChannelMessages"),
   MethodSpec(name: "channels.post", params: "ChannelPost", result: "ChannelMessageDto"),
+  MethodSpec(name: "channels.unsent", params: "ChannelMessagesQuery", result: "ChannelMessages"),
   MethodSpec(name: "channels.dropUnsent", params: "ChannelMessageRef", result: "OkResult"),
   MethodSpec(name: "channels.editMessage", params: "ChannelMessageEdit", result: "ChannelMessageDto"),
   MethodSpec(name: "channels.deleteMessage", params: "ChannelMessageRef", result: "OkResult"),
@@ -63458,6 +63470,7 @@ let wireEntries: [UInt64] = [
   0x8942059f39ac, // method channels.save
   0x5566f07c1cc4, // method channels.setMuted
   0x7ffe0978c04c, // method channels.typing
+  0xd43754337321, // method channels.unsent
   0x25351e3bafa7, // method chatPrompts.answer
   0x1c5a906987eb, // method chatPrompts.decide
   0x79904cb4f369, // method chatPrompts.elicit
@@ -64133,6 +64146,7 @@ let wireEntries: [UInt64] = [
   0x11f3b21baa91, // name ConduitMethods.channelsSave
   0xc13d9ecebdf8, // name ConduitMethods.channelsSetMuted
   0xc41c127121ba, // name ConduitMethods.channelsTyping
+  0x931251b28ecc, // name ConduitMethods.channelsUnsent
   0x4bf59bf546c8, // name ConduitMethods.chatPromptsAnswer
   0x5966fe916dc2, // name ConduitMethods.chatPromptsDecide
   0x207f84fa3f90, // name ConduitMethods.chatPromptsElicit

@@ -245,6 +245,15 @@ class _Channels extends ChannelsList {
   ];
 }
 
+final _session = NotifierProvider<_Session, Object>(_Session.new);
+
+class _Session extends Notifier<Object> {
+  @override
+  Object build() => Object();
+
+  void next() => state = Object();
+}
+
 /// One start of the app, signed in to one account.
 final class _Run {
   _Run(
@@ -257,7 +266,9 @@ final class _Run {
           apiServiceProvider.overrideWithValue(api),
           socketServiceProvider.overrideWithValue(null),
           channelsListProvider.overrideWith(_Channels.new),
-          openWebUiAuthSessionEpochProvider.overrideWithValue(Object()),
+          openWebUiAuthSessionEpochProvider.overrideWith(
+            (ref) => ref.watch(_session),
+          ),
           currentUserProvider2.overrideWithValue(
             knows == null ? _person(api.person) : null,
           ),
@@ -672,6 +683,35 @@ void main() {
     await run.open();
     check(run.shown()).deepEquals(['Hello', 'Ahoy', 'Two!']);
   });
+
+  // The account is changed while it is out, and is back later.
+  for (final taken in [true, false]) {
+    test('one that the account was changed over is there once, '
+        '${taken ? 'as the server took it' : 'not sent, as the server never had it'}',
+        () async {
+      final run = start();
+      await run.open();
+      final late = Completer<void>();
+      run.api.answers = (take) async {
+        final row = taken ? take() : null;
+        await late.future;
+        return row ?? (throw _lost);
+      };
+      final arrival = run.api.arrival('Low tide');
+      final sent = run.sends.send('c', content: 'Low tide').sent;
+      final refused = check(sent).throws<Object>();
+      await arrival;
+      run.app.read(_session.notifier).next();
+      await pumpEventQueue();
+      late.complete();
+      await refused;
+      run.app.read(_session.notifier).next();
+      await run.open();
+      check(run.shown())
+          .deepEquals(['Hello', 'Ahoy', 'Low tide${taken ? '' : '!'}']);
+      check(run.api.posts).deepEquals(['Low tide']);
+    });
+  }
 
   test('two accounts of one server see their own', () async {
     final other = AppDatabase(NativeDatabase.memory());

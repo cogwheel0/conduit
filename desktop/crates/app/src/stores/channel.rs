@@ -316,8 +316,6 @@ pub struct ChannelStore {
     edits: edits::Edits,
     /// The message the next post answers (an inline reply).
     pub replying_to: Option<String>,
-    /// How often another reply, or none, was chosen.
-    pub reply_choices: u64,
     /// Messages the server doesn't have, in the order written ([`sending`]).
     sending: Vec<sending::Sending>,
     sent_count: u64,
@@ -363,7 +361,6 @@ impl ChannelStore {
             edit_draft: None,
             edits: Default::default(),
             replying_to: None,
-            reply_choices: 0,
             sending: vec![],
             sent_count: 0,
             closed: false,
@@ -401,7 +398,7 @@ impl ChannelStore {
 
     /// The pane is going away: the window stops listening. Gives the messages
     /// that weren't sent.
-    pub fn close(&mut self, cx: &mut Context<Self>) -> Vec<sending::Unsent> {
+    pub fn close(&mut self, cx: &mut Context<Self>) -> Vec<sending::Sending> {
         if let Some(stop) = self.pace.sent() {
             self.say_typing(stop, cx);
         }
@@ -477,6 +474,7 @@ impl ChannelStore {
                     match result {
                         Ok(page) => {
                             s.list.replace(page.messages, page.has_older);
+                            s.adopt_unsent(None, page.unsent);
                             s.place_unsent(None);
                             s.hear_again();
                             s.loaded = true;
@@ -498,6 +496,7 @@ impl ChannelStore {
                             log::warn!("channels.messages: {e}");
                             s.loaded = true;
                             s.failed = Some(e);
+                            s.read_unsent(None, cx);
                             s.changed(cx);
                         }
                     }
@@ -595,6 +594,7 @@ impl ChannelStore {
                             self.heard.hear(change);
                         }
                         if self.list.apply(change) {
+                            self.find_unnamed();
                             self.forget_gone_replies();
                             self.changed(cx);
                         } else {
@@ -608,6 +608,7 @@ impl ChannelStore {
                         };
                         thread.heard.hear(change);
                         if thread.apply(change) {
+                            self.find_unnamed();
                             self.changed(cx);
                         } else {
                             self.fetch_thread(cx);
@@ -673,7 +674,6 @@ impl ChannelStore {
     pub fn reply_to(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         if self.replying_to != id {
             self.replying_to = id;
-            self.reply_choices += 1;
             self.changed(cx);
         }
     }
@@ -998,11 +998,13 @@ impl ChannelStore {
                     t.loading = false;
                     t.loading_older = false;
                     let heard = std::mem::take(&mut t.heard);
-                    let first = result.is_ok() && !older;
+                    let mut kept = None;
+                    let unread = result.is_err() && !older;
                     match result {
                         Ok(page) if older => t.list.prepend_older(page.messages, page.has_older),
                         Ok(page) => {
                             t.list.replace(page.messages, page.has_older);
+                            kept = Some(page.unsent);
                             if let Some(parent) = page.parent {
                                 t.parent.replace(vec![parent], false);
                             }
@@ -1017,7 +1019,11 @@ impl ChannelStore {
                             }
                         }
                     }
-                    if first {
+                    if unread {
+                        s.read_unsent(Some(parent.clone()), cx);
+                    }
+                    if let Some(kept) = kept {
+                        s.adopt_unsent(Some(&parent), kept);
                         s.place_unsent(Some(&parent));
                     }
                     for change in &heard.changes {

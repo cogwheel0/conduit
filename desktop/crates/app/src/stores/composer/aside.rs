@@ -92,13 +92,6 @@ pub struct RequestTicket {
     fresh: u64,
 }
 
-impl OneShot {
-    /// Whether it was taken in the account `other` was.
-    pub fn same_account(&self, other: &OneShot) -> bool {
-        self.scope == other.scope
-    }
-}
-
 impl ComposerStore {
     /// The composer shows New Chat (in no folder), temporary or not.
     fn in_new_chat(&self) -> bool {

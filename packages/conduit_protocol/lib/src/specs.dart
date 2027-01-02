@@ -2133,6 +2133,12 @@ abstract final class ConduitMethodSpecs {
     params: ChannelPost.fromJson,
     result: ChannelMessageDto.fromJson,
   );
+  static const channelsUnsent =
+      ConduitMethodSpec<ChannelMessagesQuery, ChannelMessages>(
+        ConduitMethods.channelsUnsent,
+        params: ChannelMessagesQuery.fromJson,
+        result: ChannelMessages.fromJson,
+      );
   static const channelsDropUnsent =
       ConduitMethodSpec<ChannelMessageRef, OkResult>(
         ConduitMethods.channelsDropUnsent,
@@ -3591,6 +3597,7 @@ abstract final class ConduitMethodSpecs {
         channelsLeave,
         channelsMessages,
         channelsPost,
+        channelsUnsent,
         channelsDropUnsent,
         channelsEditMessage,
         channelsDeleteMessage,
