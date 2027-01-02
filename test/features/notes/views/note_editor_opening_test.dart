@@ -4,6 +4,7 @@ import 'package:conduit/features/chat/services/voice_input_service.dart';
 import 'package:conduit/features/notes/utils/note_editor_address.dart';
 import 'package:conduit/features/notes/utils/note_from_chat.dart';
 import 'package:conduit/features/notes/views/note_editor_page.dart';
+import 'package:conduit/features/notes/widgets/note_file_attachment.dart';
 import 'package:conduit/features/notes/widgets/note_floating_actions.dart';
 import 'package:conduit/features/workspace/models/workspace_capabilities.dart';
 import 'package:conduit/features/workspace/providers/workspace_capabilities_provider.dart';
@@ -94,6 +95,9 @@ class _Notes extends ApiService {
   bool writeAccess = true;
   DioException? fails;
 
+  /// Its files, as a server before 0.12.5 lists them.
+  List<Map<String, dynamic>>? files;
+
   /// While set, its answer is on the way.
   Completer<void>? held;
 
@@ -124,6 +128,7 @@ class _Notes extends ApiService {
       'write_access': writeAccess,
       'data': {
         'content': {'md': text, 'html': '', 'json': null},
+        'files': ?files,
       },
       'meta': <String, dynamic>{},
       'access_grants': <Map<String, dynamic>>[],
@@ -822,6 +827,35 @@ void main() {
         await tester.tap(find.bySemanticsLabel(l10n.stopGenerating));
         await settle(tester);
         expect(remove, findsOneWidget);
+        await end(tester);
+      });
+
+      testWidgets('its listed files can\'t be taken out, nor where it can only be '
+          'viewed', (tester) async {
+        api.files = [
+          {'type': 'file', 'id': 'f1', 'name': 'tide.pdf', 'url': 'f1'},
+        ];
+        final l10n = await open(tester);
+        final listed = find.byType(NoteFileAttachment);
+        final remove = find.descendant(
+          of: listed,
+          matching: find.byIcon(Icons.cancel_rounded),
+        );
+        expect(listed, findsOneWidget);
+        expect(remove, findsOneWidget);
+        await enhance(tester);
+        expect(remove, findsNothing);
+        await tester.tap(find.bySemanticsLabel(l10n.stopGenerating));
+        await settle(tester);
+        expect(remove, findsOneWidget);
+        await close(tester);
+
+        api
+          ..writeAccess = false
+          ..updatedAt += 60000000000;
+        await open(tester);
+        expect(listed, findsOneWidget);
+        expect(remove, findsNothing);
         await end(tester);
       });
 
