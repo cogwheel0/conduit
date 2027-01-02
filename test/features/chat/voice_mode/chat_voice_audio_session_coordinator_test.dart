@@ -358,6 +358,36 @@ void main() {
       },
     );
 
+    // audio_session gives such a headset no type.
+    test('a headset over LE Audio keeps a call off the loudspeaker', () async {
+      Future<void> heard() => coordinator.handleAudioDevicesChangedForTesting({
+        _outputDevice(AudioDeviceType.builtInSpeaker),
+        if (audioManager.hasLeAudioHeadset)
+          _outputDevice(AudioDeviceType.unknown),
+      });
+      await heard();
+      check(audioManager.communicationDeviceId)
+          .equals(_FakeAndroidAudioManagerChannel.speakerId);
+
+      audioManager.hasLeAudioHeadset = true;
+      await heard();
+      check(audioManager.communicationDeviceId)
+          .equals(_FakeAndroidAudioManagerChannel.leAudioHeadsetId);
+      await pumpEventQueue();
+      check(routeChanges.last).isFalse();
+
+      // It goes as a wired one comes: what is known last counts.
+      audioManager.hasLeAudioHeadset = false;
+      final before = heard();
+      await coordinator.handleAudioDevicesChangedForTesting({
+        _outputDevice(AudioDeviceType.wiredHeadset),
+      });
+      await before;
+      await pumpEventQueue();
+      check(audioManager.communicationDeviceId)
+          .not((it) => it.equals(_FakeAndroidAudioManagerChannel.speakerId));
+    });
+
     test('reports the route it reads back on every configure pass', () async {
       check(await coordinator.setSpeakerphoneEnabled(true)).isTrue();
       await pumpEventQueue();
@@ -803,8 +833,15 @@ class _FakeAndroidAudioManagerChannel {
   static const MethodChannel _channel = MethodChannel(
     'com.ryanheise.android_audio_manager',
   );
+  static const MethodChannel _route = MethodChannel(
+    'app.cogwheel.conduit/voice_route',
+  );
   static const int earpieceId = 1;
   static const int speakerId = 2;
+
+  /// A headset over LE Audio is there, by Android's type for it.
+  bool hasLeAudioHeadset = false;
+  static const int leAudioHeadsetId = 26;
 
   /// When false, the platform accepts every loudspeaker request but leaves the
   /// call on the earpiece, which is what the report in issue #716 describes.
@@ -838,12 +875,44 @@ class _FakeAndroidAudioManagerChannel {
 
   void install() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, _handle);
+      ..setMockMethodCallHandler(_channel, _handle)
+      ..setMockMethodCallHandler(_route, _handleRoute);
+  }
+
+  /// The ids are Android's types.
+  Future<Object?> _handleRoute(MethodCall call) async {
+    final devices = [
+      earpieceId,
+      speakerId,
+      if (hasLeAudioHeadset) leAudioHeadsetId,
+    ];
+    switch (call.method) {
+      case 'communicationDeviceTypes':
+        return devices;
+      case 'communicationDeviceType':
+        return telecomDeviceId ?? communicationDeviceId;
+      case 'chooseCommunicationDevice':
+        final id = (call.arguments as List<dynamic>)
+            .cast<int>()
+            .where(devices.contains)
+            .firstOrNull;
+        if (id == null) return null;
+        communicationDeviceId = id == speakerId && !honourLoudspeaker
+            ? earpieceId
+            : id;
+        return id;
+      case 'giveBackCommunicationDevice':
+        if (honourEarpiece || communicationDeviceId != speakerId) {
+          communicationDeviceId = null;
+        }
+    }
+    return null;
   }
 
   void uninstall() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(_channel, null);
+      ..setMockMethodCallHandler(_channel, null)
+      ..setMockMethodCallHandler(_route, null);
   }
 
   Future<Object?> _handle(MethodCall call) async {
@@ -876,42 +945,10 @@ class _FakeAndroidAudioManagerChannel {
           speakerphoneOn = enabled;
         }
         return null;
-      case 'getAvailableCommunicationDevices':
-        return [_device(earpieceId, 1), _device(speakerId, 2)];
-      case 'setCommunicationDevice':
-        final id = args[0] as int;
-        communicationDeviceId = id == speakerId && !honourLoudspeaker
-            ? earpieceId
-            : id;
-        return true;
-      case 'getCommunicationDevice':
-        final id = telecomDeviceId ?? communicationDeviceId;
-        if (id == null) return null;
-        return _device(id, id == speakerId ? 2 : 1);
-      case 'clearCommunicationDevice':
-        if (honourEarpiece || communicationDeviceId != speakerId) {
-          communicationDeviceId = null;
-        }
-        return null;
       default:
         return null;
     }
   }
-
-  /// [type] is the [AndroidAudioDeviceType] index: 1 earpiece, 2 speaker.
-  Map<String, Object?> _device(int id, int type) => <String, Object?>{
-    'id': id,
-    'productName': 'device-$id',
-    'address': null,
-    'isSource': false,
-    'isSink': true,
-    'sampleRates': <int>[],
-    'channelMasks': <int>[],
-    'channelIndexMasks': <int>[],
-    'channelCounts': <int>[],
-    'encodings': <int>[],
-    'type': type,
-  };
 }
 
 AudioDevice _outputDevice(AudioDeviceType type) => AudioDevice(

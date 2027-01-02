@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:audio_session/audio_session.dart';
 import 'package:clock/clock.dart';
 import 'package:conduit_core/utils/debug_logger.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:meta/meta.dart';
 
 /// Android's audio route calls that a voice call and dictation share, so both
@@ -49,39 +50,71 @@ Future<bool> safeAndroidRouteAction(
   return completed ?? false;
 }
 
-/// Selects the first communication device of [type], and reports whether the
-/// platform took it. Android 11 and older have no such devices.
-Future<bool> selectAndroidCommunicationDevice(
-  AndroidAudioManager manager,
-  AndroidAudioDeviceType type, {
+/// Android's numbers for the devices a voice can be routed to
+/// (`AudioDeviceInfo.TYPE_*`). `audio_session` has no name for [bleHeadset].
+abstract final class AndroidVoiceDevice {
+  static const int builtInSpeaker = 2;
+  static const int bluetoothSco = 7;
+
+  /// A headset over Bluetooth LE Audio.
+  static const int bleHeadset = 26;
+
+  /// Where one is both, LE Audio is taken, as the recorder takes it by itself.
+  static const List<int> headsets = [bleHeadset, bluetoothSco];
+}
+
+// Android can hold who chooses a device, gives it back or asks for it, so none of
+// it goes through [AndroidAudioManager], which is on the thread that draws.
+const _route = MethodChannel('app.cogwheel.conduit/voice_route');
+
+/// The types of the communication devices there are: none on Android 11 and older,
+/// null when Android didn't say.
+Future<List<int>?> readAndroidCommunicationDevices({required String phase}) =>
+    safeAndroidRouteCall(
+      () async =>
+          await _route.invokeListMethod<int>('communicationDeviceTypes') ??
+          const [],
+      operation: 'get-communication-devices',
+      phase: phase,
+    );
+
+/// The type of the communication device in use, null within for none; null
+/// itself when Android didn't say.
+Future<({int? type})?> readAndroidCommunicationDevice({
+  required String phase,
+}) => safeAndroidRouteCall(
+  () async => (type: await _route.invokeMethod<int>('communicationDeviceType')),
+  operation: 'get-communication-device',
+  phase: phase,
+);
+
+/// Chooses a communication device of the first of [types] that the platform has and
+/// takes, and gives its type, or null. Android 11 and older have no such devices.
+Future<int?> chooseAndroidCommunicationDevice(
+  List<int> types, {
   required String phase,
 }) async {
-  final devices = await safeAndroidRouteCall(
-    () => manager.getAvailableCommunicationDevices(),
-    operation: 'get-communication-devices',
+  final chosen = await safeAndroidRouteCall(
+    () async => (
+      type: await _route.invokeMethod<int>('chooseCommunicationDevice', types),
+    ),
+    operation: 'set-communication-device',
     phase: phase,
+    data: {'deviceTypes': types},
   );
-  if (devices == null) {
-    return false;
-  }
-
-  for (final device in devices) {
-    if (device.type != type) {
-      continue;
-    }
-
-    final selected = await safeAndroidRouteCall(
-      () => manager.setCommunicationDevice(device),
-      operation: 'set-communication-device',
-      phase: phase,
-      data: {'deviceId': device.id, 'deviceType': device.type.toString()},
-    );
-    if (selected == true) {
-      return true;
-    }
-  }
-  return false;
+  return chosen?.type;
 }
+
+/// Gives back what [chooseAndroidCommunicationDevice] chose, and reports whether the
+/// platform did.
+Future<bool> giveBackAndroidCommunicationDevice({
+  required String phase,
+  String operation = 'clear-communication-device',
+}) => safeAndroidRouteAction(
+  () => _route.invokeMethod<void>('giveBackCommunicationDevice'),
+  operation: operation,
+  phase: phase,
+);
 
 /// The route of one dictation: the Bluetooth microphone when one is
 /// connected, taken as a call takes it, and nothing otherwise.
@@ -133,15 +166,10 @@ class AndroidDictationRoute {
     await released;
     final manager = AndroidAudioManager();
     if (_owed) await _handBack(manager);
-    final devices = await safeAndroidRouteCall(
-      () => manager.getAvailableCommunicationDevices(),
-      operation: 'get-communication-devices',
-      phase: _phase,
-    );
-    final connected =
-        devices?.any((d) => d.type == AndroidAudioDeviceType.bluetoothSco) ??
-        false;
-    if (!connected) return false;
+    final devices = await readAndroidCommunicationDevices(phase: _phase);
+    if (devices == null || !devices.any(AndroidVoiceDevice.headsets.contains)) {
+      return false;
+    }
     // Any other mode belongs to a call, whose route this must not move.
     final mode = await safeAndroidRouteCall(
       () => manager.getMode(),
@@ -157,15 +185,16 @@ class AndroidDictationRoute {
       phase: _phase,
     );
     if (!modeSet) return false;
+    final chosen = givenUp.isCompleted
+        ? null
+        : await chooseAndroidCommunicationDevice(
+            AndroidVoiceDevice.headsets,
+            phase: _phase,
+          );
     final up =
-        !givenUp.isCompleted &&
-        await selectAndroidCommunicationDevice(
-          manager,
-          AndroidAudioDeviceType.bluetoothSco,
-          phase: _phase,
-        ) &&
+        chosen != null &&
         await Future.any([
-          _deviceActive(manager, givenUp),
+          _deviceActive(chosen, givenUp),
           givenUp.future.then((_) => false),
           Future.delayed(_linkLimit, () => false),
         ]);
@@ -180,20 +209,13 @@ class AndroidDictationRoute {
     return false;
   }
 
-  /// Android names a Bluetooth device as the communication device
-  /// only while its link is up.
-  Future<bool> _deviceActive(
-    AndroidAudioManager manager,
-    Completer<void> givenUp,
-  ) async {
+  /// Android names a [AndroidVoiceDevice.bluetoothSco] device as the communication
+  /// device only while its link is up, and one over LE Audio from the choice on.
+  Future<bool> _deviceActive(int type, Completer<void> givenUp) async {
     final since = clock.now();
     while (true) {
-      final active = await safeAndroidRouteCall(
-        () async => (device: await manager.getCommunicationDevice()),
-        operation: 'get-communication-device',
-        phase: _phase,
-      );
-      if (active?.device?.type == AndroidAudioDeviceType.bluetoothSco) {
+      final active = await readAndroidCommunicationDevice(phase: _phase);
+      if (active?.type == type) {
         return true;
       }
       if (active == null ||
@@ -222,11 +244,7 @@ class AndroidDictationRoute {
   }
 
   static Future<void> _handBack(AndroidAudioManager manager) async {
-    final cleared = await safeAndroidRouteAction(
-      () => manager.clearCommunicationDevice(),
-      operation: 'clear-communication-device',
-      phase: _phase,
-    );
+    final cleared = await giveBackAndroidCommunicationDevice(phase: _phase);
     final restored = await safeAndroidRouteAction(
       () => manager.setMode(AndroidAudioHardwareMode.normal),
       operation: 'restore-mode',
