@@ -298,6 +298,8 @@ pub struct NotePane {
     last_own_save: Option<Instant>,
     /// When somebody last wrote in the text or the title shown.
     written_at: Option<Instant>,
+    /// A change was heard of while the model was at work, and the note wasn't read since.
+    heard_meanwhile: bool,
     /// The note is read again once it has rested.
     awaiting_rest: bool,
     /// Saves wait (the E2E).
@@ -471,6 +473,7 @@ impl NotePane {
             refused_in_run: None,
             last_own_save: None,
             written_at: None,
+            heard_meanwhile: false,
             awaiting_rest: false,
             hold: false,
             audio,
@@ -624,6 +627,8 @@ impl NotePane {
                     let load = match e.code.as_str() {
                         "net.offline" => Load::NotHere,
                         "rpc.unauthorized" => Load::NoAccess,
+                        // Whether it may be read by now isn't known: asked again later.
+                        _ if this.load == Load::NoAccess => Load::NoAccess,
                         _ => Load::Failed(e.to_string()),
                     };
                     this.set_load(load, cx);
@@ -688,6 +693,7 @@ impl NotePane {
     /// on in, its next save names what it shows, and conduitd keeps the other
     /// text in a conflict copy.
     fn changed_elsewhere(&mut self, cx: &mut Context<Self>) {
+        self.heard_meanwhile |= self.ai.is_some();
         // Nor is a change that comes while a save is out dropped.
         let saving = self.saving_rev.is_some().then_some(SAVE_DELAY);
         if let Some(rest) = self.rest_left(cx).or(saving)
@@ -749,6 +755,7 @@ impl NotePane {
         impl Future<Output = Result<NoteResult, RpcError>> + use<>,
         Since,
     ) {
+        self.heard_meanwhile = false;
         self.refresh_asked += 1;
         let since = Since {
             page: self.page_asked,

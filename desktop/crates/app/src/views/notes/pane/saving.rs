@@ -118,14 +118,15 @@ impl NotePane {
         self.saving_rev = None;
         self.last_own_save = Some(cx.background_executor().now());
         match result {
-            Ok(detail) => {
+            Ok(mut detail) => {
                 self.saves_landed += 1;
                 if detail.recovered_from.is_some() {
                     self.recovered = true;
                 }
                 self.follow_id(&detail.summary.id, cx);
                 // With the title alone saved, the note's text is still the other one.
-                if self.copy.holds_shown && ops == self.saved_ops {
+                let title_alone = ops == self.saved_ops;
+                if self.copy.holds_shown && title_alone {
                     self.copy.named_while_written(&detail, true);
                 } else {
                     self.copy.named(&detail);
@@ -148,6 +149,10 @@ impl NotePane {
                     .filter(|f| !sent.contains(&f.id))
                     .collect();
                 self.base_ops = with_files(&self.saved_ops, &gained);
+                // A text that came with the title was never shown here.
+                if title_alone && let Some(shown) = &self.detail {
+                    detail.markdown = shown.markdown.clone();
+                }
                 self.detail = Some(detail);
                 self.playable_changed(cx);
                 self.save = SaveState::Saved;

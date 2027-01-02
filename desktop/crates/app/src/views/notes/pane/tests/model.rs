@@ -39,8 +39,11 @@ impl<'a> Shared<'a> {
         daemon.on::<methods::NotesSave>(move |p| {
             let mut stored = write.lock().unwrap();
             let note = stored.as_mut().unwrap();
-            note.ops = p["ops"].as_array().unwrap().clone();
-            note.markdown = note.ops[0]["insert"].as_str().unwrap().trim_end().into();
+            // With the title alone saved, the stored text is left as it is.
+            if p["ops"] != p["baseOps"] {
+                note.ops = p["ops"].as_array().unwrap().clone();
+                note.markdown = note.ops[0]["insert"].as_str().unwrap().trim_end().into();
+            }
             note.summary.title = p["title"].as_str().unwrap().into();
             Ok(serde_json::to_value(&*note).unwrap())
         });
@@ -212,6 +215,70 @@ fn words_that_come_while_the_model_works_are_kept(cx: &mut TestAppContext) {
     }
 }
 
+/// Ordering: the note's title is saved, and what is stored by then has somebody else's
+/// text, which isn't shown yet. The note is enhanced, and the model answers once the page
+/// has rested. Their text stays. The page's own text, which the server writes its own
+/// way, is enhanced.
+#[gpui_kit::test]
+fn a_text_that_came_with_a_save_unseen_is_not_written_over(cx: &mut TestAppContext) {
+    for theirs in [true, false] {
+        let mut note = Shared::open(cx);
+        if theirs {
+            note.store_text(THEIRS);
+            note.type_title("Ridge walk");
+        } else {
+            note.daemon.on::<methods::NotesSave>({
+                let stored = note.stored.clone();
+                move |_| {
+                    let mut stored = stored.lock().unwrap();
+                    let note = stored.as_mut().unwrap();
+                    note.ops = vec![serde_json::json!({ "insert": "Cairn, rewritten\n" })];
+                    note.markdown = "Cairn, rewritten".into();
+                    Ok(serde_json::to_value(&*note).unwrap())
+                }
+            });
+            note.pane.update(note.vcx, |p, cx| {
+                p.editor.update(cx, |e, cx| e.insert_text("Cairn. ", cx))
+            });
+        }
+        note.wait(SAVE_DELAY);
+        assert_eq!(note.saves().len(), 1);
+        assert_ne!(note.text(), THEIRS);
+
+        let model = note.asks(AiAction::Enhance);
+        note.wait(NOTE_REST);
+        note.lets_go(model);
+        let (text, said) = match theirs {
+            true => (THEIRS, words().failed_to_enhance_note()),
+            false => (BETTER, words().desktop_note_enhanced()),
+        };
+        assert_eq!(note.text(), text);
+        assert_eq!(note.last_said(), Some(said));
+        note.wait(SAVE_DELAY);
+        assert_eq!(note.saves().len(), if theirs { 1 } else { 2 });
+    }
+}
+
+/// Ordering: the model has failed, the note is read again, and it changes before that
+/// read's answer is there. The change shows.
+#[gpui_kit::test]
+fn a_change_during_the_read_after_the_model_shows(cx: &mut TestAppContext) {
+    let mut note = Shared::open(cx);
+    note.daemon.on::<methods::NotesEnhance>(|_| {
+        Err(conduit_daemon::protocol::error("rpc.timeout", "no answer"))
+    });
+    let model = note.asks(AiAction::Enhance);
+    let read = note.daemon.hold::<methods::NotesGet>();
+    let reads = note.daemon.calls::<methods::NotesGet>().len();
+    note.lets_go(model);
+    assert_eq!(note.daemon.calls::<methods::NotesGet>().len(), reads + 1);
+    note.store_text(THEIRS);
+    note.says_changed();
+    note.lets_go(read);
+    assert_eq!(note.text(), THEIRS);
+    assert!(note.can_be_typed_in());
+}
+
 /// So it is where the page was just written in: it stays until it has rested, and
 /// their words show then.
 #[gpui_kit::test]
@@ -333,7 +400,7 @@ fn a_title_that_comes_while_the_model_writes_one_stays(cx: &mut TestAppContext) 
 
 /// A note that may not be read any more says so where the open page learns it, too,
 /// and after words were given up. It shows again once it may be read: as the notes
-/// change, or as the window comes to the front.
+/// change, or as the window comes to the front, also after asking failed once.
 #[gpui_kit::test]
 fn a_note_that_may_not_be_read_says_so_until_it_may(cx: &mut TestAppContext) {
     let mut note = Shared::open(cx);
@@ -350,6 +417,9 @@ fn a_note_that_may_not_be_read_says_so_until_it_may(cx: &mut TestAppContext) {
         assert_eq!(note.load(), Load::NoAccess);
         note.says_changed();
         assert_eq!(note.load(), Load::NoAccess);
+        *note.stored.lock().unwrap() = Err("rpc.timeout");
+        note.says_changed();
+        assert_eq!(note.load(), Load::NoAccess, "asking failed");
 
         *note.stored.lock().unwrap() = was;
         if by_discard {

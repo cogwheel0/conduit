@@ -135,8 +135,9 @@ impl NotePane {
         // First: locked, the text takes no card of a file that came meanwhile.
         self.lock_as_needed(cx);
         self.take_stored(stored, since, cx);
-        // Written in meanwhile: what was left out comes after the rest.
-        if self.rest_left(cx).is_some() {
+        // Written in meanwhile: what was left out comes after the rest. Or changed again
+        // while the note was read.
+        if self.rest_left(cx).is_some() || self.heard_meanwhile {
             self.changed_elsewhere(cx);
         }
         // The right to edit can have gone.
