@@ -49,6 +49,30 @@ void main() {
         '@@@VIZ-START\n<svg>\nAgain.\n',
         null,
       ]),
+      ('one behind a quote with a section that it leaves open', '> <details>\n> A quoted tag.\n\n$_drawing\nAfter.', [
+        '> <details>\n> A quoted tag.\n\n',
+        null,
+        '\nAfter.',
+      ]),
+      ('one behind a list with a section that it leaves open', '1. <details>\n   A tag.\n2. Next.\n\n   $_drawing\n\nAfter.', [
+        '1. <details>\n   A tag.\n2. Next.\n\n',
+        null,
+        '\n\nAfter.',
+      ]),
+      ('one behind code that ends a list with such a section', '- <details>\n  A tag.\n```\na\n```\n$_drawing', [
+        '- <details>\n  A tag.\n```\na\n```\n',
+        null,
+      ]),
+      ('one behind a list with code in such a section', '- <details>\n  A tag.\n  ```\n  a\n  ```\n$_drawing', [
+        '- <details>\n  A tag.\n  ```\n  a\n  ```\n',
+        null,
+      ]),
+      ('one behind code left open in a list, with a fence in the next one\'s script', '1. A\n   ```\n   a\n$_drawing\n\n@@@VIZ-START\n<script>\n   ```\n</script>\n@@@VIZ-END\nAfter.', [
+        '1. A\n   ```\n   a\n',
+        null,
+        null,
+        '\nAfter.',
+      ]),
       ('one in a list, with its own words behind it', '1. A\n\n    @@@VIZ-START\n    <svg>\n    @@@VIZ-END\n\n    More of A.\n2. B\n\n    @@@VIZ-START\n    <p>\n    @@@VIZ-END\n3. C', [
         '1. A\n\n',
         null,
@@ -69,6 +93,12 @@ void main() {
       ('the markers are in a sentence', 'Write @@@VIZ-START, then <svg>, then @@@VIZ-END.'),
       ('the example is fenced', 'So:\n\n```\n$_drawing\n```\n\nDone.'),
       ('the example is fenced in a list', '- So:\n\n  ```\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END\n  ```\n'),
+      ('the example is set out of its fence in a list', '1. Example\n   ```\n   literal\n$_drawing\n   ```\n'),
+      ('the example is in a list\'s section, which goes on in a line without its indent', '- <details>\nA tag.\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind empty lines with Windows line ends', '- <details>\r\n  A tag.\r\n\r\n\r\n  @@@VIZ-START\r\n  <svg>\r\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind code set out of it', '- <details>\n  ```\n  a\nb\n  ```\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
+      ('the example is in a list\'s section, behind code with a fence\'s signs in a line that is set out of it', '- <details>\n  ```\n  a\nlog("~~~");\n  ```\n\n  @@@VIZ-START\n  <svg>\n  @@@VIZ-END'),
+      ('the example is in a quote\'s section', '> <details>\n> A quoted tag.\n>\n> @@@VIZ-START\n> <svg>\n> @@@VIZ-END'),
       ('the example is indented', 'So:\n\n${_drawing.split('\n').map((l) => '    $l').join('\n')}\n'),
       ('the example is quoted', _drawing.split('\n').map((l) => '> $l').join('\n')),
       ('the example is thought of', '<details type="reasoning">\n$_drawing\n</details>\nDone.'),

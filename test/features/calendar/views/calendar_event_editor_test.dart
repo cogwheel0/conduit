@@ -1,3 +1,4 @@
+import 'package:conduit/shared/widgets/sheet_column.dart';
 import 'package:conduit/shared/services/navigation_service.dart';
 import 'package:conduit/features/calendar/views/calendar_event_sheet.dart';
 import 'package:conduit/features/calendar/views/calendar_event_editor.dart';
@@ -1364,7 +1365,7 @@ void main() {
       final sheetScroll = tester.widget<SingleChildScrollView>(
         find.ancestor(
           of: find.byKey(_save),
-          matching: find.byKey(const Key('calendar-sheet-scroll')),
+          matching: find.byKey(SheetColumn.scrollKey),
         ),
       );
       expect(sheetScroll.physics, isNot(isA<NeverScrollableScrollPhysics>()));

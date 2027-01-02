@@ -517,6 +517,7 @@ final class _AdvancedApiBehavior extends StatelessWidget {
             key: const ValueKey<String>('direct-openai-api-mode-selector'),
             value: form.openAiApiMode,
             showIcons: false,
+            semanticLabel: l10n.directCompletionApi,
             onChanged: form.setOpenAiApiMode,
             options: [
               (

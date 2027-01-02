@@ -13,6 +13,8 @@ extension _ChatsServiceMessage on ChatsService {
     required String chatId,
     // Of the whole answer, for the last of its messages.
     required List<core.ChatStatusUpdate> tools,
+    // Whether its answer has others.
+    required bool isStep,
     required bool hermesIsHere,
     required int index,
     required AnswerPresentations answers,
@@ -131,7 +133,9 @@ extension _ChatsServiceMessage on ChatsService {
         _container,
         message.id,
         MessageBlocks.opened(
-          parsedMessage?.blocks ?? const <MessageBlockDto>[],
+          isStep && parsedMessage != null
+              ? MessageBlocks.withFilesChangedBy(tools, parsedMessage.blocks)
+              : parsedMessage?.blocks ?? const <MessageBlockDto>[],
           opening,
           shown: isAnswerOfHermes(conversation, message, chatId: chatId)
               ? hermesShown(tools)

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
+import '../../../shared/widgets/sheet_column.dart';
 import '../../../shared/widgets/themed_sheets.dart';
 
 /// The surface for the calendar's sheets.
@@ -15,27 +16,22 @@ import '../../../shared/widgets/themed_sheets.dart';
 /// presenter gives its content no Material ancestor, which the controls inside
 /// need.
 ///
-/// [child] scrolls; [footer], when given, stays pinned below it so a sheet's
-/// actions and errors are always in reach. When the space is too short for a
-/// pinned footer and some of the form, as in landscape with the keyboard up,
-/// the title, [child] and [footer] scroll together instead, so nothing
-/// overflows and the actions are still reached by scrolling. [child] must
-/// shrink-wrap its height (a `ListView` with `shrinkWrap: true`), since it is
-/// laid out at its full height then.
+/// [body] scrolls between the title and [footer], as in a [SheetColumn].
 class CalendarSheetFrame extends StatefulWidget {
   const CalendarSheetFrame({
     super.key,
     required this.title,
-    required this.child,
+    required this.body,
     this.footer,
     this.onClose,
     this.holdDismiss = false,
   });
 
   final String title;
-  final Widget child;
+  /// See [SheetColumn.body].
+  final Widget Function(ScrollController controller) body;
 
-  /// Pinned under [child], outside its scroll view.
+  /// Pinned under [body], outside its scroll view.
   final Widget? footer;
 
   /// Overrides what the close button does; by default it pops the sheet.
@@ -56,12 +52,6 @@ class CalendarSheetFrame extends StatefulWidget {
       Spacing.sm +
       Spacing.modalPadding;
 
-  /// Below this height the title, form and footer scroll as one: a pinned
-  /// footer of two buttons, or one with an error, would leave the form too
-  /// little room, or none at all. Large text makes both of them higher.
-  static double _minimumPinnedHeight(BuildContext context) =>
-      300 * math.max(1, MediaQuery.textScalerOf(context).scale(1) / 1.3);
-
   @override
   State<CalendarSheetFrame> createState() => _CalendarSheetFrameState();
 }
@@ -80,10 +70,6 @@ class _CalendarSheetFrameState extends State<CalendarSheetFrame>
 
   /// Where the surface was when a held swipe was let go.
   double _releasedAt = 0;
-
-  /// The column's bound when it scrolls as one: a [Flexible] needs a finite
-  /// one, and no form comes near it.
-  static const _unpinnedMaximumHeight = 100000.0;
 
   @override
   void dispose() {
@@ -159,9 +145,9 @@ class _CalendarSheetFrameState extends State<CalendarSheetFrame>
           ),
           child: Material(
             type: MaterialType.transparency,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final header = Row(
+            child: SheetColumn(
+              header: [
+                Row(
                   children: [
                     Expanded(
                       child: SheetTitle(
@@ -171,55 +157,16 @@ class _CalendarSheetFrameState extends State<CalendarSheetFrame>
                     ),
                     SheetCloseButton(tooltip: l10n.close, onPressed: _close),
                   ],
-                );
-                final pinned =
-                    constraints.maxHeight >=
-                    CalendarSheetFrame._minimumPinnedHeight(context);
-                final behavior = ScrollConfiguration.of(context);
-                // Both layouts are the same tree, so switching between them
-                // as the keyboard comes and goes keeps the form's state and
-                // its focused field. Pinned, the outer scroll view does not
-                // move and the column is held to the sheet, so the form
-                // scrolls above the footer. Otherwise the column takes its
-                // full height and scrolls as one; the form's own list then
-                // takes no drags, so they scroll the whole sheet.
-                return SingleChildScrollView(
-                  key: const Key('calendar-sheet-scroll'),
-                  primary: false,
-                  physics: pinned ? const NeverScrollableScrollPhysics() : null,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: pinned
-                          ? constraints.maxHeight
-                          : _unpinnedMaximumHeight,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        header,
-                        const SizedBox(height: Spacing.sm),
-                        Flexible(
-                          child: ScrollConfiguration(
-                            behavior: pinned
-                                ? behavior
-                                : behavior.copyWith(
-                                    scrollbars: false,
-                                    physics:
-                                        const NeverScrollableScrollPhysics(),
-                                  ),
-                            child: widget.child,
-                          ),
-                        ),
-                        if (footer != null) ...[
-                          const SizedBox(height: Spacing.md),
-                          footer,
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              },
+                ),
+                const SizedBox(height: Spacing.sm),
+              ],
+              body: widget.body,
+              footer: [
+                if (footer != null) ...[
+                  const SizedBox(height: Spacing.md),
+                  footer,
+                ],
+              ],
             ),
           ),
         ),

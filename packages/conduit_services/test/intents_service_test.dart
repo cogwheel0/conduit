@@ -182,7 +182,8 @@ void main() {
                 messageId: 'a1',
                 code: ConduitErrorCodes.serverError,
                 args: <String, String>{'detail': ' This model needs a plan. '},
-                partialText: 'Half',
+                // And nothing of a marker that is half there.
+                partialText: 'Half\n\n@@@VIZ',
               ),
             ),
             (

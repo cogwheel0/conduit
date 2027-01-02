@@ -349,6 +349,19 @@ class ConduitGlassSearchField extends StatelessWidget {
   /// Whether iOS 26 and later may use the system search bar.
   final bool nativeOnIOS26;
 
+  /// How high the field is: as its words need it at a large text size. In a bar,
+  /// which can't grow with it, clamp the text size with
+  /// [barMaxTextScaleFactor].
+  static double heightOf(BuildContext context) {
+    final style = AppTypography.standard;
+    final line =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) * style.height!;
+    return math.max(TouchTarget.minimum, line + 2 * Spacing.sm);
+  }
+
+  /// The largest text whose words [TouchTarget.minimum] holds.
+  static const barMaxTextScaleFactor = 1.3;
+
   @override
   Widget build(BuildContext context) {
     if (nativeOnIOS26 && PlatformUiCapabilities.usesNativeIOS26) {
@@ -357,7 +370,7 @@ class ConduitGlassSearchField extends StatelessWidget {
         focusNode: focusNode,
         placeholder: hintText,
         onChanged: onChanged,
-        height: TouchTarget.minimum,
+        height: heightOf(context),
       );
     }
     return _buildFlutterField(context);
@@ -389,7 +402,10 @@ class ConduitGlassSearchField extends StatelessWidget {
           // Equal left/right insets so icon and clear button are balanced.
           prefixInsets: const EdgeInsetsDirectional.fromSTEB(14, 0, 9, 0),
           suffixInsets: const EdgeInsetsDirectional.fromSTEB(0, 0, 10, 0),
-          suffixIcon: const Icon(CupertinoIcons.xmark_circle_fill),
+          suffixIcon: Icon(
+            CupertinoIcons.xmark_circle_fill,
+            semanticLabel: MaterialLocalizations.of(context).clearButtonTooltip,
+          ),
           suffixMode: OverlayVisibilityMode.editing,
           itemColor: hintColor,
           // Small bottom offset nudges text up to align with the prefix icon.
@@ -433,16 +449,17 @@ class ConduitGlassSearchField extends StatelessWidget {
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
+          // The words are centred; more than this would cut large ones.
           contentPadding: const EdgeInsets.symmetric(
             horizontal: Spacing.sm,
-            vertical: Spacing.sm,
+            vertical: Spacing.xs,
           ),
         ),
       );
     }
 
     return SizedBox(
-      height: TouchTarget.minimum,
+      height: heightOf(context),
       child: FloatingAppBarPill(child: searchField),
     );
   }
@@ -889,11 +906,13 @@ class ConduitInput extends StatelessWidget {
         if (label != null) ...[
           Row(
             children: [
-              Text(
-                label!,
-                style: AppTypography.standard.copyWith(
-                  fontWeight: FontWeight.w500,
-                  color: context.conduitTheme.textPrimary,
+              Flexible(
+                child: Text(
+                  label!,
+                  style: AppTypography.standard.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: context.conduitTheme.textPrimary,
+                  ),
                 ),
               ),
               if (isRequired) ...[

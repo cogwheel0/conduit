@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 import 'package:conduit/shared/widgets/platform_ui/vocabulary.dart';
 import 'package:conduit_core/features/hermes/models/hermes_inline_diff.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_working_directory_providers.dart';
+import 'package:conduit_core/features/hermes/services/hermes_session_provenance.dart'
+    show hermesSessionNamedBy;
 import 'package:conduit_core/models/chat_message.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -13,9 +18,47 @@ import '../../../shared/theme/theme_extensions.dart';
 import '../../../shared/widgets/middle_ellipsis_text.dart';
 import '../../../shared/widgets/sheet_handle.dart';
 import '../../../shared/widgets/themed_sheets.dart';
+import '../../chat/widgets/answer_parts.dart';
 
 /// The most files the card lists before it sums up the rest.
 const int _kMaxListedFiles = 6;
+
+/// The files that the tools of a whole Hermes answer changed, under the last message of
+/// it: [answerIds] names them all, none where it goes on below, null for [message] alone.
+class HermesAnswerFilesCard extends ConsumerStatefulWidget {
+  const HermesAnswerFilesCard({super.key, required this.message, this.answerIds});
+
+  final ChatMessage message;
+  final List<String>? answerIds;
+
+  @override
+  ConsumerState<HermesAnswerFilesCard> createState() =>
+      _HermesAnswerFilesCardState();
+}
+
+class _HermesAnswerFilesCardState extends ConsumerState<HermesAnswerFilesCard> {
+  // The card reads the diffs again for another list.
+  List<List<ChatStatusUpdate>> _tools = const [];
+  List<ChatStatusUpdate> _statuses = const [];
+
+  @override
+  Widget build(BuildContext context) {
+    final tools = toolsOfAnswer(ref, widget.message, widget.answerIds);
+    if (!listEquals(tools, _tools)) {
+      _tools = tools;
+      _statuses = tools.expand((reported) => reported).toList(growable: false);
+    }
+    if (!_statuses.any((status) => status.items.any(isHermesInlineDiffItem))) {
+      return const SizedBox.shrink();
+    }
+    return HermesChangedFilesCard(
+      statuses: _statuses,
+      workingDirectory: ref.watch(
+        hermesReplyWorkingDirectoryProvider(hermesSessionNamedBy(widget.message)),
+      ),
+    );
+  }
+}
 
 /// The files a Hermes reply changed, with their added and removed line
 /// counts, from the diffs its tools reported. Tapping a file opens its

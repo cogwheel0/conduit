@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../../core/services/haptic_service.dart';
+import 'large_text_choice.dart';
 
 class AdaptiveSegment<T extends Object> {
   const AdaptiveSegment({
@@ -25,20 +26,29 @@ class AdaptiveValueSegmentedControl<T extends Object> extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.semanticLabel,
+    this.unchosenLabel,
   });
   final List<AdaptiveSegment<T>> segments;
   final T? value;
   final ValueChanged<T>? onChanged;
 
+  /// What the control chooses, read before the chosen words where large text
+  /// makes it a row with a menu.
+  final String? semanticLabel;
+
+  /// What that row says while [value] is none of [segments].
+  final String? unchosenLabel;
+
   T? get _selection =>
       segments.any((s) => s.enabled && s.value == value) ? value : null;
-  void _select(T next) {
+  void _select(T next, {bool menuGaveHaptic = false}) {
     if (onChanged == null ||
         next == value ||
         !segments.any((s) => s.value == next && s.enabled)) {
       return;
     }
-    ConduitHaptics.selectionClick();
+    if (!menuGaveHaptic) ConduitHaptics.selectionClick();
     onChanged!(next);
   }
 
@@ -68,7 +78,38 @@ class AdaptiveValueSegmentedControl<T extends Object> extends StatelessWidget {
       throw ArgumentError('Segments require at least two distinct values.');
     }
     final platform = Theme.of(context).platform;
-    if (platform == TargetPlatform.iOS || platform == TargetPlatform.macOS) {
+    final cupertino =
+        platform == TargetPlatform.iOS || platform == TargetPlatform.macOS;
+    final control = _segments(cupertino: cupertino);
+    final words = [
+      for (final segment in segments)
+        ?switch (segment.label) {
+          Text(:final data?) => data,
+          _ => segment.semanticLabel,
+        },
+    ];
+    if (words.length != segments.length) return control;
+    return LargeTextChoice(
+      labels: words,
+      selectedIndex: segments.indexWhere((segment) => segment.value == value),
+      enabled: onChanged != null,
+      canChoose: (index) => segments[index].enabled,
+      semanticLabel: semanticLabel,
+      unchosenLabel: unchosenLabel,
+      style: cupertino
+          ? cupertinoSegmentStyle(context)
+          : SegmentedButtonTheme.of(context).style?.textStyle?.resolve({}) ??
+                Theme.of(context).textTheme.labelLarge ??
+                const TextStyle(),
+      besideWords: segments.any((segment) => segment.icon != null) ? 26 : 0,
+      onSelected: (index) =>
+          _select(segments[index].value, menuGaveHaptic: true),
+      segments: control,
+    );
+  }
+
+  Widget _segments({required bool cupertino}) {
+    if (cupertino) {
       return CupertinoSlidingSegmentedControl<T>(
         groupValue: _selection,
         disabledChildren: {

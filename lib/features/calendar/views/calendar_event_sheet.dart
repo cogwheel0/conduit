@@ -431,7 +431,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
                 ],
               ],
             ),
-      child: ListView(
+      body: (controller) => ListView(
+        controller: controller,
         shrinkWrap: true,
         children: [
           Text(
@@ -498,6 +499,8 @@ class _CalendarEventSheetState extends ConsumerState<CalendarEventSheet>
                   key: const Key('calendar-rsvp'),
                   value: answer ?? CalendarRsvp.pending,
                   showIcons: false,
+                  semanticLabel: l10n.calendarRsvpPrompt,
+                  unchosenLabel: rsvpLabel(l10n, null),
                   onChanged: _respond,
                   options: [
                     for (final status in calendarRsvpChoices)

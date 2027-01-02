@@ -5521,7 +5521,10 @@ impl Render for ChatPane {
         );
         let picker = self
             .composer
-            .update(cx, |c, cx| c.picker_view(&t, window, cx))
+            .update(cx, |c, cx| {
+                let room = f32::from(window.viewport_size().height) - picker_y;
+                c.picker_view(room, &t, window, cx)
+            })
             .map(|p| {
                 div()
                     .absolute()

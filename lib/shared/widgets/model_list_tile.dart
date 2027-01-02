@@ -334,6 +334,7 @@ class ModelListTile extends StatelessWidget {
                         : Icons.push_pin_rounded,
                     color: theme.textSecondary,
                     size: IconSize.small,
+                    semanticLabel: l10n.pinned,
                   ),
                 ],
                 if (isSelected) ...[

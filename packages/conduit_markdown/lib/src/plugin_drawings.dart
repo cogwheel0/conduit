@@ -2,6 +2,7 @@ import 'answer_parts.dart';
 import 'details_block_syntax.dart';
 import 'embed_utils.dart';
 import 'fence_repairs.dart';
+import 'fences.dart';
 import 'markdown_preprocessor.dart';
 
 const _start = '@@@VIZ-START';
@@ -12,6 +13,7 @@ final _startLine = RegExp(
   multiLine: true,
 );
 final _markup = RegExp(r'\s*(?:<|&lt;)');
+final _fence = RegExp('```|~~~');
 final _markupToCome = RegExp(r'\s*(?:&(?:l(?:t)?)?)?$');
 
 /// [content], an answer, cut at what Open WebUI's plugin "Inline Visualizer"
@@ -51,22 +53,17 @@ List<String?> cutAtPluginDrawings(
     final start = _startLine.allMatches(content, searched).firstOrNull;
     if (start == null) break;
     searched = start.end;
-    final begins =
-        _markup.matchAsPrefix(content, start.end) != null ||
-        open && _markupToCome.matchAsPrefix(content, start.end) != null;
-    if (!begins ||
-        _isQuotedOrCode('$read${content.substring(from, start.end)}')) {
-      continue;
-    }
-    final end = content.indexOf(_end, start.end);
-    final next = _startLine.allMatches(content, start.end).firstOrNull?.start;
-    if (end < 0 ? next != null || !open : next != null && next < end) {
+    final end = _endOf(content, start, open: open);
+    if (end == null ||
+        _isQuotedOrCode(
+          '$read${content.substring(from, start.end)}',
+          behind: _withoutAny(content.substring(end), open: open),
+        )) {
       continue;
     }
     text(from, start.start);
     pieces.add(null);
-    if (end < 0) return pieces;
-    from = searched = end + _end.length;
+    from = searched = end;
     indent = start[1]!.length;
   }
   text(
@@ -74,6 +71,34 @@ List<String?> cutAtPluginDrawings(
     streaming ? _withoutHalfMarker(content, '$read', from) : content.length,
   );
   return pieces;
+}
+
+/// Where the drawing ends that begins with [start], a marker's line; null where none
+/// does. With [open], one without its end goes on to the end of [content].
+int? _endOf(String content, RegExpMatch start, {required bool open}) {
+  final begins =
+      _markup.matchAsPrefix(content, start.end) != null ||
+      open && _markupToCome.matchAsPrefix(content, start.end) != null;
+  if (!begins) return null;
+  final end = content.indexOf(_end, start.end);
+  final next = _startLine.allMatches(content, start.end).firstOrNull?.start;
+  if (end < 0) return next == null && open ? content.length : null;
+  return next != null && next < end ? null : end + _end.length;
+}
+
+/// [content] without what stands between markers, be it a drawing or an example of
+/// one: a fence in there is none of the answer's.
+String _withoutAny(String content, {required bool open}) {
+  final left = StringBuffer();
+  var from = 0;
+  for (final start in _startLine.allMatches(content)) {
+    if (_endOf(content, start, open: open) case final end?) {
+      left.write(content.substring(from, start.start));
+      from = end;
+    }
+  }
+  left.write(content.substring(from));
+  return '$left';
 }
 
 /// [cutAtPluginDrawings] for a page that draws each text by itself. The address
@@ -149,22 +174,42 @@ bool isPluginDrawingPage(Object? embed) {
 }
 
 /// Whether the last line of [before] is code, in a `<details>` section or in
-/// what the model thinks.
-bool _isQuotedOrCode(String before) {
+/// what the model thinks. What stands [behind] it has a say in where code ends.
+bool _isQuotedOrCode(String before, {String behind = ''}) {
   // A fence that ends in a carriage return closes nothing.
-  final fences = readFences(before.replaceAll('\r\n', '\n'));
+  final fences = readFences('$before\n$behind'.replaceAll('\r\n', '\n'));
   bool isCode(int line) =>
       fences.lines[line] == FencedLine.code ||
       fences.lines[line] == FencedLine.nested ||
       fences.indented.contains(line);
-  final lines = before.split('\n');
+  // Without the carriage returns, too.
+  final lines = [for (final line in before.split('\n')) line.trimRight()];
   // How many sections are open. One begins with its line, or with what a list or
   // a quote has there: in a sentence its tag is a word.
   var depth = 0;
+  // In how many lists and quotes it is, and ends with.
+  var within = 0;
+  final scanner = FenceScanner(sections: false);
   for (final (index, line) in lines.indexed) {
+    // Code can stand out of its list. Its fences say where that ends.
+    if (isCode(index) &&
+        _fence.matchAsPrefix(line, behindMarks.matchAsPrefix(line)!.end) ==
+            null) {
+      continue;
+    }
+    // A paragraph goes on in a line without its marks.
+    final goesOn =
+        scanner.inParagraph &&
+        behindMarks.matchAsPrefix(line)![0]!.trim().isEmpty;
+    final stays = goesOn || scanner.place(line).depth >= within;
+    scanner.read(line);
+    if (!stays || scanner.containers < within) depth = 0;
     if (isCode(index)) continue;
-    if (depth > 0 || _opensSection(line)) {
+    if (depth > 0) {
       depth += DetailsBlockSyntax.unclosedDepth([line]);
+    } else if (_opensSection(line)) {
+      depth = DetailsBlockSyntax.unclosedDepth([line]);
+      within = scanner.containers;
     }
   }
   return isCode(lines.length - 1) ||

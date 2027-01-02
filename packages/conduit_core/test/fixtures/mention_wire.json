@@ -1,0 +1,18 @@
+{
+  "about": "A message with the names picked in it, as it goes to Open WebUI: each as its token. Places are UTF-16 offsets. Read by the services' composerWireText and the Mac's wire_text.",
+  "cases": [
+    {"name": "nobody", "text": "Low tide?", "mentions": [], "wire": "Low tide?"},
+    {"name": "a person", "text": "Ask @Robin now", "mentions": [{"start": 4, "end": 10, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "Ask <@U:u2|Robin> now"},
+    {"name": "another one of the same name", "text": "Ask @Robin now", "mentions": [{"start": 4, "end": 10, "id": "u3", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "Ask <@U:u3|Robin> now"},
+    {"name": "a name that nobody picked", "text": "Ask @Robin now", "mentions": [], "wire": "Ask @Robin now"},
+    {"name": "a model", "text": "@Wren 4, when?", "mentions": [{"start": 0, "end": 7, "id": "wren:4", "label": "Wren 4", "idType": "M", "kind": "entity"}], "wire": "<@M:wren:4|Wren 4>, when?"},
+    {"name": "a channel", "text": "See @harbour", "mentions": [{"start": 4, "end": 12, "id": "c2", "label": "harbour", "idType": "C", "kind": "entity"}], "wire": "See <@C:c2|harbour>"},
+    {"name": "a skill", "text": "Ask $Tides", "mentions": [{"start": 4, "end": 10, "id": "tide-tables", "label": "Tides", "idType": "M", "kind": "skill"}], "wire": "Ask <$tide-tables|Tides>"},
+    {"name": "two, in the order of their places", "text": "@Robin asks @Wren", "mentions": [{"start": 12, "end": 17, "id": "wren", "label": "Wren", "idType": "M", "kind": "entity"}, {"start": 0, "end": 6, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "<@U:u2|Robin> asks <@M:wren|Wren>"},
+    {"name": "behind an emoji, whose length is two", "text": "🌊 @Robin", "mentions": [{"start": 3, "end": 9, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "🌊 <@U:u2|Robin>"},
+    {"name": "the same place twice: the first counts", "text": "@Robin", "mentions": [{"start": 0, "end": 6, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}, {"start": 0, "end": 6, "id": "u3", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "<@U:u2|Robin>"},
+    {"name": "one that ends behind the words", "text": "@Rob", "mentions": [{"start": 0, "end": 6, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "@Rob"},
+    {"name": "one that begins before them", "text": "@Robin", "mentions": [{"start": -1, "end": 6, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "@Robin"},
+    {"name": "one that ends before it begins", "text": "@Robin", "mentions": [{"start": 6, "end": 0, "id": "u2", "label": "Robin", "idType": "U", "kind": "entity"}], "wire": "@Robin"}
+  ]
+}

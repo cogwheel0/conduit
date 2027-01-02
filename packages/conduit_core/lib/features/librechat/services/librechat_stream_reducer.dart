@@ -69,7 +69,7 @@ final class LibreChatStreamReducer {
       case LibreChatStreamStep():
         return _applyStep(event);
       case LibreChatStreamAttachment(:final attachment):
-        attachments.add(attachment);
+        _attach(attachment);
         return true;
       case LibreChatStreamTitle(title: final value):
         if (value.trim().isEmpty) return false;
@@ -211,9 +211,32 @@ final class LibreChatStreamReducer {
             part is Map ? Map<String, dynamic>.from(part) : null,
         ]);
     }
+    // As the saved reply has them: they arrive as each is ready.
+    if (response['attachments'] case final List<dynamic> saved) {
+      attachments
+        ..clear()
+        ..addAll([
+          for (final attachment in saved)
+            if (attachment is Map) Map<String, dynamic>.from(attachment),
+        ]);
+    }
     final title = frame.title;
     if (title != null) this.title = title;
     return true;
+  }
+
+  /// Adds [attachment], or what is new of one that came before: LibreChat tells
+  /// of a file again once its preview is ready.
+  void _attach(Map<String, dynamic> attachment) {
+    final id = attachment['file_id'];
+    final known = id == null
+        ? -1
+        : attachments.indexWhere((other) => other['file_id'] == id);
+    if (known < 0) {
+      attachments.add(attachment);
+    } else {
+      attachments[known] = {...attachments[known], ...attachment};
+    }
   }
 
   _Step? _remember(Map<String, dynamic> runStep) {

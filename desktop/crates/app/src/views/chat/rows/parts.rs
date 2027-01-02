@@ -11,10 +11,11 @@ use super::{draws_as_activity, rhythm};
 use crate::stores::chat::shows;
 
 /// The room above a message that draws `below`, under the one before it in its
-/// answer, which draws `above`. None for a message that draws nothing.
-pub fn room_between(above: &[MessageBlockDto], below: &[MessageBlockDto]) -> f32 {
+/// answer, which draws `above`. None for a message that draws nothing, unless the
+/// answer `ends` with it: its actions stand under a block's gap, which they take in.
+pub fn room_between(above: &[MessageBlockDto], below: &[MessageBlockDto], ends: bool) -> f32 {
     let Some(first) = below.iter().find(|b| shows(b)) else {
-        return 0.;
+        return if ends { rhythm::BLOCK_GAP } else { 0. };
     };
     let last = above.iter().rev().find(|b| shows(b));
     let is_text = |block: &MessageBlockDto| block.kind == MessageBlockKind::Text;
