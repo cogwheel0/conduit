@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:checks/checks.dart';
 import 'package:conduit/core/services/native_sheet_cover.dart';
 import 'package:conduit/platform/notice_time.dart';
@@ -66,6 +68,61 @@ void main() {
     check(find.text('Draft not saved').evaluate()).isEmpty();
   });
 
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets(
+      'on ${platform.name}, the action of a notice does nothing once it '
+      'means nothing any more',
+      (tester) async {
+        PlatformUiCapabilities.debugPlatformOverride = platform;
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+        );
+        for (final stillMeant in [true, false]) {
+          var meant = true;
+          var pressed = 0;
+          AdaptiveSnackBar.show(
+            tester.element(find.byType(SizedBox).first),
+            message: 'Channel not saved',
+            action: 'Edit Channel',
+            onActionPressed: () => pressed++,
+            whileMeant: () => meant,
+          );
+          await tester.pumpAndSettle();
+          meant = stillMeant;
+          await tester.tap(find.text('Edit Channel'));
+          await tester.pumpAndSettle();
+          check(pressed).equals(stillMeant ? 1 : 0);
+          expect(find.text('Channel not saved'), findsNothing);
+        }
+      },
+    );
+
+    testWidgets('on ${platform.name}, a notice with an action goes as soon as it '
+        'means nothing any more', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = platform;
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      var meant = true;
+      AdaptiveSnackBar.show(
+        tester.element(find.byType(SizedBox).first),
+        message: 'Channel not saved',
+        action: 'Edit Channel',
+        whileMeant: () => meant,
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Channel not saved'), findsOneWidget);
+      meant = false;
+      // Whatever else changes on screen.
+      for (var i = 0; i < 2; i++) {
+        tester.binding.scheduleFrame();
+        await tester.pump();
+      }
+      expect(find.text('Channel not saved'), findsNothing);
+    });
+  }
+
   testWidgets('with a screen reader, an Android notice with an action stays until '
       'its Close is pressed, which leaves what it covered', (tester) async {
     PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
@@ -103,6 +160,86 @@ void main() {
     await tester.tap(find.text('Send'));
     check(sent).equals(1);
   });
+
+  for (final how in ['means nothing any more', 'is pressed', 'is taken away']) {
+    testWidgets('an Android notice that $how, and is taken away in the same '
+        'moment, does not take the next one along', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      // Material takes a notice away at once then.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: SizedBox.expand())),
+      );
+      final page = tester.element(find.byType(SizedBox).first);
+      var meant = true;
+      late final ShownNotice first;
+      first = AdaptiveSnackBar.show(
+        page,
+        message: 'The first',
+        action: 'Retry',
+        whileMeant: () => meant,
+        onActionPressed: () => scheduleMicrotask(first.call),
+      );
+      final next = AdaptiveSnackBar.show(page, message: 'The next', action: 'View');
+      await tester.pumpAndSettle();
+      expect(find.text('The first'), findsOneWidget);
+      switch (how) {
+        case 'means nothing any more':
+          meant = false;
+          tester.binding
+            ..addPostFrameCallback((_) => first())
+            ..scheduleFrame();
+        case 'is pressed':
+          await tester.tap(find.text('Retry'));
+        default:
+          first();
+          first();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('The first'), findsNothing);
+      expect(find.text('The next'), findsOneWidget);
+      next();
+      await tester.pumpAndSettle();
+      expect(find.text('The next'), findsNothing);
+    });
+  }
+
+  for (final action in ['Retry', null]) {
+    testWidgets('an Android notice ${action == null ? 'without' : 'with'} a button that '
+        'goes by itself ${action == null ? 'moves nothing' : 'leaves what is at the '
+                  'bottom of the page free meanwhile'}', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdaptiveScaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: Text('Send')),
+          ),
+        ),
+      );
+      final send = find.text('Send');
+      final before = tester.getRect(send);
+      AdaptiveSnackBar.show(
+        tester.element(send),
+        message: 'Not shared.',
+        action: action,
+      );
+      await tester.pumpAndSettle();
+      final notice = tester.getRect(find.byType(SnackBar));
+      if (action == null) {
+        check(tester.getRect(send)).equals(before);
+      } else {
+        check(tester.getRect(send).bottom).isLessOrEqual(notice.top);
+      }
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      check(tester.getRect(send)).equals(before);
+    });
+  }
 
   for (final (who, explores, resizes) in [
     ('a screen reader', true, true),

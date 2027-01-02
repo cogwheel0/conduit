@@ -32,6 +32,7 @@ class AdaptiveSnackBar {
   /// The message on an overlay, and the overlay.
   static OverlayEntry? _activeEntry;
   static OverlayState? _activeOverlay;
+  static Widget Function(VoidCallback dismiss)? _activeBuild;
 
   /// What the message there was queued as, when it was.
   static _QueuedNotice? _activeNotice;
@@ -50,11 +51,61 @@ class AdaptiveSnackBar {
   /// its own overlay, is off the screen meanwhile, and no screen reader finds it.
   static BuildContext? Function()? overPushedPage;
 
-  /// The sidebar makes way for the page. A notice that stays goes there, where the
-  /// page makes room for it; those that wait follow as their turn comes.
+  /// The sidebar opens over the page. What the page shows and what waits there goes
+  /// on over the sidebar, but for iOS's own toast, which can't be moved.
+  static void pageIsAside() {
+    final sidebar = overPushedPage?.call();
+    final over = sidebar == null ? null : Overlay.maybeOf(sidebar);
+    if (over == null) return;
+    if (_activeBuild case final build? when _isIn(sidebar!, _activeOverlay)) {
+      final notice = _activeNotice;
+      final dismiss = _insert(over, build);
+      _activeNotice = notice?..dismiss = dismiss;
+    }
+    final page = [
+      for (final one in _onPage)
+        if (!one.goes && one.messenger!.mounted) one,
+    ];
+    _onPage.clear();
+    if (page.isEmpty) return;
+    for (final messenger in {for (final one in page) one.messenger!}) {
+      messenger
+        ..clearSnackBars()
+        ..removeCurrentSnackBar();
+    }
+    for (final one in page) {
+      _queued.add(
+        one
+          ..overlay = over
+          ..left = null
+          ..overSidebar = true,
+      );
+    }
+    if (_activeEntry == null) _showQueued();
+  }
+
+  static bool _isIn(BuildContext context, OverlayState? overlay) {
+    if (overlay == null || !overlay.mounted) return false;
+    var isIn = false;
+    overlay.context.visitAncestorElements((one) {
+      isIn = identical(one, context);
+      return !isIn;
+    });
+    return isIn;
+  }
+
+  /// The sidebar makes way for the page. A notice that stays, or has a button, goes
+  /// there for the rest of its time, where the page makes room for it; those that wait
+  /// follow as their turn comes.
   static void pageIsBack() {
     final notice = _activeNotice;
-    if (notice == null || !notice.overSidebar || !notice.stays) return;
+    if (notice == null || !notice.overSidebar) return;
+    if (!notice.stays) {
+      final left = notice.time - clock.now().difference(notice.since!);
+      // It would only flash up once more.
+      if (!notice.hasAction || left < _aMoment) return;
+      notice.left = left;
+    }
     _removeActiveEntry();
     _queued.insert(0, notice..dismiss = null);
     _showQueued();
@@ -70,7 +121,8 @@ class AdaptiveSnackBar {
   ///
   /// [whileMeant] marks one the user must not miss. It waits until no native
   /// sheet lies over the app, and for those before it, and is dropped if it is
-  /// false by then.
+  /// false by then. One with an action goes once it is false, and the action does
+  /// nothing any more.
   ///
   /// [untilDone] marks one that stands while something is under way, until what
   /// this returns is called: a page's lowest controls don't wait for that under it.
@@ -87,6 +139,12 @@ class AdaptiveSnackBar {
     bool untilDone = false,
   }) {
     if (ownFirst && !message.contains('\n')) maxLines = null;
+    if (whileMeant != null && onActionPressed != null) {
+      final act = onActionPressed;
+      onActionPressed = () {
+        if (whileMeant()) act();
+      };
+    }
     final sidebar = overPushedPage?.call();
     if (sidebar != null && PlatformUiCapabilities.isIOS) context = sidebar;
     // A navigator's own context (kept by callers whose page may be gone by
@@ -138,9 +196,13 @@ class AdaptiveSnackBar {
       void close() {
         notice.takeAway();
         unwanted = true;
-        // Only while it is the page's: closed later, it takes the one there
-        // along.
-        if (visible && _onPage.contains(notice) && messenger!.mounted) {
+        // Only while it is the page's, and once: closed later, it takes the one
+        // there along.
+        if (visible &&
+            !notice.goes &&
+            _onPage.contains(notice) &&
+            messenger!.mounted) {
+          notice.goes = true;
           bar.close();
         }
       }
@@ -181,9 +243,11 @@ class AdaptiveSnackBar {
         content: _WhileMeant(
           meant: meant,
           unmeant: unmeant,
+          follows: action != null,
           child: _TakesRoom(
             after: switch (onPage) {
-              true when persist => Duration.zero,
+              // Somebody is to reach its button.
+              true when action != null => Duration.zero,
               true when untilDone => _aMoment,
               _ => null,
             },
@@ -195,7 +259,7 @@ class AdaptiveSnackBar {
             ),
           ),
         ),
-        duration: time,
+        duration: (onPage ? notice.left : null) ?? time,
         persist: persist,
         showCloseIcon: persist,
         closeIconColor: status?.onBase,
@@ -206,6 +270,8 @@ class AdaptiveSnackBar {
                 label: action,
                 textColor: status?.onBase,
                 onPressed: () {
+                  // Material closes it itself.
+                  if (onPage) notice.goes = true;
                   dismiss?.call();
                   onActionPressed?.call();
                 },
@@ -214,10 +280,11 @@ class AdaptiveSnackBar {
       notice = _QueuedNotice(
         over,
         (dismiss) => _SnackBarOverPopup(
-          bar: snackBar(dismiss: dismiss),
+          bar: snackBar(dismiss: dismiss, meant: whileMeant, unmeant: dismiss),
           onDismiss: dismiss,
         ),
         whileMeant,
+        time: time,
         hasAction: action != null,
         stays: persist || untilDone,
       )..overSidebar = overSidebar;
@@ -232,14 +299,14 @@ class AdaptiveSnackBar {
           );
           // Each scaffold that draws it finds that it means nothing any more. Taken
           // away twice, it would take the one behind it along.
-          var taken = false;
+          notice.goes = false;
           bar = messenger.showSnackBar(
             snackBar(
               onPage: true,
               meant: whileMeant,
               unmeant: () {
-                if (!taken) messenger.removeCurrentSnackBar();
-                taken = true;
+                if (!notice.goes) messenger.removeCurrentSnackBar();
+                notice.goes = true;
               },
             ),
           );
@@ -255,7 +322,7 @@ class AdaptiveSnackBar {
           final page = [
             for (final one in _onPage)
               // Not one whose own page is gone.
-              if (identical(one.messenger, messenger))
+              if (!one.goes && identical(one.messenger, messenger))
                 one
                   ..overlay = over
                   ..overSidebar = overSidebar,
@@ -278,15 +345,20 @@ class AdaptiveSnackBar {
 
     final overlay = contextOverlay ?? Navigator.maybeOf(context)?.overlay;
     if (overlay == null) return const ShownNotice._(_nothing);
-    Widget banner(VoidCallback dismiss) => _IOSBanner(
-      message: message,
-      type: type,
-      duration: duration,
-      action: action,
-      onActionPressed: onActionPressed,
-      maxLines: maxLines,
-      ownFirst: ownFirst,
-      onDismiss: dismiss,
+    Widget banner(VoidCallback dismiss) => _WhileMeant(
+      meant: whileMeant,
+      unmeant: dismiss,
+      follows: action != null,
+      child: _IOSBanner(
+        message: message,
+        type: type,
+        duration: duration,
+        action: action,
+        onActionPressed: onActionPressed,
+        maxLines: maxLines,
+        ownFirst: ownFirst,
+        onDismiss: dismiss,
+      ),
     );
     // One that may be missed takes the place of another such, and shows under
     // a sheet rather than after it.
@@ -325,6 +397,7 @@ class AdaptiveSnackBar {
   static void _forgetGonePages() {
     if (_activeOverlay?.mounted == false) {
       _activeEntry = null;
+      _activeBuild = null;
       _activeOverlay = null;
       _activeNotice = null;
     }
@@ -351,17 +424,18 @@ class AdaptiveSnackBar {
     Widget Function(VoidCallback dismiss) build,
   ) {
     _removeActiveEntry();
-    late final OverlayEntry entry;
     // The active one is the only one there: removed once, before its first
     // frame too.
     void dismiss() {
-      if (!identical(_activeEntry, entry)) return;
+      // The same one, also where it was moved since.
+      if (!identical(_activeBuild, build)) return;
       _removeActiveEntry();
       _showQueued();
     }
 
-    entry = OverlayEntry(builder: (_) => build(dismiss));
+    final entry = OverlayEntry(builder: (_) => build(dismiss));
     _activeEntry = entry;
+    _activeBuild = build;
     _activeOverlay = overlay;
     overlay.insert(entry);
     return dismiss;
@@ -375,6 +449,7 @@ class AdaptiveSnackBar {
   static void _showNext() {
     while (_queued.isNotEmpty) {
       final next = _queued.removeAt(0);
+      if (next.whileMeant?.call() == false) continue;
       var overlay = next.overlay;
       if (next.overSidebar && overPushedPage?.call() == null) {
         // The sidebar is gone, or something lies over it: the page is no place
@@ -388,11 +463,10 @@ class AdaptiveSnackBar {
         }
         overlay = popup;
       }
-      if (overlay == null ||
-          !overlay.mounted ||
-          next.whileMeant?.call() == false)
-        continue;
-      next.dismiss = _insert(overlay, next.build);
+      if (overlay == null || !overlay.mounted) continue;
+      next
+        ..since = clock.now()
+        ..dismiss = _insert(overlay, next.build);
       _activeNotice = next;
       return;
     }
@@ -401,6 +475,7 @@ class AdaptiveSnackBar {
   static void _removeActiveEntry() {
     final entry = _activeEntry;
     _activeEntry = null;
+    _activeBuild = null;
     _activeNotice = null;
     entry?.remove();
     _watchCover();
@@ -485,6 +560,7 @@ class _QueuedNotice {
     this.overlay,
     this.build,
     this.whileMeant, {
+    this.time = Duration.zero,
     this.hasAction = false,
     this.stays = false,
   });
@@ -496,12 +572,22 @@ class _QueuedNotice {
   final bool Function()? whileMeant;
   final bool hasAction;
 
+  /// For how long it shows, since when it does on [overlay], and what the page it goes
+  /// back to has left of that.
+  final Duration time;
+  DateTime? since;
+  Duration? left;
+
   /// Until it is closed, or something is done.
   final bool stays;
 
   /// Whether it is on [overlay] only because a sidebar has pushed the page aside.
   bool overSidebar = false;
   VoidCallback? showOnPage;
+
+  /// Whether it leaves the page: it is there until it is off it, and Material shows the
+  /// next one by itself. Closed once more, that one would go.
+  bool goes = false;
 
   /// Whether it was all there on the page once.
   bool seen = false;
@@ -516,12 +602,19 @@ class _QueuedNotice {
 }
 
 /// Asks whether a message still means something as its turn comes. Material
-/// builds one that waits behind others only then, before any of it is seen.
+/// builds one that waits behind others only then, before any of it is seen. With
+/// [follows], it is asked again as anything on screen changes.
 class _WhileMeant extends StatefulWidget {
-  const _WhileMeant({this.meant, this.unmeant, required this.child});
+  const _WhileMeant({
+    this.meant,
+    this.unmeant,
+    required this.follows,
+    required this.child,
+  });
 
   final bool Function()? meant;
   final VoidCallback? unmeant;
+  final bool follows;
   final Widget child;
 
   @override
@@ -532,17 +625,23 @@ class _WhileMeantState extends State<_WhileMeant> {
   @override
   void initState() {
     super.initState();
-    if (widget.meant?.call() ?? true) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.unmeant?.call();
-    });
+    if (widget.meant == null) return;
+    if (widget.follows || !widget.meant!()) _look();
   }
+
+  /// Once the frame under way is drawn, and no frame for it.
+  void _look() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    if (!widget.meant!()) return widget.unmeant?.call();
+    if (widget.follows) _look();
+  });
 
   @override
   Widget build(BuildContext context) => widget.child;
 }
 
-/// How high the notice is that stays at the bottom of each scaffold's page.
+/// How high the notice at the bottom of each scaffold's page is, where the page makes
+/// room for it.
 final _roomTaken = Expando<_RoomTaken>();
 
 _RoomTaken _roomTakenIn(ScaffoldState scaffold) =>
@@ -582,8 +681,8 @@ final class _RoomTaken extends ValueNotifier<double> {
   }
 }
 
-/// The body of a scaffold, ending above a notice that stays until it is closed, or
-/// until something is done: it would keep the page's lowest controls, a chat's
+/// The body of a scaffold, ending above a notice with a button, or one that stays until
+/// something is done: it would keep the page's lowest controls, a chat's
 /// message box say, from somebody who can't see why they don't answer.
 class RoomForNotice extends StatefulWidget {
   const RoomForNotice({super.key, required this.child});
@@ -647,8 +746,7 @@ class NoticesAboveKeyboard extends StatelessWidget {
         : 0.0;
     return SnackBarTheme(
       data: Theme.of(context).snackBarTheme.copyWith(
-        insetPadding:
-            _noticeInsets(context) + EdgeInsets.only(bottom: raised),
+        insetPadding: _noticeInsets(context) + EdgeInsets.only(bottom: raised),
       ),
       child: scaffold,
     );
@@ -708,8 +806,7 @@ class _TakesRoomState extends State<_TakesRoom> {
     final raised = margin == null
         ? 0.0
         : margin.bottom - _noticeInsets(context).bottom;
-    _room = _roomTakenIn(scaffold)
-      ..take(this, max(0, bar.height - raised));
+    _room = _roomTakenIn(scaffold)..take(this, max(0, bar.height - raised));
   }
 
   @override

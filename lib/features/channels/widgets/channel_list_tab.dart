@@ -37,6 +37,7 @@ import 'package:conduit_core/features/channels/providers/channel_providers.dart'
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
 
 import '../utils/channel_request_owner.dart';
+import '../utils/refused_channel_edit.dart';
 import 'channel_form_dialog.dart';
 
 /// Sidebar tab that lists all channels with search and create support.
@@ -236,15 +237,10 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
   }
 
   Future<void> _editChannel(Channel channel) async {
-    final l10n = AppLocalizations.of(context)!;
     final api = ref.read(apiServiceProvider);
     if (api == null) return;
     final authSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
-    final result = await showEditChannelFormDialog(
-      context,
-      ref,
-      channel: channel,
-    );
+    final result = await showEditChannelFormDialog(context, channel: channel);
     if (result == null ||
         !mounted ||
         !isChannelRequestOwnerCurrent(
@@ -278,41 +274,28 @@ class _ChannelListTabState extends ConsumerState<ChannelListTab>
           )) {
         return;
       }
-      _showChannelActionError(
-        l10n.errorMessage,
-        action: l10n.channelEdit,
-        // As it is by then: it may have been edited since.
-        onAction: () {
-          final rows = ref.read(channelsListProvider).value ?? const [];
-          unawaited(
-            _editChannel(
-              rows.where((row) => row.id == channel.id).firstOrNull ?? channel,
-            ),
-          );
-        },
-      );
+      if (!_isSeen) return;
+      RefusedChannelEdit(
+        context,
+        channel,
+        includePrivacyToggle: true,
+      ).say(context, error);
     }
   }
 
-  /// Says [message] while the list is on screen: another page, sidebar tab
-  /// or a closed sidebar keeps it mounted out of sight.
-  void _showChannelActionError(
-    String message, {
-    String? action,
-    VoidCallback? onAction,
-  }) {
-    bool shows() =>
-        mounted &&
-        NavigationService.isShowing(context) &&
-        DrawerChromeCompositionScope.isOpenAround(context);
-    if (!shows()) return;
+  /// Whether the list is on screen: another page, sidebar tab or a closed sidebar
+  /// keeps it mounted out of sight.
+  bool get _isSeen =>
+      mounted &&
+      NavigationService.isShowing(context) &&
+      DrawerChromeCompositionScope.isOpenAround(context);
+
+  void _showChannelActionError(String message) {
+    if (!_isSeen) return;
     AdaptiveSnackBar.show(
       context,
       message: message,
       type: AdaptiveSnackBarType.error,
-      action: action,
-      onActionPressed: onAction,
-      whileMeant: action == null ? null : shows,
     );
   }
 

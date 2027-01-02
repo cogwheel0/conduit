@@ -62,6 +62,7 @@ import '../providers/channel_socket_handler.dart';
 import '../utils/channel_attachments.dart';
 import '../utils/channel_request_owner.dart';
 import '../utils/mention_utils.dart';
+import '../utils/refused_channel_edit.dart';
 import '../widgets/channel_app_content.dart';
 import '../widgets/channel_composer.dart';
 import '../widgets/channel_sender_line.dart';
@@ -166,7 +167,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     Object error,
     StackTrace stackTrace,
     (ApiService, Object, String, int) operation, {
-    VoidCallback? editAgain,
+    RefusedChannelEdit? edit,
   }) {
     // The error itself can hold the server's address.
     DebugLogger.error(
@@ -176,19 +177,17 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
       data: {'errorType': error.runtimeType.toString()},
     );
     final (api, session, channelId, generation) = operation;
-    bool shows() =>
-        mounted &&
-        _ownsChannelOperation(api, session, channelId, generation) &&
-        _isChannelShown(channelId);
-    if (!shows()) return;
+    if (!mounted ||
+        !_ownsChannelOperation(api, session, channelId, generation) ||
+        !_isChannelShown(channelId)) {
+      return;
+    }
+    if (edit != null) return edit.say(context, error);
     final l10n = AppLocalizations.of(context)!;
     AdaptiveSnackBar.show(
       context,
       message: channelFailureText(ref, l10n, error, l10n.errorMessage),
       type: AdaptiveSnackBarType.error,
-      action: editAgain == null ? null : l10n.channelEdit,
-      onActionPressed: editAgain,
-      whileMeant: editAgain == null ? null : shows,
     );
   }
 
@@ -1074,7 +1073,6 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     final operationGeneration = _operationGeneration;
     final result = await showEditChannelFormDialog(
       context,
-      ref,
       channel: channel,
       includePrivacyToggle: false,
     );
@@ -1103,8 +1101,9 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         e,
         s,
         (api, authSessionEpoch, channelId, operationGeneration),
-        // As it is by then: it may have been edited since.
-        editAgain: () => unawaited(_editChannel(_knownChannel(channelId))),
+        edit: mounted
+            ? RefusedChannelEdit(context, channel, includePrivacyToggle: false)
+            : null,
       );
     }
   }

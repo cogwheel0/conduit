@@ -9,7 +9,7 @@ import 'package:conduit/shared/widgets/conduit_components.dart';
 import 'package:conduit/shared/widgets/discard_changes.dart';
 import 'package:conduit/shared/widgets/themed_dialogs.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show WidgetRef;
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
 import 'package:material_ui/material_ui.dart';
 
 /// Submitted values from the channel create/edit form.
@@ -53,13 +53,15 @@ Future<ChannelFormResult?> showCreateChannelFormDialog(
 /// Shows the shared channel edit dialog, filled in as it was where the server
 /// refused that.
 Future<ChannelFormResult?> showEditChannelFormDialog(
-  BuildContext context,
-  WidgetRef ref, {
+  BuildContext context, {
   required Channel channel,
   bool includePrivacyToggle = true,
 }) async {
   final l10n = AppLocalizations.of(context)!;
-  final refused = ref.read(refusedChannelEditsProvider);
+  final refused = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(refusedChannelEditsProvider);
   final before = refused.of(channel.id);
   final result = await showChannelFormDialog(
     context,
