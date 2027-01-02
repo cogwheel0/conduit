@@ -25,8 +25,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   private let preserveAudioSession: Bool
   private let emitPartialResults: Bool
   private let accumulateResults: Bool
-  private let emitAudio: Bool
-  private var audioCapture: NativeDictationAudioEmitter?
+  private let savedAudio: NativeSttSavedAudio?
   private let emit: ([String: Any]) -> Void
   private let isCurrent: () -> Bool
   private let onFinished: (SpeechAnalyzerSttSession) -> Void
@@ -67,7 +66,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     self.preserveAudioSession = preserveAudioSession
     self.emitPartialResults = emitPartialResults
     self.accumulateResults = accumulateResults
-    self.emitAudio = emitAudio
+    savedAudio = emitAudio ? NativeSttSavedAudio(emit: emit) : nil
     self.emit = emit
     self.isCurrent = isCurrent
     self.onFinished = onFinished
@@ -77,9 +76,14 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     )
     capture = NativeSpeechCapture(
       makeEngine: { NativeMicrophoneEngine(voiceProcessing: preserveAudioSession) },
-      makeSink: { [weak self] format, _ in
+      makeSink: { [weak self] _ in
         guard let self else { throw CancellationError() }
-        return try self.makeSink(format)
+        try self.checkActive()
+        self.savedAudio?.endInput()
+        return { [weak self] format in
+          guard let self else { throw CancellationError() }
+          return try self.makeSink(format)
+        }
       },
       onFailure: { [weak self] error in self?.fail(error) }
     )
@@ -149,7 +153,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     }
     let analyzerFormat = try await Self.analyzerFormat(
       compatibleWith: modules,
-      naturalFormat: capture.open()
+      naturalFormat: capture.inputFormat()
     )
     try withActiveResourceMutation { self.analyzerFormat = analyzerFormat }
     try await analyzer.prepareToAnalyze(in: analyzerFormat)
@@ -262,8 +266,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
       )
     }
     let converter = try Self.makeConverter(from: inputFormat, to: analyzerFormat)
-    let saved = emitAudio ? try NativeDictationAudioEmitter(format: inputFormat, emit: emit) : nil
-    replaceAudioCapture(saved)
+    let saved = try savedAudio?.beginInput(inputFormat)
     return { [weak self] buffer in
       saved?.append(buffer)
       guard let self,
@@ -302,21 +305,6 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     }
   }
 
-  private func replaceAudioCapture(_ next: NativeDictationAudioEmitter?) {
-    audioLifecycleLock.lock()
-    let last = audioCapture
-    audioCapture = next
-    audioLifecycleLock.unlock()
-    last?.close()
-  }
-
-  private func closeAudioCapture() {
-    audioLifecycleLock.lock()
-    let last = audioCapture
-    audioLifecycleLock.unlock()
-    last?.close()
-  }
-
   private func fail(_ error: Error) {
     finishIfActive {
       self.emitError(
@@ -344,7 +332,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
 
   private func tearDownResources(finalPass: Bool) async {
     capture.stop()
-    closeAudioCapture()
+    savedAudio?.close()
     // beginStopping() closes admission under the same lock used when a tap
     // callback enqueues conversion work. The queue barrier therefore runs
     // after every accepted conversion and no later callback can enqueue
@@ -369,7 +357,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
     engineMutationGate.close()
     _ = beginStopping()
     capture?.stop()
-    closeAudioCapture()
+    savedAudio?.close()
     syncOnAudioConversionQueue {
       inputContinuation?.finish()
       inputContinuation = nil
@@ -645,7 +633,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   }
 
   private func emitError(code: String, message: String) {
-    closeAudioCapture()
+    savedAudio?.close()
     emit([
       "type": "error",
       "code": code,
@@ -655,7 +643,7 @@ final class SpeechAnalyzerSttSession: NativeSttRecognizerSession {
   }
 
   private func emitDone() {
-    closeAudioCapture()
+    savedAudio?.close()
     emit(["type": "done", "engine": "speechAnalyzer"])
   }
 

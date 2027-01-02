@@ -12,14 +12,17 @@ final class NativeSpeechCaptureTests: XCTestCase {
 
   /// What the next engines do; the last one stays.
   private var inputs: [TestEngine.Input] = [.init(rate: 48_000)]
-  private var sinks: [(rate: Double, again: Bool)] = []
+  private var sinks: [Double] = []
+  private var asked: [Bool] = []
   private var heard: [Double] = []
   private var failures: [Error] = []
   private var onFailure: () -> Void = {}
+  private var refusesSink = false
 
   private lazy var capture = NativeSpeechCapture(
     notificationCenter: center,
     retryDelays: [0, 0, 0],
+    deafAfter: 0,
     queue: queue,
     makeEngine: { [unowned self] in
       // Never two at once.
@@ -28,9 +31,13 @@ final class NativeSpeechCaptureTests: XCTestCase {
       engines.append(engine)
       return engine
     },
-    makeSink: { [unowned self] format, again in
-      sinks.append((format.sampleRate, again))
-      return { [unowned self] buffer in heard.append(buffer.format.sampleRate) }
+    makeSink: { [unowned self] again in
+      asked.append(again)
+      return { [unowned self] format in
+        if refusesSink { throw NSError(domain: "TestSink", code: 1) }
+        sinks.append(format.sampleRate)
+        return { [unowned self] buffer in heard.append(buffer.format.sampleRate) }
+      }
     },
     onFailure: { [unowned self] error in
       failures.append(error)
@@ -40,39 +47,104 @@ final class NativeSpeechCaptureTests: XCTestCase {
 
   func testAnotherInputGoesOnWithANewEngineInItsFormat() throws {
     inputs = [.init(rate: 48_000), .init(rate: 16_000)]
-    XCTAssertEqual(try capture.open().sampleRate, 48_000)
     try capture.start()
     engines[0].hear()
-
-    engines[0].isRunning = false
-    change(engines[0])
+    lose(engines[0])
 
     XCTAssertEqual(engines.count, 2)
     XCTAssertTrue(engines[1].isRunning)
     engines[1].hear()
     XCTAssertEqual(heard, [48_000, 16_000])
-    XCTAssertEqual(sinks.map(\.again), [false, true])
+    XCTAssertEqual(sinks, [48_000, 16_000])
+    XCTAssertEqual(asked, [false, true])
     XCTAssertTrue(failures.isEmpty)
   }
 
-  func testAnInputThatChangedBeforeTheStartIsReadAnew() throws {
-    _ = try capture.open()
-    engines[0].input = .init(rate: 16_000)
+  /// iOS can say this after each start with voice processing.
+  func testAnEngineThatHearsIsLeftAloneWhateverFormatItNames() throws {
     try capture.start()
-    XCTAssertEqual(sinks.map(\.rate), [16_000])
+    for _ in 0...NativeSpeechCapture.mostChanges {
+      engines[0].named = 24_000
+      change(engines[0], hears: true)
+    }
+    XCTAssertEqual(engines.count, 1)
+    XCTAssertTrue(engines[0].isRunning)
+    XCTAssertTrue(failures.isEmpty)
   }
 
-  func testAChangeThatLeavesTheInputAsItIsStartsNothing() throws {
+  func testAnEngineThatRunsAndHearsNothingMoreIsMadeAnew() throws {
     try capture.start()
-    change(engines[0])
-    XCTAssertEqual(engines.count, 1)
-
-    engines[0].input = .init(rate: 16_000)
+    engines[0].hear()
     change(engines[0])
     XCTAssertEqual(engines.count, 2)
     // What the one before still says is not about this one.
     change(engines[0])
     XCTAssertEqual(engines.count, 2)
+  }
+
+  func testAtTheLimitAnEngineThatRunsStays() throws {
+    try capture.start()
+    for _ in 0...NativeSpeechCapture.mostChanges { change(engines.last!) }
+    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
+    XCTAssertTrue(engines.last!.isRunning)
+    engines.last!.hear()
+    XCTAssertEqual(heard.count, 1)
+    XCTAssertTrue(failures.isEmpty)
+  }
+
+  func testAtTheLimitAnInputThatIsGoneIsSaidOnce() throws {
+    try capture.start()
+    for _ in 0...NativeSpeechCapture.mostChanges { lose(engines.last!) }
+    XCTAssertEqual(failures.count, 1)
+    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
+    XCTAssertFalse(engines.last!.isRunning)
+  }
+
+  /// The engine that was asked for the format goes on telling the one of then.
+  func testTheStartTakesANewEngine() throws {
+    inputs = [.init(rate: 48_000), .init(rate: 16_000)]
+    XCTAssertEqual(try capture.inputFormat().sampleRate, 48_000)
+    XCTAssertFalse(engines[0].isRunning)
+    // The call's audio becomes active, late, before the start.
+    capture.audioActivated()
+    queue.sync {}
+    XCTAssertEqual(engines.count, 1)
+
+    try capture.start()
+    XCTAssertEqual(engines.count, 2)
+    XCTAssertTrue(engines[1].isRunning)
+    engines[1].hear()
+    XCTAssertEqual(sinks, [16_000])
+  }
+
+  func testTheAudioIsTakenInTheFormatItComesIn() throws {
+    inputs = [.init(rate: 48_000, gives: 16_000)]
+    try capture.start()
+    engines[0].hear()
+    XCTAssertEqual(sinks, [16_000])
+    XCTAssertEqual(heard, [16_000])
+  }
+
+  func testAudioInAnotherFormatGetsANewEngineAndNeverTheOldSink() throws {
+    try capture.start()
+    engines[0].hear()
+    engines[0].input.gives = 16_000
+    engines[0].hear()
+    engines[0].hear()
+    queue.sync {}
+    XCTAssertEqual(heard, [48_000])
+    XCTAssertEqual(engines.count, 2)
+    XCTAssertTrue(engines[1].isRunning)
+  }
+
+  func testAudioThatCannotBeTakenIsSaidOnce() throws {
+    refusesSink = true
+    try capture.start()
+    engines[0].hear()
+    engines[0].hear()
+    queue.sync {}
+    XCTAssertEqual(failures.count, 1)
+    XCTAssertNil(engines[0].tap)
   }
 
   func testNothingStartsOnceItIsStopped() throws {
@@ -82,27 +154,25 @@ final class NativeSpeechCaptureTests: XCTestCase {
     // The change is on its way as the call ends.
     queue.suspend()
     center.post(name: .AVAudioEngineConfigurationChange, object: engine)
-    capture.stop()
     capture.audioActivated()
+    capture.stop()
     queue.resume()
     change(engine)
 
     XCTAssertEqual(engines.count, 1)
     XCTAssertNil(engine.tap)
     XCTAssertThrowsError(try capture.start())
+    XCTAssertThrowsError(try capture.inputFormat())
     XCTAssertTrue(failures.isEmpty)
   }
 
   func testAnInputWithoutAFormatYetIsTriedAgain() throws {
-    inputs = [.init(rate: 48_000), .init(rate: 0), .init(rate: 16_000, refuses: true), .init(rate: 16_000)]
+    inputs = [
+      .init(rate: 48_000), .init(rate: 0), .init(rate: 16_000, refuses: true), .init(rate: 16_000),
+    ]
     try capture.start()
-    let started = expectation(description: "started")
-    TestEngine.onStart = { started.fulfill() }
-    defer { TestEngine.onStart = {} }
-    engines[0].isRunning = false
-    change(engines[0])
-    wait(for: [started], timeout: 5)
-    queue.sync {}
+    lose(engines[0])
+    drain()
 
     XCTAssertEqual(engines.count, 4)
     XCTAssertTrue(engines[3].isRunning)
@@ -112,34 +182,15 @@ final class NativeSpeechCaptureTests: XCTestCase {
   func testAnInputThatNeverComesIsSaidOnce() throws {
     inputs = [.init(rate: 48_000), .init(rate: 0)]
     try capture.start()
-    let failed = expectation(description: "failed")
-    onFailure = { failed.fulfill() }
-    engines[0].isRunning = false
-    change(engines[0])
-    wait(for: [failed], timeout: 5)
-    queue.sync {}
+    lose(engines[0])
+    drain()
 
     XCTAssertEqual(engines.count, 5)
     XCTAssertEqual(failures.count, 1)
     XCTAssertThrowsError(try capture.start())
   }
 
-  func testAnInputThatNeverSettlesIsSaidOnce() throws {
-    try capture.start()
-    for _ in 0...NativeSpeechCapture.mostChanges {
-      engines.last?.isRunning = false
-      change(engines.last!)
-    }
-    XCTAssertEqual(failures.count, 1)
-    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
-    XCTAssertFalse(engines.last!.isRunning)
-  }
-
   func testAudioThatIsActivatedLateIsHeardByANewEngine() throws {
-    capture.audioActivated()
-    queue.sync {}
-    XCTAssertTrue(engines.isEmpty)
-
     try capture.start()
     capture.audioActivated()
     queue.sync {}
@@ -156,32 +207,77 @@ final class NativeSpeechCaptureTests: XCTestCase {
     XCTAssertTrue(failures.isEmpty)
   }
 
-  private func change(_ engine: TestEngine) {
+  private func lose(_ engine: TestEngine) {
+    engine.isRunning = false
+    change(engine)
+  }
+
+  /// [hears]: a buffer comes after the change and before it is looked at again.
+  private func change(_ engine: TestEngine, hears: Bool = false) {
+    queue.suspend()
     center.post(name: .AVAudioEngineConfigurationChange, object: engine)
-    queue.sync {}
+    if hears { engine.onAsked = { [unowned engine] in engine.hear() } }
+    queue.resume()
+    drain()
+    engine.onAsked = {}
+  }
+
+  /// Lets everything that is due at once run, and what that makes due.
+  private func drain() {
+    for _ in 0..<8 {
+      let done = expectation(description: "drained")
+      queue.asyncAfter(deadline: .now()) { done.fulfill() }
+      wait(for: [done], timeout: 5)
+    }
   }
 }
 
+/// It goes on telling the format that it began with, as the real one can.
 private final class TestEngine: NativeSpeechEngine {
   struct Input {
     var rate: Double
+    /// The audio's own rate, where that is another.
+    var gives: Double?
     var refuses = false
   }
 
-  static var onStart: () -> Void = {}
-
   var input: Input
+  var named: Double
   var isRunning = false
   var tap: ((AVAudioPCMBuffer) -> Void)?
-  private var format: AVAudioFormat?
+  var onAsked: () -> Void = {}
 
-  init(_ input: Input) { self.input = input }
+  init(_ input: Input) {
+    self.input = input
+    named = input.rate
+  }
 
   var changesOf: AnyObject { self }
 
   func inputFormat() -> AVAudioFormat {
+    // The capture has counted what came by now.
+    defer { DispatchQueue(label: "tap").sync(execute: onAsked) }
+    return Self.format(named)
+  }
+
+  func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws {
+    tap = onBuffer
+    if input.refuses { throw NSError(domain: "TestEngine", code: 1) }
+    isRunning = true
+  }
+
+  func stop() {
+    tap = nil
+    isRunning = false
+  }
+
+  func hear() {
+    tap?(AVAudioPCMBuffer(pcmFormat: Self.format(input.gives ?? input.rate), frameCapacity: 1)!)
+  }
+
+  private static func format(_ rate: Double) -> AVAudioFormat {
     var stream = AudioStreamBasicDescription(
-      mSampleRate: input.rate,
+      mSampleRate: rate,
       mFormatID: kAudioFormatLinearPCM,
       mFormatFlags: kAudioFormatFlagsNativeFloatPacked,
       mBytesPerPacket: 4,
@@ -192,25 +288,5 @@ private final class TestEngine: NativeSpeechEngine {
       mReserved: 0
     )
     return AVAudioFormat(streamDescription: &stream)!
-  }
-
-  func start(
-    format: AVAudioFormat,
-    onBuffer: @escaping (AVAudioPCMBuffer) -> Void
-  ) throws {
-    tap = onBuffer
-    self.format = format
-    if input.refuses { throw NSError(domain: "TestEngine", code: 1) }
-    isRunning = true
-    Self.onStart()
-  }
-
-  func stop() {
-    tap = nil
-    isRunning = false
-  }
-
-  func hear() {
-    tap?(AVAudioPCMBuffer(pcmFormat: format!, frameCapacity: 1)!)
   }
 }

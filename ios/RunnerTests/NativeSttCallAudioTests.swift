@@ -67,17 +67,6 @@ final class NativeSttCallAudioTests: XCTestCase {
     XCTAssertTrue(SFSpeechNativeSttSession.isSilence(error(1110)))
     XCTAssertFalse(SFSpeechNativeSttSession.isSilence(error(1101)))
   }
-
-  func testADictationKeepsWhatEarlierRecognitionTasksHeard() {
-    var finished = NativeSttFinishedTasks()
-    XCTAssertEqual(finished.text(with: "Two herons"), "Two herons")
-    finished.add("Two herons")
-    finished.add("")
-    XCTAssertEqual(finished.text(with: "and"), "Two herons and")
-    XCTAssertEqual(finished.text(with: "and an egret"), "Two herons and an egret")
-    finished.add("and an egret")
-    XCTAssertEqual(finished.text(with: ""), "Two herons and an egret")
-  }
 }
 
 private final class TestRecognizerSession: NativeSttRecognizerSession {

@@ -1,17 +1,6 @@
 import AVFoundation
 import Speech
 
-/// What a dictation heard in the recognition tasks before the current one.
-struct NativeSttFinishedTasks {
-  private var heard = ""
-
-  mutating func add(_ text: String) { heard = self.text(with: text) }
-
-  func text(with current: String) -> String {
-    [heard, current].filter { !$0.isEmpty }.joined(separator: " ")
-  }
-}
-
 /// Where the microphone's audio goes: the request of the task that runs now.
 private final class NativeSttRequestSlot {
   private let lock = NSLock()
@@ -38,23 +27,21 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private let preserveAudioSession: Bool
   private let emitPartialResults: Bool
   private let accumulateResults: Bool
-  private let emitAudio: Bool
-  private var audioCapture: NativeDictationAudioEmitter?
+  private let savedAudio: NativeSttSavedAudio?
   private let allowOnlineFallback: Bool
   private let emit: ([String: Any]) -> Void
   private let isCurrent: () -> Bool
   private let onFinished: (SFSpeechNativeSttSession) -> Void
   /// Never to be asked anything on `stateQueue`: it waits for that as it starts.
   private var capture: NativeSpeechCapture!
-  private let requestSlot = NativeSttRequestSlot()
+  /// One for each input: what the input before still gives must not reach a request
+  /// that takes another format.
+  private var requestSlot = NativeSttRequestSlot()
   private var recognizer: SFSpeechRecognizer?
   private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
   private var recognitionTask: SFSpeechRecognitionTask?
   private var finalizationWorkItem: DispatchWorkItem?
-  private var committedFormattedText = ""
-  private var finishedTasks = NativeSttFinishedTasks()
-  private var pendingFinalText = ""
-  private var pendingFormattedText = ""
+  private var words: NativeSttTaskWords
   private var didNotifyFinished = false
   private let lifecycleLock = NSLock()
   private var stopped = false
@@ -83,7 +70,8 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     self.preserveAudioSession = preserveAudioSession
     self.emitPartialResults = emitPartialResults
     self.accumulateResults = accumulateResults
-    self.emitAudio = emitAudio
+    savedAudio = emitAudio ? NativeSttSavedAudio(emit: emit) : nil
+    words = NativeSttTaskWords(accumulates: accumulateResults)
     self.allowOnlineFallback = allowOnlineFallback
     self.emit = emit
     self.isCurrent = isCurrent
@@ -91,9 +79,9 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     stateQueue.setSpecific(key: stateQueueKey, value: 1)
     capture = NativeSpeechCapture(
       makeEngine: { NativeMicrophoneEngine(voiceProcessing: preserveAudioSession) },
-      makeSink: { [weak self] format, again in
+      makeSink: { [weak self] again in
         guard let self else { throw CancellationError() }
-        return try self.makeSink(format, again: again)
+        return try self.makeSink(again: again)
       },
       onFailure: { [weak self] error in
         self?.stateQueue.async { [weak self] in self?.handleRecognitionError(error) }
@@ -162,7 +150,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
   private func stopRecognitionResources(deactivateAudioSession: Bool) {
     cancelSegmentFinalization()
     requestSlot.set(nil)
-    audioCapture?.close()
+    savedAudio?.close()
     recognitionRequest?.endAudio()
     recognitionTask?.cancel()
     recognitionRequest = nil
@@ -173,31 +161,33 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     }
   }
 
-  /// What takes the audio of an input with [format]. A request holds one format only,
-  /// so each input begins a task of its own.
-  private func makeSink(_ format: AVAudioFormat, again: Bool) throws -> NativeSpeechCapture.Sink {
+  /// What takes the audio of the next input. A request holds one format only, so each
+  /// input begins a task of its own.
+  private func makeSink(
+    again: Bool
+  ) throws -> (AVAudioFormat) throws -> NativeSpeechCapture.Sink {
     try syncOnStateQueue {
-      if again { keepWordsOfLostInput() }
-      let saved = emitAudio ? try NativeDictationAudioEmitter(format: format, emit: emit) : nil
+      savedAudio?.endInput()
+      if again { words.loseInput() }
       try withActiveResourceMutation {
         guard let recognizer else { throw CancellationError() }
-        audioCapture?.close()
-        audioCapture = saved
+        requestSlot.set(nil)
+        requestSlot = NativeSttRequestSlot()
         startRecognitionTaskOnStateQueue(recognizer)
       }
-      return { [requestSlot] buffer in
-        saved?.append(buffer)
-        requestSlot.append(buffer)
+      // They go out only where nothing follows them.
+      if !words.pending.isEmpty {
+        if accumulateResults { emitResult(words.pending, isFinal: false) }
+        scheduleSegmentFinalization()
+      }
+      return { [requestSlot, savedAudio] format in
+        let saved = try savedAudio?.beginInput(format)
+        return { buffer in
+          saved?.append(buffer)
+          requestSlot.append(buffer)
+        }
       }
     }
-  }
-
-  /// The task that heard them gets no more audio.
-  private func keepWordsOfLostInput() {
-    let heard = pendingFormattedText.isEmpty ? committedFormattedText : pendingFormattedText
-    finalizePendingSegment()
-    if accumulateResults { keepFinishedTask(heard) }
-    committedFormattedText = ""
   }
 
   /// Runs only on `stateQueue`; lifecycle admission is held by the caller.
@@ -237,44 +227,29 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
     let formattedText = transcription.formattedString.trimmingCharacters(
       in: .whitespacesAndNewlines
     )
-    let segmentText = uncommittedText(from: formattedText)
-    guard !segmentText.isEmpty else {
+    guard let text = words.recognised(formattedText) else {
       // Its words are out already, but the task is over all the same.
       if accumulateResults, result.isFinal {
         cancelSegmentFinalization()
-        keepFinishedTask(formattedText)
+        words.endTask(formattedText)
         restartRecognitionAfterFinal()
       }
       return
     }
 
-    let emittedText = accumulateResults
-      ? finishedTasks.text(with: formattedText)
-      : segmentText
-    guard !emittedText.isEmpty else { return }
-
-    pendingFinalText = emittedText
-    pendingFormattedText = formattedText
-
     if result.isFinal {
       cancelSegmentFinalization()
-      emitResult(emittedText, isFinal: true)
-      commitPendingSegment()
-      if accumulateResults { keepFinishedTask(formattedText) }
+      emitResult(text, isFinal: true)
+      words.commit()
+      if accumulateResults { words.endTask(formattedText) }
       restartRecognitionAfterFinal()
       return
     }
 
     if emitPartialResults {
-      emitResult(emittedText, isFinal: false)
+      emitResult(text, isFinal: false)
     }
     scheduleSegmentFinalization()
-  }
-
-  /// The next task begins its text anew.
-  private func keepFinishedTask(_ text: String) {
-    finishedTasks.add(text)
-    committedFormattedText = ""
   }
 
   private func restartRecognitionAfterFinal() {
@@ -289,7 +264,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
           recognizer = self.recognizer
         }
         guard let recognizer else {
-          self.audioCapture?.close()
+          self.savedAudio?.close()
           self.emit(["type": "done", "engine": "sfSpeech"])
           self.notifyFinished()
           return
@@ -310,7 +285,7 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
 
   private func handleRecognitionError(_ error: Error) {
     guard !isStopped, isCurrent() else { return }
-    audioCapture?.close()
+    savedAudio?.close()
     let silence = Self.isSilence(error)
     // In a call, silence is no fault: the call listens again, or says that it heard
     // nothing.
@@ -352,24 +327,16 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
 
   private func finalizePendingSegment() {
     guard !isStopped, isCurrent() else { return }
-    let text = pendingFinalText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let text = words.pending.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !text.isEmpty else { return }
 
     emitResult(text, isFinal: true)
-    commitPendingSegment()
-  }
-
-  private func commitPendingSegment() {
-    if !pendingFormattedText.isEmpty {
-      committedFormattedText = pendingFormattedText
-    }
-    pendingFinalText = ""
-    pendingFormattedText = ""
+    words.commit()
     finalizationWorkItem = nil
   }
 
   private func notifyFinished() {
-    audioCapture?.close()
+    savedAudio?.close()
     guard !didNotifyFinished else { return }
     didNotifyFinished = true
     onFinished(self)
@@ -434,29 +401,6 @@ final class SFSpeechNativeSttSession: NativeSttRecognizerSession {
       "final": isFinal,
       "engine": "sfSpeech",
     ])
-  }
-
-  private func uncommittedText(from formatted: String) -> String {
-    guard !formatted.isEmpty else { return "" }
-    guard !committedFormattedText.isEmpty else { return formatted }
-    if formatted == committedFormattedText {
-      return ""
-    }
-
-    let prefixRange = formatted.range(
-      of: committedFormattedText,
-      options: [.anchored, .caseInsensitive]
-    )
-    guard let prefixRange else {
-      // SFSpeech can reset its formatted string between utterances. Treat a
-      // non-prefixed result as a fresh turn instead of blocking future finals.
-      return formatted
-    }
-
-    return String(formatted[prefixRange.upperBound...])
-      .trimmingCharacters(
-        in: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
-      )
   }
 
   private func makeRecognizer() throws -> SFSpeechRecognizer {

@@ -718,8 +718,8 @@ final class NativeDictationAudioEmitter {
   private let queueKey = DispatchSpecificKey<UInt8>()
   private let lock = NSLock()
   private var closed = false
-  // Accessed only on the conversion queue. Stop emitting after the first
-  // gap so the saved prefix never pretends to be a continuous recording.
+  // Accessed only on the conversion queue. Stop emitting after the first gap in this
+  // input, so that it never pretends to be continuous.
   private var preservationFailed = false
 
   init(format input: AVAudioFormat, emit: @escaping ([String: Any]) -> Void) throws {
@@ -795,6 +795,44 @@ final class NativeDictationAudioEmitter {
     queue.async { [self] in convert(nil) }
     lock.unlock()
     if DispatchQueue.getSpecific(key: queueKey) != 1 { queue.sync {} }
+  }
+}
+
+/// A dictation's recording over the inputs that it went through. The time between two of
+/// them is missing in it, as it is in the text.
+final class NativeSttSavedAudio {
+  private let emit: ([String: Any]) -> Void
+  private let lock = NSLock()
+  private var input: NativeDictationAudioEmitter?
+  private var closed = false
+
+  init(emit: @escaping ([String: Any]) -> Void) { self.emit = emit }
+
+  /// Null once it is closed.
+  func beginInput(_ format: AVAudioFormat) throws -> NativeDictationAudioEmitter? {
+    let next = try NativeDictationAudioEmitter(format: format, emit: emit)
+    lock.lock()
+    defer { lock.unlock() }
+    guard !closed else { return nil }
+    input = next
+    return next
+  }
+
+  /// All of the input before is out once this returns.
+  func endInput() { take()?.close() }
+
+  func close() {
+    lock.lock()
+    closed = true
+    lock.unlock()
+    endInput()
+  }
+
+  private func take() -> NativeDictationAudioEmitter? {
+    lock.lock()
+    defer { lock.unlock() }
+    defer { input = nil }
+    return input
   }
 }
 

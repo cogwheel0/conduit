@@ -1,4 +1,5 @@
 import AVFoundation
+import OSLog
 
 /// A microphone engine with one tap. Each input gets a new one: an engine can go on
 /// telling the format of the input that it had before.
@@ -9,10 +10,7 @@ protocol NativeSpeechEngine: AnyObject {
 
   /// The input's format as it is now.
   func inputFormat() -> AVAudioFormat
-  func start(
-    format: AVAudioFormat,
-    onBuffer: @escaping (AVAudioPCMBuffer) -> Void
-  ) throws
+  func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws
   func stop()
 }
 
@@ -37,11 +35,10 @@ final class NativeMicrophoneEngine: NativeSpeechEngine {
     return engine.inputNode.outputFormat(forBus: 0)
   }
 
-  func start(
-    format: AVAudioFormat,
-    onBuffer: @escaping (AVAudioPCMBuffer) -> Void
-  ) throws {
-    engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+  func start(onBuffer: @escaping (AVAudioPCMBuffer) -> Void) throws {
+    // No format: one that the input has left by now ends the app, with an exception that
+    // Swift can't catch.
+    engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, _ in
       onBuffer(buffer)
     }
     tapped = true
@@ -58,29 +55,91 @@ final class NativeMicrophoneEngine: NativeSpeechEngine {
   }
 }
 
+/// What one engine's tap gives, in the format of its first buffer. Only the tap calls
+/// [take], one buffer after another.
+private final class NativeSpeechTap {
+  typealias Sink = (AVAudioPCMBuffer) -> Void
+
+  private let makeSink: (AVAudioFormat) throws -> Sink
+  private let onFailure: (Error) -> Void
+  private let onOtherFormat: () -> Void
+  private var format: AVAudioFormat?
+  private var sink: Sink?
+  private var toldOfOther = false
+  private let lock = NSLock()
+  private var taken = 0
+
+  init(
+    makeSink: @escaping (AVAudioFormat) throws -> Sink,
+    onFailure: @escaping (Error) -> Void,
+    onOtherFormat: @escaping () -> Void
+  ) {
+    self.makeSink = makeSink
+    self.onFailure = onFailure
+    self.onOtherFormat = onOtherFormat
+  }
+
+  /// How many buffers came.
+  var count: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return taken
+  }
+
+  func take(_ buffer: AVAudioPCMBuffer) {
+    lock.lock()
+    taken += 1
+    lock.unlock()
+    if format == nil {
+      format = buffer.format
+      do {
+        sink = try makeSink(buffer.format)
+      } catch is CancellationError {
+      } catch {
+        onFailure(error)
+      }
+    }
+    guard buffer.format == format else {
+      if !toldOfOther { onOtherFormat() }
+      toldOfOther = true
+      return
+    }
+    sink?(buffer)
+  }
+}
+
 /// A recognizer's microphone. iOS stops an engine whose input changes, as when a car
-/// or a headset takes the call over (#3783): then a new engine goes on, with the
-/// format that the input has by now.
+/// or a headset takes the call over (#3783): then a new engine goes on. One that runs on
+/// after a change is left alone as long as it gives audio, whatever format it names.
 ///
 /// Nothing starts any more once it is stopped.
 final class NativeSpeechCapture {
   typealias Sink = (AVAudioPCMBuffer) -> Void
 
-  /// More changes than this within [changesWithin] are no route that settles.
+  /// More new engines than this within [changesWithin] are no route that settles.
   static let mostChanges = 8
   static let changesWithin: TimeInterval = 10
 
+  private static let log = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "app.cogwheel.conduit",
+    category: "SpeechCapture"
+  )
+
   private let makeEngine: () -> NativeSpeechEngine
-  private let makeSink: (_ format: AVAudioFormat, _ again: Bool) throws -> Sink
+  private let makeSink: (_ again: Bool) throws -> (AVAudioFormat) throws -> Sink
   private let onFailure: (Error) -> Void
   private let notificationCenter: NotificationCenter
 
   /// An input that is moving can have no format yet.
   private let retryDelays: [TimeInterval]
 
+  /// How long a running engine may give nothing after a change.
+  private let deafAfter: TimeInterval
+
   private let lock = NSLock()
   private let queue: DispatchQueue
   private var engine: NativeSpeechEngine?
+  private var tap: NativeSpeechTap?
   private var format: AVAudioFormat?
   private var observer: NSObjectProtocol?
   private var started = false
@@ -89,19 +148,26 @@ final class NativeSpeechCapture {
   /// Which change the engine is being made anew for.
   private var change = 0
   private var changes: [DispatchTime] = []
+  private var changesSeen = 0
 
-  /// [makeSink] gives what takes the audio of an input; [again] says that another one
-  /// did before. [onFailure] hears that no input could be opened any more.
+  /// [makeSink] is asked before each engine starts; [again] says that another one ran
+  /// before. What it gives makes, on the tap's thread, what takes the audio in the format
+  /// of the first buffer. [onFailure] hears that no input could be opened any more.
+  ///
+  /// [makeSink] runs under this object's lock: nothing in it may let go of the last
+  /// reference to this.
   init(
     notificationCenter: NotificationCenter = .default,
     retryDelays: [TimeInterval] = [0.25, 0.5, 1],
+    deafAfter: TimeInterval = 1,
     queue: DispatchQueue = DispatchQueue(label: "app.cogwheel.conduit.speech-capture"),
     makeEngine: @escaping () -> NativeSpeechEngine,
-    makeSink: @escaping (_ format: AVAudioFormat, _ again: Bool) throws -> Sink,
+    makeSink: @escaping (_ again: Bool) throws -> (AVAudioFormat) throws -> Sink,
     onFailure: @escaping (Error) -> Void
   ) {
     self.notificationCenter = notificationCenter
     self.retryDelays = retryDelays
+    self.deafAfter = deafAfter
     self.queue = queue
     self.makeEngine = makeEngine
     self.makeSink = makeSink
@@ -112,12 +178,15 @@ final class NativeSpeechCapture {
     stop()
   }
 
-  /// The input's format, before anything is captured.
-  func open() throws -> AVAudioFormat {
+  /// The input's format, before anything is captured. Its engine is not used for more:
+  /// the input can move, and the call's audio become active, before [start].
+  func inputFormat() throws -> AVAudioFormat {
     lock.lock()
     defer { lock.unlock() }
     guard !stopped else { throw CancellationError() }
-    return try openLocked().format
+    let asked = makeEngine()
+    defer { asked.stop() }
+    return try Self.format(of: asked)
   }
 
   func start() throws {
@@ -146,10 +215,8 @@ final class NativeSpeechCapture {
     queue.async { [weak self] in self?.startAgain() }
   }
 
-  private func openLocked() throws -> (engine: NativeSpeechEngine, format: AVAudioFormat) {
-    let opened = engine ?? makeEngine()
-    engine = opened
-    let format = opened.inputFormat()
+  private static func format(of engine: NativeSpeechEngine) throws -> AVAudioFormat {
+    let format = engine.inputFormat()
     guard format.sampleRate > 0, format.channelCount > 0 else {
       throw NSError(
         domain: "NativeSttBridge",
@@ -157,14 +224,29 @@ final class NativeSpeechCapture {
         userInfo: [NSLocalizedDescriptionKey: "Microphone input format is unavailable"]
       )
     }
-    return (opened, format)
+    return format
   }
 
   private func startLocked(again: Bool) throws {
-    // Read anew: it can have changed since [open].
-    let (opened, format) = try openLocked()
-    let sink = try makeSink(format, again)
-    self.format = format
+    let opened = makeEngine()
+    engine = opened
+    format = try Self.format(of: opened)
+    let tap = NativeSpeechTap(
+      makeSink: try makeSink(again),
+      onFailure: { [weak self, weak opened] error in
+        self?.queue.async { [weak self, weak opened] in
+          guard let self, let opened, self.isOurs(opened) else { return }
+          self.fail(error)
+        }
+      },
+      onOtherFormat: { [weak self, weak opened] in
+        self?.queue.async { [weak self, weak opened] in
+          guard let self, let opened, self.isOurs(opened) else { return }
+          self.startAgain()
+        }
+      }
+    )
+    self.tap = tap
     observer = notificationCenter.addObserver(
       forName: .AVAudioEngineConfigurationChange,
       object: opened.changesOf,
@@ -176,7 +258,7 @@ final class NativeSpeechCapture {
         self.changed(opened)
       }
     }
-    try opened.start(format: format, onBuffer: sink)
+    try opened.start(onBuffer: tap.take)
   }
 
   private func closeLocked() {
@@ -184,19 +266,43 @@ final class NativeSpeechCapture {
     observer = nil
     engine?.stop()
     engine = nil
+    tap = nil
     format = nil
+  }
+
+  private func isOurs(_ other: NativeSpeechEngine) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return !stopped && started && engine === other
   }
 
   private func changed(_ changedEngine: NativeSpeechEngine) {
     lock.lock()
-    let isOurs = !stopped && started && engine === changedEngine
-    let goesOn = isOurs && changedEngine.isRunning && isFormat(changedEngine.inputFormat())
+    guard !stopped, started, engine === changedEngine else { return lock.unlock() }
+    changesSeen += 1
+    let (seen, before) = (changesSeen, format)
+    let taken = tap?.count ?? 0
+    let runs = changedEngine.isRunning
+    let now = changedEngine.inputFormat()
     lock.unlock()
-    if isOurs, !goesOn { startAgain() }
+    Self.log.notice(
+      """
+      input changed: number \(seen), running \(runs), buffers \(taken), \
+      from \(Self.words(before), privacy: .public) to \(Self.words(now), privacy: .public)
+      """
+    )
+    guard runs else { return startAgain() }
+    queue.asyncAfter(deadline: .now() + deafAfter) { [weak self, weak changedEngine] in
+      guard let self, let changedEngine, self.isOurs(changedEngine) else { return }
+      self.lock.lock()
+      let isDeaf = self.tap?.count == taken
+      self.lock.unlock()
+      if isDeaf { self.startAgain() }
+    }
   }
 
-  private func isFormat(_ now: AVAudioFormat) -> Bool {
-    now.sampleRate == format?.sampleRate && now.channelCount == format?.channelCount
+  private static func words(_ format: AVAudioFormat?) -> String {
+    format.map { "\(Int($0.sampleRate)) Hz \($0.channelCount) ch" } ?? "none"
   }
 
   private func startAgain() {
@@ -207,11 +313,13 @@ final class NativeSpeechCapture {
     let now = DispatchTime.now()
     changes = changes.filter { $0 + Self.changesWithin > now } + [now]
     let settles = changes.count <= Self.mostChanges
+    let runs = engine?.isRunning == true
     lock.unlock()
+    Self.log.notice("new engine: number \(self.changes.count) in \(Int(Self.changesWithin)) s, settles \(settles)")
     if settles {
       tryAgain(change, attempt: 0)
-    } else {
-      fail(change, NSError(
+    } else if !runs {
+      fail(NSError(
         domain: "NativeSttBridge",
         code: 24,
         userInfo: [NSLocalizedDescriptionKey: "The microphone's input did not settle"]
@@ -230,16 +338,16 @@ final class NativeSpeechCapture {
       closeLocked()
       lock.unlock()
       if error is CancellationError { return }
-      guard attempt < retryDelays.count else { return fail(change, error) }
+      guard attempt < retryDelays.count else { return fail(error) }
       queue.asyncAfter(deadline: .now() + retryDelays[attempt]) { [weak self] in
         self?.tryAgain(change, attempt: attempt + 1)
       }
     }
   }
 
-  private func fail(_ change: Int, _ error: Error) {
+  private func fail(_ error: Error) {
     lock.lock()
-    guard !stopped, change == self.change else { return lock.unlock() }
+    guard !stopped else { return lock.unlock() }
     stopped = true
     closeLocked()
     lock.unlock()
