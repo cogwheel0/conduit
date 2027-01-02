@@ -189,7 +189,7 @@ void main() {
         check(player.playing).isTrue();
         for (var second = 1; second <= 20; second++) {
           await go(const Duration(seconds: 1));
-          player.position = Duration(seconds: second);
+          player.reachedPosition = Duration(seconds: second);
         }
         player.complete();
         await go(const Duration(minutes: 1));
@@ -199,7 +199,11 @@ void main() {
         await go(const Duration(seconds: 3));
         check(manager.isPlaying).isTrue();
         final stops = player.stops;
-        await go(const Duration(seconds: 5));
+        // The Mac's counts on by itself while the window says that it plays.
+        for (var second = 1; second <= 5; second++) {
+          await go(const Duration(seconds: 1));
+          player.position += const Duration(seconds: 1);
+        }
         check(manager.isPlaying).isFalse();
         check(player.stops).equals(stops + 1);
         isOver(events);
@@ -274,13 +278,15 @@ final class _Player extends NullAudioPlayback {
   @override
   Duration position = Duration.zero;
   @override
+  Duration reachedPosition = Duration.zero;
+  @override
   AudioProcessingState processingState = AudioProcessingState.idle;
   @override
   int? currentIndex;
 
   void reset() {
     playing = false;
-    position = Duration.zero;
+    position = reachedPosition = Duration.zero;
     processingState = AudioProcessingState.idle;
     currentIndex = null;
   }
