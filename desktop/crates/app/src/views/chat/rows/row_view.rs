@@ -49,6 +49,11 @@ impl RowView {
         matches!(self, Self::Assistant(row) if row.read(cx).asks())
     }
 
+    /// Something is ticked in an answer that was not sent.
+    pub fn has_ticks(&self, cx: &App) -> bool {
+        matches!(self, Self::Assistant(row) if row.read(cx).has_ticks())
+    }
+
     /// Updates the row; false when it is the wrong kind for `item`.
     pub fn set(&self, item: RowItem, flags: RowFlags, cx: &mut App) -> bool {
         match (self, item.role) {
