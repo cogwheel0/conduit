@@ -2140,6 +2140,15 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         ) { _ in }
     }
 
+    /// Sends what an editor that was `opened` with a profile holds as it is saved.
+    private func sendEditProfileCommitted(
+        _ typed: [String: String],
+        openedWith opened: NativeSheetProfile
+    ) {
+        let now = configuration?.profile ?? opened
+        sendEditProfileCommitted(opened.changes(typed, now: now))
+    }
+
     /// What an editor changed, and only that: the sheet's copy of the rest can be
     /// older than what the server has.
     private func sendEditProfileCommitted(_ changes: [String: String]) {
@@ -2478,8 +2487,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         let controller = NativeProfileNameEditorViewController(
             profile: configuration.profile,
             copy: configuration.editProfileSheet,
-            onCommit: { [weak self] payload in
-                self?.sendEditProfileCommitted(payload)
+            onCommit: { [weak self, opened = configuration.profile] typed in
+                self?.sendEditProfileCommitted(typed, openedWith: opened)
             }
         )
         let navigation = NativeSheetNavigationController(rootViewController: controller)
@@ -2495,8 +2504,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         let controller = NativeProfileAboutEditorViewController(
             profile: configuration.profile,
             copy: configuration.editProfileSheet,
-            onCommit: { [weak self] payload in
-                self?.sendEditProfileCommitted(payload)
+            onCommit: { [weak self, opened = configuration.profile] typed in
+                self?.sendEditProfileCommitted(typed, openedWith: opened)
             }
         )
         let navigation = NativeSheetNavigationController(rootViewController: controller)
@@ -2512,8 +2521,8 @@ final class NativeSheetBridge: ConduitBridge, NativeSheetHostApi {
         let controller = NativeProfileDetailsEditorViewController(
             profile: configuration.profile,
             copy: configuration.editProfileSheet,
-            onCommit: { [weak self] payload in
-                self?.sendEditProfileCommitted(payload)
+            onCommit: { [weak self, opened = configuration.profile] typed in
+                self?.sendEditProfileCommitted(typed, openedWith: opened)
             }
         )
         let navigation = NativeSheetNavigationController(rootViewController: controller)
@@ -3700,9 +3709,7 @@ private final class NativeProfileNameEditorViewController: UIViewController, Nat
             return
         }
         NativeSheetHaptics.success()
-        // Typed back to what the server has, refused words are let go of.
-        let same = name == profile.displayName && profile.refusedName == nil
-        onCommit(same ? [:] : ["name": name])
+        onCommit(["name": name])
         dismiss(animated: true)
     }
 }
@@ -3775,9 +3782,7 @@ private final class NativeProfileAboutEditorViewController: UIViewController, Na
 
     @objc private func saveTapped() {
         NativeSheetHaptics.success()
-        let bio = textView.text ?? ""
-        let same = bio == profile.bio && profile.refusedBio == nil
-        onCommit(same ? [:] : ["bio": bio])
+        onCommit(["bio": textView.text ?? ""])
         dismiss(animated: true)
     }
 }
@@ -3969,20 +3974,10 @@ private final class NativeProfileDetailsEditorViewController: UIViewController, 
             return
         }
         NativeSheetHaptics.success()
-        var changes: [String: String] = [:]
-        let gender = resolvedGenderPayload()
-        if profile.refusedGender != nil
-            || gender != profile.gender.trimmingCharacters(in: .whitespacesAndNewlines)
-        {
-            changes["gender"] = gender
-        }
-        let birth = birthIso.trimmingCharacters(in: .whitespacesAndNewlines)
-        if profile.refusedDateOfBirth != nil
-            || birth != profile.dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        {
-            changes["dateOfBirth"] = birth
-        }
-        onCommit(changes)
+        onCommit([
+            "gender": resolvedGenderPayload(),
+            "dateOfBirth": birthIso.trimmingCharacters(in: .whitespacesAndNewlines),
+        ])
         dismiss(animated: true)
     }
 }

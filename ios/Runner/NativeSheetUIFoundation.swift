@@ -902,6 +902,31 @@ extension NativeSheetProfile {
             refusedDateOfBirth: profilePayload["refusedDateOfBirth"] as? String
         )
     }
+
+    /// What of `typed` is sent from an editor that opened with this profile: the fields
+    /// that are others by then, and unchanged those that were refused. That can have been
+    /// while it was open, as the profile `now` tells. Typed back to what the server has,
+    /// refused words are sent too, which lets go of them.
+    func changes(_ typed: [String: String], now: NativeSheetProfile) -> [String: String] {
+        let held = [
+            "name": displayName,
+            "bio": bio,
+            "gender": gender.trimmingCharacters(in: .whitespacesAndNewlines),
+            "dateOfBirth": dateOfBirth?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+        ]
+        return typed.filter { field, value in
+            value != held[field] || refused[field] != nil || now.refused[field] != nil
+        }
+    }
+
+    private var refused: [String: String] {
+        [
+            "name": refusedName,
+            "bio": refusedBio,
+            "gender": refusedGender,
+            "dateOfBirth": refusedDateOfBirth,
+        ].compactMapValues { $0 }
+    }
 }
 
 /// Updates sent for a sheet that is asked for but not up yet. It is presented
