@@ -206,7 +206,11 @@ void main() {
     asking = next();
     hermesServer.askNext('Clean the cache folder');
     final second = await asking;
-    expect(second.messageArgs['summary'], 'Clean the cache folder');
+    // The reason the API server gives, then the command it is about.
+    expect(
+      second.messageArgs['summary'],
+      'Clean the cache folder\n\nrm -rf build',
+    );
     expect(second.detail, isNot(contains('heldBack')));
     await pumpEventQueue();
     expect(ui.pending.map((r) => r.requestId), [second.requestId]);

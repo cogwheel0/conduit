@@ -462,6 +462,9 @@ final class UiRequestsService implements UiRequestPort {
   /// ([sentOrHeldBack]). [last]: what became of the last answer otherwise.
   Future<String?> askHermesApproval({
     required String summary,
+    // How many characters it leaves out.
+    int summaryHidden = 0,
+    bool summaryPartHidden = false,
     required List<String> choices,
     Map<String, dynamic>? cost,
     String? approvalKind,
@@ -479,6 +482,8 @@ final class UiRequestsService implements UiRequestPort {
         'chatId': ?chatId,
         'choices': choices,
         'cost': ?cost,
+        if (summaryHidden > 0) 'summaryHidden': summaryHidden,
+        if (summaryPartHidden) 'summaryPartHidden': true,
         'approvalKind': ?approvalKind,
         'access': ?access,
         'heldBack': ?heldBack,
@@ -502,6 +507,9 @@ final class UiRequestsService implements UiRequestPort {
   Future<String?> askAppHermesApproval({
     required String chatId,
     required String summary,
+    // How many characters it leaves out.
+    int summaryHidden = 0,
+    bool summaryPartHidden = false,
     required List<String> choices,
     Map<String, dynamic>? cost,
     String? approvalKind,
@@ -518,6 +526,8 @@ final class UiRequestsService implements UiRequestPort {
       detail: <String, dynamic>{
         'choices': choices,
         'cost': ?cost,
+        if (summaryHidden > 0) 'summaryHidden': summaryHidden,
+        if (summaryPartHidden) 'summaryPartHidden': true,
         'approvalKind': ?approvalKind,
         'access': ?access,
         'heldBack': ?heldBack,

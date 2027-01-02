@@ -508,6 +508,51 @@ pub fn sandbox_wording(
     (detail, note)
 }
 
+/// What the chips of a paid tool show: its price, and what the chat has spent of
+/// its limit and where.
+fn cost_words(cost: &HermesCost, l10n: &L10n) -> (Option<String>, Option<String>) {
+    let price = cost.price.as_ref().map(|price| {
+        let shown = if cost.approximate {
+            format!("\u{2248} {price}")
+        } else {
+            price.clone()
+        };
+        with_more(shown, cost.note.as_deref(), " \u{b7} ")
+    });
+    let spend =
+        spend_words(cost, l10n).map(|spend| with_more(spend, cost.server.as_deref(), " \u{b7} "));
+    (price, spend)
+}
+
+/// The same, as it is spoken: nothing the chips show is left out.
+fn cost_label(cost: &HermesCost, l10n: &L10n) -> String {
+    let price = cost.price.as_ref().map(|price| {
+        l10n.hermes_approval_cost(&with_more(price.clone(), cost.note.as_deref(), ", "))
+    });
+    let spend = spend_words(cost, l10n).map(|spend| with_more(spend, cost.server.as_deref(), ", "));
+    price
+        .into_iter()
+        .chain(spend)
+        .collect::<Vec<_>>()
+        .join(". ")
+}
+
+fn with_more(words: String, more: Option<&str>, between: &str) -> String {
+    match more {
+        Some(more) => format!("{words}{between}{more}"),
+        None => words,
+    }
+}
+
+fn spend_words(cost: &HermesCost, l10n: &L10n) -> Option<String> {
+    match (&cost.spent, &cost.limit) {
+        (Some(spent), Some(limit)) => Some(l10n.hermes_approval_spent_of_limit(spent, limit)),
+        (Some(spent), None) => Some(l10n.hermes_approval_spent(spent)),
+        (None, Some(limit)) => Some(l10n.hermes_approval_spend_limit(limit)),
+        (None, None) => None,
+    }
+}
+
 /// A paid tool's price and the chat's spend so far, as chips, with a
 /// warning line when the call goes past the chat's limit.
 pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
@@ -531,23 +576,7 @@ pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
             .child(SharedString::from(text))
     };
     let neutral = with_alpha(r.text, if t.dark { 0.12 } else { 0.06 });
-    let spend = match (&cost.spent, &cost.limit) {
-        (Some(spent), Some(limit)) => Some(l10n.hermes_approval_spent_of_limit(spent, limit)),
-        (Some(spent), None) => Some(l10n.hermes_approval_spent(spent)),
-        (None, Some(limit)) => Some(l10n.hermes_approval_spend_limit(limit)),
-        (None, None) => None,
-    };
-    let price = cost.price.as_ref().map(|price| {
-        let shown = if cost.approximate {
-            format!("\u{2248} {price}")
-        } else {
-            price.clone()
-        };
-        match &cost.note {
-            Some(note) => format!("{shown} \u{b7} {note}"),
-            None => shown,
-        }
-    });
+    let (price, spend) = cost_words(cost, l10n);
     div()
         .flex()
         .flex_col()
@@ -556,16 +585,7 @@ pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
             div()
                 .id("hermes-cost")
                 .role(Role::Group)
-                .aria_label(SharedString::from(
-                    [
-                        cost.price.as_ref().map(|p| l10n.hermes_approval_cost(p)),
-                        spend.clone(),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(". "),
-                ))
+                .aria_label(SharedString::from(cost_label(cost, l10n)))
                 .flex()
                 .flex_wrap()
                 .gap(px(6.))
@@ -573,16 +593,12 @@ pub fn cost_chips(cost: &HermesCost, l10n: &L10n, cx: &App) -> AnyElement {
                     d.child(chip(IconName::Zap, price, r.text, neutral))
                 })
                 .when_some(spend, |d, spend| {
-                    let text = match &cost.server {
-                        Some(server) => format!("{spend} \u{b7} {server}"),
-                        None => spend,
-                    };
                     let (color, fill) = if cost.over_limit {
                         (r.text, with_alpha(r.text, 0.08))
                     } else {
                         (r.text_subtle, neutral)
                     };
-                    d.child(chip(IconName::Database, text, color, fill))
+                    d.child(chip(IconName::Database, spend, color, fill))
                 }),
         )
         .when(cost.over_limit, |d| {
@@ -711,6 +727,29 @@ mod tests {
                 "{summary} {target:?} {choices:?}"
             );
         }
+    }
+
+    /// The chips are spoken with all they show: the note and the server, too.
+    #[test]
+    fn a_price_is_spoken_whole() {
+        let l = L10n::new("en");
+        let cost = HermesCost {
+            price: Some("5 credits".into()),
+            approximate: true,
+            note: Some("per image".into()),
+            spent: None,
+            limit: Some("50 credits".into()),
+            server: Some("demo_shop".into()),
+            over_limit: false,
+        };
+        assert_eq!(
+            cost_label(&cost, &l),
+            format!(
+                "{}. {}, demo_shop",
+                l.hermes_approval_cost("5 credits, per image"),
+                l.hermes_approval_spend_limit("50 credits")
+            )
+        );
     }
 
     /// The core's shared cases (`hermes_clarify_answers.json`, the core's

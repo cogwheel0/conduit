@@ -6,9 +6,6 @@ import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../shared/theme/theme_extensions.dart';
 
-export 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart'
-    show hermesApprovalPresentation;
-
 /// The price of a paid MCP tool call and what the chat spent so far, as
 /// compact chips, plus a warning when the call passes the spend limit.
 class HermesApprovalCostChips extends StatelessWidget {

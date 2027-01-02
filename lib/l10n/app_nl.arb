@@ -3675,6 +3675,8 @@
   "hermesApprovalAlwaysSiteNote": "‘Altijd toestaan’ voegt deze site toe aan de toegestane sites van het profiel. Hermes vraagt er in geen enkele chat meer om.",
   "hermesApprovalAccessReadOnly": "Alleen lezen",
   "hermesApprovalAccessReadWrite": "Lezen en schrijven",
+  "hermesApprovalRestNotShown": "{count, plural, =1{Ongeveer 1 teken meer wordt hier niet getoond.} other{Ongeveer {count} tekens meer worden hier niet getoond.}}",
+  "hermesApprovalPartHidden": "Een deel is verborgen, omdat er een wachtwoord of sleutel in kan staan.",
   "hermesClarificationTitle": "Hermes heeft verduidelijking nodig",
   "hermesSudoTitle": "Hermes heeft sudo-toegang nodig",
   "hermesSecretTitle": "Hermes heeft een geheim nodig",

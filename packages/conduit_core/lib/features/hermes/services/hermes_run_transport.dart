@@ -11,6 +11,7 @@ import 'package:conduit_core/features/chat/views/chat_status_display.dart'
     show ChatStatusPhrase, kHermesRunQueuedAction;
 import 'package:conduit_core/l10n/core_strings.dart';
 import 'package:conduit_core/features/chat/services/answer_failure_rules.dart';
+import 'package:conduit_core/features/hermes/services/hermes_command_redaction.dart';
 import 'package:conduit_core/features/hermes/services/hermes_desktop_api_service.dart'
     show hermesSentSecrets, hermesSignedOut;
 import 'package:conduit_core/features/hermes/services/hermes_answer_errors.dart';
@@ -57,7 +58,16 @@ const String kHermesResponsesMode = 'responses';
 const int kMaxHermesProviderErrorCharacters = 512;
 const int kMaxHermesToolNameCharacters = 80;
 const int kMaxHermesStatusDetailCharacters = 120;
-const int kMaxHermesApprovalSummaryCharacters = 512;
+
+/// The longest approval text a card shows and the pending store keeps. Hermes
+/// never shortens a command it asks about, and somebody has to read what they
+/// allow: this only keeps a server from filling memory and the saved record
+/// (`kMaxHermesPendingDecisionCharacters`). What is left out is counted
+/// ([HermesApprovalText]).
+const int kMaxHermesApprovalSummaryCharacters = 16384;
+
+/// The longest text of a question, a password's or a set-up's prompt.
+const int kMaxHermesDecisionCharacters = 512;
 const int _maxHermesRecoveryStatusCharacters = 64;
 
 /// Shown while a run Hermes saved during a restart waits for it to return: a
@@ -2086,29 +2096,37 @@ void _handleEvent(
       // A sandbox's folder or site: the summary names it exactly, and is
       // final (a sanitizer would fold its spaces), and holds no price.
       final target = hermesApprovalTarget(raw);
-      final safeSummary = target != null
-          ? hermesSandboxApprovalSummary(raw, sensitiveValues: sensitiveValues)
-          : summary == null
-          ? null
-          : _sanitizeHermesApprovalSummary(
+      final shownText = target != null
+          ? hermesSandboxApprovalText(raw, sensitiveValues: sensitiveValues)
+          : hermesCommandApprovalText(
               summary,
+              command: raw['command'],
               sensitiveValues: sensitiveValues,
             );
+      final safeSummary = shownText?.text;
+      // All a server with the chat on it is told of the command.
+      final reason = target != null
+          ? null
+          : hermesApprovalReason(
+              summary,
+              command: raw['command'],
+              sensitiveValues: sensitiveValues,
+            )?.text;
       final safeChoices = _boundedHermesDecisionChoices(
         choices.isEmpty ? raw['choices'] : choices,
       );
       // A paid MCP tool states its price in the approval's command; a REST
-      // card shows the description instead, so the price is kept apart.
+      // card shows the description first, so the price is kept apart.
       final command = raw['command'];
       final cost = target != null
           ? null
           : parseHermesApprovalCost([
               safeSummary,
               if (command is String)
-                _sanitizeHermesApprovalSummary(
+                _sanitizeHermesApprovalText(
                   command,
                   sensitiveValues: sensitiveValues,
-                ),
+                )?.text,
             ]);
       updateMessage((m) {
         final meta = Map<String, dynamic>.from(m.metadata ?? const {});
@@ -2120,6 +2138,9 @@ void _handleEvent(
           'runId': safeRunId,
           'storedSessionId': ?safeStoredSessionId,
           'summary': ?safeSummary,
+          if (shownText case final shown? when shown.hidden > 0)
+            'summaryHidden': shown.hidden,
+          'reason': ?reason,
           if (safeChoices.isNotEmpty) 'choices': safeChoices,
           'executionGeneration': ?executionGeneration,
           if (cost != null) 'cost': cost.toJson(),
@@ -2194,7 +2215,7 @@ void _handleEvent(
       }
       final safePrompt = prompt == null
           ? null
-          : _sanitizeHermesApprovalSummary(
+          : _sanitizeHermesDecisionText(
               prompt,
               sensitiveValues: sensitiveValues,
             );
@@ -2312,58 +2333,6 @@ String? _sanitizeHermesStatusDetail(
   );
   if (safe == 'Hermes run failed.' || safe == '[REDACTED]') return null;
   return safe;
-}
-
-/// A clarify payload's questions, stored as [HermesClarifyQuestion.toJson]
-/// with sensitive values redacted from what the card shows.
-List<Map<String, Object?>> _safeHermesClarifyQuestions(
-  Map<String, dynamic> raw, {
-  required Iterable<String> sensitiveValues,
-}) {
-  String? safe(String? text) => text == null
-      ? null
-      : _sanitizeHermesApprovalSummary(text, sensitiveValues: sensitiveValues);
-  // Redacted whole before the form is parsed: the parser shortens long
-  // text, and a secret cut in two could no longer be matched.
-  Object? whole(Object? text) => text is String ? safe(text) : text;
-  final questions = raw['questions'];
-  final answers = raw['answers'];
-  final redacted = <Object?, Object?>{
-    ...raw,
-    'question': whole(raw['question']),
-    'prompt': whole(raw['prompt']),
-    if (questions is List)
-      'questions': [
-        for (final question in questions.take(kMaxHermesClarifyQuestions))
-          question is Map
-              ? {...question, 'question': whole(question['question'])}
-              : question,
-      ],
-    if (answers is Map)
-      'answers': {
-        for (final MapEntry(:key, :value) in answers.entries.take(
-          kMaxHermesClarifyQuestions * 4,
-        ))
-          key: whole(value),
-      },
-  };
-  return [
-    for (final question in hermesClarifyQuestionsFromPayload(redacted))
-      if (safe(question.text) case final String text)
-        HermesClarifyQuestion(
-          id: question.id,
-          text: text,
-          // An answer is sent as the choice reads: one the card would cut,
-          // fold or redact is left out rather than sent altered.
-          choices: [
-            for (final choice in question.choices)
-              if (safe(choice) == choice) choice,
-          ],
-          multiSelect: question.multiSelect,
-          locked: question.locked,
-          lockedAnswer: safe(question.lockedAnswer),
-        ).toJson(),
-  ];
 }
 
 List<String> _boundedHermesDecisionChoices(Object? value) {

@@ -658,7 +658,7 @@ void main() {
       check(again.detail).containsKey('heldBack');
 
       hermesServer.askNext('Clean the cache folder');
-      final next = await about('Clean the cache folder');
+      final next = await about('Clean the cache folder\n\nrm -rf build');
       check(next.detail).not((it) => it.containsKey('heldBack'));
       await settled(again.requestId);
 

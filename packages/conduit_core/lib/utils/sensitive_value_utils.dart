@@ -33,6 +33,28 @@ String redactCredentialLabels(
   return safe;
 }
 
+/// Common credential labels and their values, also of a credential that was not
+/// configured. A quoted key (`"password": ...`) counts, and a quoted value goes
+/// whole, spaces and all.
+RegExp credentialAssignment({required bool keepLines}) {
+  final space = keepLines ? r'[ \t]' : r'\s';
+  return RegExp(
+    r'\b(api[-_ ]?key|access[-_ ]?token|password|secret|session[-_ ]?key)'
+    r'''\b(["']?)'''
+    '($space*)[:=]($space*(?:bearer$space+)?)'
+    // A quoted value ends at its closing quote, not an escaped one.
+    r'''(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)''',
+    caseSensitive: false,
+  );
+}
+
+/// What stands from [start] to [end] becomes [written], which ends with the
+/// marker and can start with the label as it was.
+typedef CredentialSpan = ({int start, int end, String written});
+
+/// The credentials in a text, in order and apart.
+typedef CredentialPass = List<CredentialSpan> Function(String text);
+
 /// [redactCredentialLabels]'s passes, in order: each pattern and what a
 /// match becomes.
 List<(RegExp, String Function(Match))> _credentialLabelPasses({
@@ -63,19 +85,8 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
       (match) =>
           '${match.group(1)}:${gap(match.group(2), match.group(3))}$_redacted',
     ),
-    // Redact common credential labels even when a provider reflects a value
-    // that was not part of the configured credentials. A quoted key
-    // (`"password": ...`) counts, and a quoted value goes whole, spaces and
-    // all.
     (
-      RegExp(
-        r'\b(api[-_ ]?key|access[-_ ]?token|password|secret|session[-_ ]?key)'
-        r'''\b(["']?)'''
-        '($space*)[:=]($space*(?:bearer$space+)?)'
-        // A quoted value ends at its closing quote, not an escaped one.
-        r'''(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)''',
-        caseSensitive: false,
-      ),
+      credentialAssignment(keepLines: keepLines),
       (match) =>
           '${match.group(1)}${match.group(2)}:'
           '${gap(match.group(3), match.group(4))}$_redacted',
@@ -104,7 +115,8 @@ List<(RegExp, String Function(Match))> _credentialLabelPasses({
 /// even when a secret begins inside it; and no marker is ever matched as a
 /// secret or changed, one already in [text] included, so redacting the
 /// result again changes nothing. With no secret in a label, this is `redactCredentialLabels` with each secret
-/// then redacted, character for character. Nothing is cut. Null when
+/// then redacted, character for character. [passes], where given, stand in for
+/// the labels'. Nothing is cut. Null when
 /// [sensitiveValues] exceed their budgets ([sensitiveValuesExceedBudgets]):
 /// the caller fails closed.
 String? redactSecretsAndCredentialLabels(
@@ -112,6 +124,7 @@ String? redactSecretsAndCredentialLabels(
   required Iterable<String> sensitiveValues,
   bool keepLines = false,
   bool keepParagraphs = false,
+  List<CredentialPass>? passes,
 }) {
   if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
   // Where in [text] each character of the working text came from; -1 for a
@@ -121,17 +134,25 @@ String? redactSecretsAndCredentialLabels(
   // word hides it.
   var working = text;
   var origin = List<int>.generate(text.length, (index) => index);
-  for (final (pattern, replace) in _credentialLabelPasses(
-    keepLines: keepLines,
-    keepParagraphs: keepParagraphs,
-  )) {
+  for (final pass
+      in passes ??
+          [
+            for (final (pattern, replace) in _credentialLabelPasses(
+              keepLines: keepLines,
+              keepParagraphs: keepParagraphs,
+            ))
+              (String text) => [
+                for (final match in pattern.allMatches(text))
+                  (start: match.start, end: match.end, written: replace(match)),
+              ],
+          ]) {
     final out = StringBuffer();
     final from = <int>[];
     var last = 0;
-    for (final match in pattern.allMatches(working)) {
+    for (final match in pass(working)) {
       out.write(working.substring(last, match.start));
       from.addAll(origin.sublist(last, match.start));
-      final written = replace(match);
+      final written = match.written;
       out.write(written);
       // The label, up to the marker its value became.
       final label = written.indexOf(_redacted);

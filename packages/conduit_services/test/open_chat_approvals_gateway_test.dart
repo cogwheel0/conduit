@@ -250,7 +250,8 @@ void main() {
               'runId': 'run-1',
               'state': 'pending',
               'storedSessionId': 'stored-1',
-              'summary': '/srv/garden/shed',
+              'summary': '/srv/[REDACTED]/shed',
+              'summaryHidden': 4321,
               'approvalKind': 'access',
               'access': 'read_write',
               'choices': <String>['once', 'session', 'always', 'deny'],
@@ -263,7 +264,9 @@ void main() {
     await hears((e) => requests(e, 1));
     final first = request(0);
     check(first.detail['chatId']).equals(chat.id);
-    check(first.messageArgs['summary']).equals('/srv/garden/shed');
+    check(first.messageArgs['summary']).equals('/srv/[REDACTED]/shed');
+    check(first.detail['summaryHidden']).equals(4321);
+    check(first.detail['summaryPartHidden']).equals(true);
     check(first.detail['approvalKind']).equals('access');
     check(first.detail['access']).equals('read_write');
     check(first.detail['choices'])

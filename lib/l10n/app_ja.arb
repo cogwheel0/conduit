@@ -5519,6 +5519,8 @@
   "hermesApprovalAlwaysSiteNote": "「常に許可」を選ぶと、このサイトがプロファイルの許可済みサイトに追加されます。Hermes はどのチャットでも再び確認しません。",
   "hermesApprovalAccessReadOnly": "読み取りのみ",
   "hermesApprovalAccessReadWrite": "読み取りと書き込み",
+  "hermesApprovalRestNotShown": "残りの約 {count} 文字はここに表示されていません。",
+  "hermesApprovalPartHidden": "パスワードやキーを含む可能性があるため、一部を非表示にしています。",
   "hermesClarificationTitle": "Hermes が確認を求めています",
   "hermesSudoTitle": "Hermes が sudo アクセスを必要としています",
   "hermesSecretTitle": "Hermes がシークレットを必要としています",

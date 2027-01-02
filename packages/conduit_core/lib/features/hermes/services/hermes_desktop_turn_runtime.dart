@@ -365,12 +365,14 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             payload['request_id'] ?? payload['id'],
           );
           if (requestId != null) {
+            final (:text, :hidden) = _approvalText(payload);
             _persistPendingQuietly(
               _rememberPendingDecision(
                 binding,
                 requestId: requestId,
                 kind: HermesPendingDesktopDecisionKind.approval,
-                prompt: _approvalSummary(payload),
+                prompt: text,
+                promptHidden: hidden,
                 choices: _desktopDecisionChoices(payload['choices']),
                 approval: hermesApprovalTarget(payload),
               ),
@@ -378,7 +380,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
             controller.add(
               HermesApprovalRequested(
                 approvalId: requestId,
-                summary: _approvalSummary(payload),
+                summary: text,
                 choices: _desktopDecisionChoices(payload['choices']),
                 raw: payload,
               ),
@@ -1119,14 +1121,6 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     return locked.isEmpty ? '' : '|${locked.join(',')}';
   }
 
-  String? _storedIdForRuntime(String? runtimeId) {
-    if (runtimeId == null) return null;
-    for (final entry in _bindings.entries) {
-      if (entry.value.runtimeId == runtimeId) return entry.value.storedId;
-    }
-    return null;
-  }
-
   /// Saves the decision [event] asks for; resolves to whether that changed
   /// what is saved (a replay of one already saved changes nothing).
   Future<bool> _persistPendingDecisionEvent(HermesDesktopEvent event) async {
@@ -1146,8 +1140,11 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       _ => null,
     };
     if (kind == null) return false;
+    final approval = kind == HermesPendingDesktopDecisionKind.approval
+        ? _approvalText(event.payload)
+        : null;
     final prompt = switch (event.type) {
-      'approval.request' => _approvalSummary(event.payload),
+      'approval.request' => approval?.text,
       'clarify.request' => event.payload['question'],
       'secret.request' => event.payload['prompt'] ?? event.payload['env_var'],
       'mcp.setup.request' => event.payload['reason'] ?? event.payload['server'],
@@ -1161,6 +1158,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       requestId: requestId,
       kind: kind,
       prompt: prompt?.toString(),
+      promptHidden: approval?.hidden ?? 0,
       mcpServer: event.payload['server']?.toString(),
       mcpAction: event.payload['action']?.toString(),
       choices: _desktopDecisionChoices(event.payload['choices']),
@@ -1177,16 +1175,12 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     );
   }
 
-  /// A clarify question's text, or a locked answer, redacted whole before
-  /// the form is parsed, which shortens it.
-  String? _redactClarifyText(String text) =>
-      hermesRedactPendingDecisionText(text, hermesSentSecrets(this));
-
   Future<void> _rememberPendingDecision(
     HermesSessionBinding binding, {
     required String requestId,
     required HermesPendingDesktopDecisionKind kind,
     String? prompt,
+    int promptHidden = 0,
     String? mcpServer,
     String? mcpAction,
     Iterable<Object?> choices = const <Object?>[],
@@ -1201,6 +1195,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     requestId: requestId,
     kind: kind,
     prompt: prompt,
+    promptHidden: promptHidden,
     mcpServer: mcpServer,
     mcpAction: mcpAction,
     choices: choices,

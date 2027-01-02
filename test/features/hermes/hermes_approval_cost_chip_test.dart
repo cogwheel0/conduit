@@ -25,14 +25,14 @@ void main() {
   testWidgets('a paid call shows its price, spend and limit warning', (
     tester,
   ) async {
-    final shown = hermesApprovalPresentation(_overLimit, null);
+    final cost = hermesApprovalCostOf(_overLimit, null);
     final picked = <String>[];
     await tester.pumpWidget(
       _app(
         HermesApprovalCard(
           state: HermesApprovalState.pending,
-          summary: shown.summary,
-          cost: shown.cost,
+          summary: _overLimit,
+          cost: cost,
           // A stale card offering more is still held to once or deny.
           choices: const ['once', 'session', 'always', 'deny'],
           onChoice: picked.add,
@@ -51,9 +51,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.bySemanticsLabel('Estimated cost: 5 credits'), findsOneWidget);
-    // The sentences shown as chips leave the text; the rest stays.
-    expect(find.textContaining('Costs about'), findsNothing);
-    expect(find.textContaining('wants to run.'), findsOneWidget);
+    // The chips stand beside the text, which has it all.
+    expect(find.text(_overLimit), findsOneWidget);
     expect(find.text('Allow Once'), findsOneWidget);
     expect(find.text('Deny'), findsOneWidget);
     expect(find.text('Allow for Session'), findsNothing);
@@ -71,7 +70,7 @@ void main() {
     addTearDown(tester.view.reset);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    final shown = hermesApprovalPresentation(_overLimit, null);
+    final cost = hermesApprovalCostOf(_overLimit, null);
     await tester.pumpWidget(
       _app(
         Align(
@@ -79,8 +78,8 @@ void main() {
           child: HermesApprovalCard(
             state: HermesApprovalState.pending,
             // Longer than the room in any font.
-            summary: '${shown.summary} ' * 10,
-            cost: shown.cost,
+            summary: '$_overLimit ' * 10,
+            cost: cost,
             choices: const ['once', 'deny'],
             onChoice: (_) {},
             onDecision: (_) {},
@@ -113,8 +112,9 @@ void main() {
   });
 
   testWidgets('a REST card shows the price its run kept', (tester) async {
-    final shown = hermesApprovalPresentation(
-      "Server 'mesh-studio' is configured 'trust: untrusted'.",
+    const summary = "Server 'mesh-studio' is configured 'trust: untrusted'.";
+    final cost = hermesApprovalCostOf(
+      summary,
       const HermesApprovalCost(
         cost: '2–5 credits',
         note: 'per image',
@@ -126,8 +126,8 @@ void main() {
       _app(
         HermesApprovalCard(
           state: HermesApprovalState.pending,
-          summary: shown.summary,
-          cost: shown.cost,
+          summary: summary,
+          cost: cost,
           onDecision: (_) {},
         ),
       ),
@@ -143,13 +143,13 @@ void main() {
   });
 
   testWidgets('an ordinary approval shows no chips', (tester) async {
-    final shown = hermesApprovalPresentation('rm -rf build', null);
+    final cost = hermesApprovalCostOf('rm -rf build', null);
     await tester.pumpWidget(
       _app(
         HermesApprovalCard(
           state: HermesApprovalState.pending,
-          summary: shown.summary,
-          cost: shown.cost,
+          summary: 'rm -rf build',
+          cost: cost,
           onDecision: (_) {},
         ),
       ),

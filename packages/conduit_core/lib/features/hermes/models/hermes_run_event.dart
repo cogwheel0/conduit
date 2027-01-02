@@ -134,7 +134,7 @@ final class HermesApprovalRequested extends HermesRunEvent {
 
 /// A command approval's text for its card: the command, else its
 /// description, as sent (the run's approval sanitizer takes it from there).
-/// A folder or site approval's text is `hermesSandboxApprovalSummary`'s.
+/// A folder or site approval's text is `hermesSandboxApprovalText`'s.
 String hermesApprovalSummary(Map<Object?, Object?> payload) {
   String text(Object? value) => value is String ? value.trim() : '';
   final command = text(payload['command']);
@@ -161,6 +161,19 @@ String hermesApprovalSubjectText(
   Iterable<String> sensitiveValues = const [],
   int maxCharacters = kMaxHermesApprovalNameCharacters,
   String? dropSuffix,
+}) => hermesApprovalSubject(
+  name,
+  sensitiveValues: sensitiveValues,
+  maxCharacters: maxCharacters,
+  dropSuffix: dropSuffix,
+).text;
+
+/// [hermesApprovalSubjectText], and how much of the name it leaves out.
+HermesApprovalText hermesApprovalSubject(
+  String name, {
+  Iterable<String> sensitiveValues = const [],
+  int maxCharacters = kMaxHermesApprovalNameCharacters,
+  String? dropSuffix,
 }) {
   // Secrets and labels found on the name itself and replaced as one, so
   // neither parts the other; neither cuts it: the only cut is the marked
@@ -175,28 +188,33 @@ String hermesApprovalSubjectText(
       '[REDACTED]';
   if (dropSuffix != null && redacted.endsWith(dropSuffix)) {
     redacted = redacted.substring(0, redacted.length - dropSuffix.length);
-    if (redacted.trim().isEmpty) return '';
+    if (redacted.trim().isEmpty) return (text: '', hidden: 0);
   }
-  final shown = StringBuffer();
-  for (final rune in redacted.runes) {
-    if (!_hiddenInApprovalName.hasMatch(String.fromCharCode(rune))) {
-      shown.writeCharCode(rune);
-    } else if (rune < 0x20) {
-      shown.writeCharCode(0x2400 + rune);
-    } else if (rune == 0x7F) {
-      shown.writeCharCode(0x2421);
-    } else {
-      final code = rune.toRadixString(16).toUpperCase().padLeft(4, '0');
-      shown.write('\u27E8U+$code\u27E9');
-    }
-  }
-  final text = hermesApprovalBound(shown.toString(), maxCharacters);
-  return text.startsWith(' ') || text.endsWith(' ') ? '"$text"' : text;
+  final (:text, :hidden) = hermesApprovalCut(
+    hermesApprovalVisible(redacted),
+    maxCharacters,
+  );
+  return (
+    text: text.startsWith(' ') || text.endsWith(' ') ? '"$text"' : text,
+    hidden: hidden,
+  );
 }
 
 /// The longest folder or site name an approval card shows, in characters
-/// as shown (a made-visible character counts as its marker).
-const int kMaxHermesApprovalNameCharacters = 240;
+/// as shown (a made-visible character counts as its marker): as long as a
+/// path can be on Linux.
+const int kMaxHermesApprovalNameCharacters = 4096;
+
+/// [text] with each character that does not show made visible: a control as its
+/// symbol, any other as `⟨U+…⟩`. With [keepLines] line breaks and tabs stay.
+String hermesApprovalVisible(String text, {bool keepLines = false}) =>
+    text.replaceAllMapped(_hiddenInApprovalName, (match) {
+      final rune = match[0]!.runes.single;
+      if (keepLines && (rune == 0x0A || rune == 0x09)) return match[0]!;
+      if (rune < 0x20) return String.fromCharCode(0x2400 + rune);
+      if (rune == 0x7F) return '\u2421';
+      return '\u27E8U+${rune.toRadixString(16).toUpperCase().padLeft(4, '0')}\u27E9';
+    });
 
 final _hiddenInApprovalName = RegExp(
   r'[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]|(?! )\p{Zs}',
@@ -205,9 +223,36 @@ final _hiddenInApprovalName = RegExp(
 
 /// [text] cut to at most [limit] characters, marked `…` when cut, and never
 /// inside a `[REDACTED]` or `⟨U+…⟩` marker (cut before it instead).
-String hermesApprovalBound(String text, int limit) {
+String hermesApprovalBound(String text, int limit) =>
+    hermesApprovalCut(text, limit).text;
+
+/// What an approval card shows, and how many characters of it the card leaves
+/// out: it says so, as somebody allows what they can't read in full.
+typedef HermesApprovalText = ({String text, int hidden});
+
+/// Whether a part of [text], as an approval shows it, is hidden: by this app,
+/// or by Hermes, whose marks these are (`agent/redact.py`): `***`, one with its
+/// kind in brackets, or of a longer value its first six characters and its last
+/// four (`abcdef...wxyz`).
+bool hermesApprovalHidesPart(String? text) =>
+    text != null && _hiddenPart.hasMatch(text);
+
+final _hiddenPart = RegExp(
+  r'\[redacted[^\]\n]*\]|«redacted[^»\n]*»|(?<!\*)\*{3}(?!\*)|'
+  // Six characters from the start of a value and its last four. With a space in
+  // them only right after the value's flag or name: words can have dots, too.
+  r'''(?:(?<!\w|\.)(?!["'=:])[^\s"'.]\S{5}|'''
+  r'''(?<=(?:-[\w-]+[ =]|\s-p|\w["']?[=:] ?)["']?)[\s\S]{6})\.\.\.'''
+  // Nor do the dots a word ends with count, as in `"Building..."`.
+  r'''(?!["']|\\n)[\s\S]{4}(?!(?<=\w)\.?\w)''',
+  caseSensitive: false,
+);
+
+/// [hermesApprovalBound], and how much it cuts off.
+HermesApprovalText hermesApprovalCut(String text, int limit) {
+  final length = text.runes.length;
+  if (length <= limit) return (text: text, hidden: 0);
   final runes = text.runes;
-  if (runes.length <= limit) return text;
   var head = String.fromCharCodes(runes.take(limit - 1));
   for (final open in const ['[', '\u27E8']) {
     final at = head.lastIndexOf(open);
@@ -216,7 +261,7 @@ String hermesApprovalBound(String text, int limit) {
       head = head.substring(0, at);
     }
   }
-  return '$head…';
+  return (text: '$head…', hidden: length - head.runes.length);
 }
 
 final _approvalMarker = RegExp(r'\[REDACTED\]|\u27E8U\+[0-9A-F]{4,6}\u27E9');

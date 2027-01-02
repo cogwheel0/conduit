@@ -1110,6 +1110,8 @@ impl ApprovalsView {
             }
             Card::Hermes {
                 summary,
+                hidden,
+                part_hidden,
                 choices,
                 cost,
                 target,
@@ -1143,6 +1145,18 @@ impl ApprovalsView {
                 )
                 .tile(IconName::Bot);
                 let card = note.into_iter().fold(card, ApprovalCard::note);
+                let left_out: Vec<String> = [
+                    part_hidden.then(|| l10n.hermes_approval_part_hidden()),
+                    (hidden > 0).then(|| l10n.hermes_approval_rest_not_shown(hidden)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                let card = if left_out.is_empty() {
+                    card
+                } else {
+                    card.left_out(left_out.join("\n"))
+                };
                 // A paid tool: what it costs, and what the chat has spent.
                 let card = match cost {
                     Some(cost) => card.body(hermes_cards::cost_chips(&cost, l10n, cx)),

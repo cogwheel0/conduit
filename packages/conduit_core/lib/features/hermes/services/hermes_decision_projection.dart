@@ -26,6 +26,7 @@ List<ChatMessage> hermesPendingDesktopDecisionMessages(
               'runId': record.runtimeId,
               'storedSessionId': record.storedSessionId,
               'summary': ?record.prompt,
+              if (record.promptHidden > 0) 'summaryHidden': record.promptHidden,
               if (record.choices.isNotEmpty) 'choices': record.choices,
               'approvalKind': ?record.approvalKind,
               'access': ?record.access,

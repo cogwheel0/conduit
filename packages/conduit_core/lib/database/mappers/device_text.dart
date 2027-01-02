@@ -5,6 +5,8 @@ import '../../features/direct_connections/services/direct_local_document_service
     show kDirectDocumentTextKey;
 import '../../features/direct_connections/services/openrouter_file_annotations.dart'
     show kOpenRouterFileAnnotationsMetadataKey;
+import '../../features/hermes/models/hermes_run_event.dart'
+    show hermesApprovalBound;
 import '../../models/answer_failure.dart' show withoutAnswerFailures;
 import '../../models/chat_comparison.dart' show kRecoveryMarks;
 import '../../models/chat_message.dart' show ChatMessage;
@@ -12,6 +14,61 @@ import '../../models/chat_message.dart' show ChatMessage;
 /// The text of a Hermes document in its file entry, in chats from before
 /// Hermes files stayed in Hermes chats.
 const String _hermesDocumentTextKey = 'hermes_extracted_text';
+
+/// A message's Hermes approval, in its `metadata` (`kHermesApprovalMeta`).
+const String _approvalKey = 'hermesApproval';
+
+/// On a server's copy of an approval: its `summary` is not all of it.
+const String kHermesApprovalSummaryCutKey = 'summaryCut';
+
+/// What an approval says for this device's card alone.
+const Set<String> _approvalTextKeys = {'summary', 'summaryHidden', 'reason'};
+
+/// [approval] as a server is told of it: what Hermes said of the command where
+/// it said something, else its beginning. The command can be long, and is for
+/// who is asked to allow it here. A name cut in `subject` alone is not marked:
+/// the card reads `summary`.
+Map<dynamic, dynamic> _approvalAsSent(Map<dynamic, dynamic> approval) {
+  final said = approval['reason'] ?? approval['summary'];
+  final sent = said is String ? hermesApprovalBound(said, 512) : null;
+  final subject = approval['subject'];
+  final named = subject is String ? hermesApprovalBound(subject, 240) : subject;
+  if (sent == approval['summary'] && named == subject) return approval;
+  return {
+    for (final MapEntry(:key, :value) in approval.entries)
+      if (!_approvalTextKeys.contains(key)) '$key': value,
+    'subject': ?named,
+    'summary': ?sent,
+    if (sent != approval['summary']) kHermesApprovalSummaryCutKey: true,
+  };
+}
+
+/// [incoming], a message's metadata, with the text of its approval that only
+/// [earlier], the copy it replaces, has in full.
+Map<String, dynamic> _withApprovalOf(
+  Map<String, dynamic> incoming,
+  Map<dynamic, dynamic> earlier,
+) {
+  final approval = incoming[_approvalKey];
+  final known = earlier[_approvalKey];
+  if (approval is! Map ||
+      approval[kHermesApprovalSummaryCutKey] != true ||
+      known is! Map ||
+      known[kHermesApprovalSummaryCutKey] == true ||
+      known['approvalId'] != approval['approvalId'] ||
+      known['runId'] != approval['runId']) {
+    return incoming;
+  }
+  return {
+    ...incoming,
+    _approvalKey: {
+      for (final MapEntry(:key, :value) in approval.entries)
+        if (key != kHermesApprovalSummaryCutKey) '$key': value,
+      'subject': ?known['subject'],
+      for (final key in _approvalTextKeys) key: ?known[key],
+    },
+  };
+}
 
 const Set<String> _fileTextKeys = {
   kDirectDocumentTextKey,
@@ -23,9 +80,10 @@ const Set<String> _fileTextKeys = {
 const Set<String> _deviceSources = {'direct_local', 'hermes_local'};
 
 /// [json], anything sent to an Open WebUI server, without the text this device
-/// read from a document, nor a provider's reading of a PDF. The user gave
-/// those to a model, not to the server, and no other device can use them. They
-/// stay in the stored row ([withStoredDeviceText]). Taken only from the
+/// read from a document, a provider's reading of a PDF, and most of a command
+/// Hermes asks about. The user gave the first two to a model, not to the
+/// server, and no other device can use them. They stay in the stored row
+/// ([withStoredDeviceText]). Taken only from the
 /// entries of a `files` list and from a `metadata`. [json] itself is not
 /// changed, and is returned when it holds none.
 Object? withoutDeviceText(Object? json) =>
@@ -65,6 +123,14 @@ Object? _without(Object? json, Set<String> metadataKeys) {
         metadataKeys.any(kept.containsKey)) {
       kept = _withoutKeys(kept, metadataKeys);
     }
+    if (key == 'metadata' && kept is Map) {
+      if (kept[_approvalKey] case final Map approval) {
+        final sent = _approvalAsSent(approval);
+        if (!identical(sent, approval)) {
+          kept = {..._withoutKeys(kept, const {}), _approvalKey: sent};
+        }
+      }
+    }
     if (identical(kept, value)) continue;
     next ??= _withoutKeys(json, const {});
     next['$key'] = kept;
@@ -99,6 +165,7 @@ Map<String, dynamic> withStoredDeviceText(
   // Most rows have neither; those are not decoded.
   if (stored == null ||
       !(_fileTextKeys.any((key) => stored.contains('"$key"')) ||
+          stored.contains('"$_approvalKey"') ||
           fromServer &&
               stored.contains('"$kOpenRouterFileAnnotationsMetadataKey"'))) {
     return incoming;
@@ -142,8 +209,17 @@ Map<String, dynamic> _withTextOf(
   )) {
     result['files'] = [for (final file in files) _withText(file, known)];
   }
+  if ((incoming['metadata'], earlier['metadata']) case (
+    final Map metadata,
+    final Map known,
+  ) when metadata.containsKey(_approvalKey)) {
+    result['metadata'] = _withApprovalOf(
+      metadata.map((key, value) => MapEntry('$key', value)),
+      known,
+    );
+  }
   if (fromServer) {
-    final metadata = incoming['metadata'];
+    final metadata = result['metadata'];
     final known = earlier['metadata'];
     final reading = known is Map
         ? known[kOpenRouterFileAnnotationsMetadataKey]

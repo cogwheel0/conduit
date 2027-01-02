@@ -10,6 +10,11 @@ import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/hermes/models/hermes_connection_profile.dart';
 import 'package:conduit_core/features/hermes/services/hermes_identifier.dart';
+import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
+    show
+        hermesCommandApprovalText,
+        kMaxHermesApprovalSummaryCharacters,
+        kMaxHermesDecisionCharacters;
 
 enum HermesPendingDesktopDecisionKind {
   approval,
@@ -28,6 +33,7 @@ final class HermesPendingDesktopDecision {
     required this.kind,
     required this.expiresAt,
     this.prompt,
+    this.promptHidden = 0,
     this.mcpServer,
     this.mcpAction,
     this.choices = const <String>[],
@@ -46,6 +52,9 @@ final class HermesPendingDesktopDecision {
   final HermesPendingDesktopDecisionKind kind;
   final DateTime expiresAt;
   final String? prompt;
+
+  /// How many characters of an approval [prompt] leaves out.
+  final int promptHidden;
   final String? mcpServer;
   final String? mcpAction;
   final List<String> choices;
@@ -95,6 +104,8 @@ final class HermesPendingDesktopDecision {
     'kind': kind.name,
     'expires_at': expiresAt.toUtc().toIso8601String(),
     if (prompt != null) 'prompt': prompt,
+    if (kind == HermesPendingDesktopDecisionKind.approval)
+      'prompt_hidden': promptHidden,
     if (mcpServer != null) 'mcp_server': mcpServer,
     if (mcpAction != null) 'mcp_action': mcpAction,
     if (choices.isNotEmpty) 'choices': choices,
@@ -140,7 +151,8 @@ final class HermesPendingDesktopDecision {
           requestId.contains('/')) {
         return null;
       }
-      final prompt = value['prompt'];
+      final isApproval = kind == HermesPendingDesktopDecisionKind.approval;
+      final hidden = value['prompt_hidden'];
       final mcpServer = validateHermesBoundedString(
         value['mcp_server'],
         maxCharacters: 128,
@@ -156,14 +168,29 @@ final class HermesPendingDesktopDecision {
         requestId: requestId,
         kind: kind,
         expiresAt: expiresAt,
-        // The bound the sanitizer keeps (512 scalars, so up to 1024 UTF-16
-        // units): a prompt read back is the prompt saved.
-        prompt:
-            prompt is String &&
-                prompt.length <= 1024 &&
-                prompt.runes.length <= 512
-            ? prompt
-            : null,
+        prompt: switch (value['prompt']) {
+          // Builds before `prompt_hidden` cut a command here without a word, and
+          // a space at the cut went too. Hermes tells of it again, whole, once
+          // the chat is open.
+          final String prompt
+              when isApproval &&
+                  hidden == null &&
+                  prompt.runes.length >= kMaxHermesDecisionCharacters - 1 &&
+                  !prompt.endsWith('…') =>
+            '$prompt…',
+          // The bound the sanitizer keeps, in scalars of up to two UTF-16
+          // units: a prompt read back is the prompt saved.
+          final String prompt
+              when _isWithin(
+                prompt,
+                isApproval
+                    ? kMaxHermesApprovalSummaryCharacters
+                    : kMaxHermesDecisionCharacters,
+              ) =>
+            prompt,
+          _ => null,
+        },
+        promptHidden: isApproval && hidden is int && hidden > 0 ? hidden : 0,
         mcpServer: mcpServer,
         mcpAction: mcpAction,
         choices: choices,
@@ -208,10 +235,14 @@ final class HermesPendingDesktopDecision {
   }
 }
 
+bool _isWithin(String text, int scalars) =>
+    text.length <= 2 * scalars && text.runes.length <= scalars;
+
 /// The longest stored record: a clarify form's questions and choices. Six
 /// questions of a text, six choices and an answer, each at most 512 scalars
 /// of up to two UTF-16 units, come to about 49,000 before JSON adds keys and
-/// escapes.
+/// escapes. An approval's text ([kMaxHermesApprovalSummaryCharacters]) comes to
+/// about 33,000, doubled at most where JSON escapes it.
 const int kMaxHermesPendingDecisionCharacters = 131072;
 
 /// Restart-safe presentation state only. Sensitive answers are deliberately
@@ -235,6 +266,8 @@ final class HermesPendingDecisionStore {
     required String requestId,
     required HermesPendingDesktopDecisionKind kind,
     String? prompt,
+    // What a folder's or site's text, cut already, leaves out.
+    int promptHidden = 0,
     String? mcpServer,
     String? mcpAction,
     Iterable<Object?> choices = const <Object?>[],
@@ -288,6 +321,13 @@ final class HermesPendingDecisionStore {
             HermesPendingDesktopDecisionKind.clarification
         ? _sanitizeQuestions(questions, sensitiveValues)
         : const <HermesClarifyQuestion>[];
+    // A folder's or site's name is kept exactly (its text was made safe to
+    // show already); the command's sanitizer would fold its spaces.
+    final approvalText = kind != HermesPendingDesktopDecisionKind.approval
+        ? null
+        : approval != null
+        ? _exactPrompt(prompt, promptHidden, sensitiveValues)
+        : _commandPrompt(prompt, sensitiveValues);
     final record = HermesPendingDesktopDecision(
       origin: origin,
       storedSessionId: stored,
@@ -299,12 +339,10 @@ final class HermesPendingDecisionStore {
       // update can never silently drop a bot chat back to the connection.
       profile: profile ?? previous?.profile,
       connectionId: connectionId,
-      // A folder's or site's name is kept exactly (its text was made safe
-      // to show already); the sanitizer would fold its spaces.
-      prompt:
-          approval != null && kind == HermesPendingDesktopDecisionKind.approval
-          ? _exactPrompt(prompt, sensitiveValues)
+      prompt: kind == HermesPendingDesktopDecisionKind.approval
+          ? approvalText?.text
           : _sanitizePrompt(prompt, sensitiveValues),
+      promptHidden: approvalText?.hidden ?? 0,
       approvalKind: kind == HermesPendingDesktopDecisionKind.approval
           ? approval?.kind
           : null,
@@ -423,6 +461,7 @@ final class HermesPendingDecisionStore {
               kind: record.kind,
               expiresAt: record.expiresAt,
               prompt: record.prompt,
+              promptHidden: record.promptHidden,
               mcpServer: record.mcpServer,
               mcpAction: record.mcpAction,
               choices: record.choices,
@@ -554,6 +593,13 @@ List<HermesClarifyQuestion> _sanitizeQuestions(
   return List.unmodifiable(result);
 }
 
+/// A lone surrogate is stored as a six-character escape: it becomes the
+/// replacement character, so a field's budget holds in JSON too.
+String _withoutLoneSurrogates(String text) => String.fromCharCodes([
+  for (final rune in text.runes)
+    rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
+]);
+
 /// [text] as a saved decision keeps it: [sensitiveValues] and credentials
 /// redacted from the whole of it, then bounded. Null when nothing is left.
 String? hermesRedactPendingDecisionText(
@@ -573,7 +619,7 @@ String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
   var safe = redactSensitiveValuesInUnicodePrefix(
     value,
     sensitiveValues: secrets,
-    maxVisibleScalars: 512,
+    maxVisibleScalars: kMaxHermesDecisionCharacters,
   );
   // A whole Authorization or Cookie value goes, scheme and all, as do quoted
   // and Bearer credentials.
@@ -585,24 +631,40 @@ String? _sanitizePrompt(String? value, Iterable<String> sensitiveValues) {
       .replaceAll(RegExp(r'[\u0000-\u001F\u007F-\u009F]'), ' ')
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
-  // A lone surrogate is stored as a six-character escape: it becomes the
-  // replacement character, so the field's budget holds in JSON too.
-  safe = String.fromCharCodes([
-    for (final rune in safe.runes)
-      rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
-  ]);
+  safe = _withoutLoneSurrogates(safe);
   // A marker can outgrow what it replaced: the field keeps its budget, so a
   // record stays within what is read back.
   final scalars = safe.runes;
-  if (scalars.length > 512) {
-    safe = String.fromCharCodes(scalars.take(512)).trim();
+  if (scalars.length > kMaxHermesDecisionCharacters) {
+    safe = String.fromCharCodes(
+      scalars.take(kMaxHermesDecisionCharacters),
+    ).trim();
   }
   return safe.isEmpty ? null : safe;
 }
 
-/// A sandbox approval's text, as `hermesSandboxApprovalSummary` made it, with the
+/// A command approval's text as its card shows it.
+HermesApprovalText? _commandPrompt(
+  String? value,
+  Iterable<String> sensitiveValues,
+) {
+  final shown = hermesCommandApprovalText(
+    value,
+    sensitiveValues: sensitiveValues,
+  );
+  return shown == null
+      ? null
+      : (text: _withoutLoneSurrogates(shown.text), hidden: shown.hidden);
+}
+
+/// A sandbox approval's text, as `hermesSandboxApprovalText` made it, with the
 /// connection's secrets redacted and the stored bound kept; never folded.
-String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
+/// [hidden] is what it left out already.
+HermesApprovalText? _exactPrompt(
+  String? value,
+  int hidden,
+  Iterable<String> sensitiveValues,
+) {
   if (value == null || value.trim().isEmpty) return null;
   if (sensitiveValuesExceedBudgets(sensitiveValues)) return null;
   final secrets = sensitiveValues.where((secret) => secret.isNotEmpty);
@@ -619,11 +681,9 @@ String? _exactPrompt(String? value, Iterable<String> sensitiveValues) {
   ].join('[REDACTED]');
   // Replacement markers can outgrow what they replaced: the stored bound is
   // kept after them, as it is read back.
-  return hermesApprovalBound(
-    String.fromCharCodes([
-      for (final rune in safe.runes)
-        rune >= 0xD800 && rune <= 0xDFFF ? 0xFFFD : rune,
-    ]),
-    512,
+  final cut = hermesApprovalCut(
+    _withoutLoneSurrogates(safe),
+    kMaxHermesApprovalSummaryCharacters,
   );
+  return (text: cut.text, hidden: hidden + cut.hidden);
 }

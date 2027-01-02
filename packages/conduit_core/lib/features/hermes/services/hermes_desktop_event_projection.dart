@@ -254,12 +254,25 @@ extension _HermesApprovalText on HermesDesktopApiService {
   /// An approval's text for its card and its saved record: a folder or site
   /// approval's final text, with the connection's secrets redacted before it
   /// is cut; a command approval's command, which the run sanitizes.
-  String _approvalSummary(Map<Object?, Object?> payload) =>
-      hermesSandboxApprovalSummary(
+  HermesApprovalText _approvalText(Map<Object?, Object?> payload) =>
+      hermesSandboxApprovalText(
         payload,
         sensitiveValues: hermesSentSecrets(this),
       ) ??
-      hermesApprovalSummary(payload);
+      (text: hermesApprovalSummary(payload), hidden: 0);
+
+  String? _storedIdForRuntime(String? runtimeId) {
+    if (runtimeId == null) return null;
+    for (final entry in _bindings.entries) {
+      if (entry.value.runtimeId == runtimeId) return entry.value.storedId;
+    }
+    return null;
+  }
+
+  /// A clarify question's text, or a locked answer, redacted whole before
+  /// the form is parsed, which shortens it.
+  String? _redactClarifyText(String text) =>
+      hermesRedactPendingDecisionText(text, hermesSentSecrets(this));
 }
 
 /// Writes a pending decision down without waiting for it. The store refuses

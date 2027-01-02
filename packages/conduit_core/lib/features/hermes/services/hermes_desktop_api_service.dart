@@ -57,7 +57,7 @@ import 'package:conduit_core/features/hermes/services/hermes_queued_answer.dart'
     show hermesRowsEndInAnswer;
 import 'package:conduit_core/features/hermes/services/hermes_reach_wait.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
-    show hermesSandboxApprovalSummary;
+    show hermesSandboxApprovalText;
 import 'package:conduit_core/features/hermes/services/hermes_tool_failure.dart';
 import 'package:conduit_core/features/hermes/services/hermes_turn_usage.dart';
 import 'package:conduit_core/features/hermes/models/hermes_session.dart'

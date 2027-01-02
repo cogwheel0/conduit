@@ -41,7 +41,6 @@ final class HermesApprovalCost {
     this.limit,
     this.server,
     this.overLimit = false,
-    this.remainder = '',
   });
 
   /// The call's price as Hermes wrote it: `5 credits`, `2-5 credits`.
@@ -65,9 +64,6 @@ final class HermesApprovalCost {
   /// Whether this call would take the chat past its spend limit; Hermes
   /// then takes the approval for this call only.
   final bool overLimit;
-
-  /// The approval's text without the sentences read here.
-  final String remainder;
 
   bool get hasDetails =>
       cost != null || spent != null || limit != null || overLimit;
@@ -104,12 +100,19 @@ final class HermesApprovalCost {
   }
 }
 
+/// How the text of a paid tool's approval begins (`tools/mcp/policy.py`). Only
+/// Hermes writes a price, and only there: any other command that holds such a
+/// sentence states none.
+final RegExp _paidTool = RegExp(
+  "^MCP tool '[^'\\n]{1,128}' on (?:UNTRUSTED )?server '[^'\\n]{1,128}' "
+  r'(?:wants to run\.|would take this chat past its spend limit\.)',
+);
+
 /// The price, spend and limit an approval's [texts] state, from the first
-/// text that states any; null when none does. Text Conduit does not
-/// recognise stays in [HermesApprovalCost.remainder] as it was.
+/// text that states any; null when none does.
 HermesApprovalCost? parseHermesApprovalCost(Iterable<String?> texts) {
   for (final text in texts) {
-    if (text == null || text.isEmpty || text.length > 16384) continue;
+    if (text == null || !_paidTool.hasMatch(text)) continue;
     final cost = _parse(text);
     if (cost != null) return cost;
   }
@@ -118,10 +121,9 @@ HermesApprovalCost? parseHermesApprovalCost(Iterable<String?> texts) {
 
 HermesApprovalCost? _parse(String text) {
   // Hermes states prices in the approval's opening paragraph; what follows
-  // a blank line (the call's arguments) is the tool's input, kept as is.
+  // a blank line (the call's arguments) is the tool's input.
   final split = text.indexOf('\n\n');
   final head = split < 0 ? text : text.substring(0, split);
-  final tail = split < 0 ? '' : text.substring(split);
   final costMatch = _costSentence.firstMatch(head);
   final spentMatch = _spentSentence.firstMatch(head);
   final limitMatch = spentMatch == null
@@ -145,31 +147,6 @@ HermesApprovalCost? _parse(String text) {
         : '${costMatch.namedGroup('low')}–'
               '${costMatch.namedGroup('high')} $unit';
   }
-  // Only the sentences read are cut, each once where it was read. A tool's
-  // own over-limit sentence names the tool and server, so it stays.
-  final cuts = [
-    ?costMatch,
-    ?spentMatch,
-    ?limitMatch,
-    if (overLimitMatch != null && !overLimitMatch[0]!.startsWith('MCP tool'))
-      overLimitMatch,
-  ]..sort((a, b) => a.start.compareTo(b.start));
-  final kept = StringBuffer();
-  var at = 0;
-  for (final cut in cuts) {
-    if (cut.start < at) continue;
-    kept
-      ..write(head.substring(at, cut.start))
-      ..write('\u0000');
-    at = cut.end;
-  }
-  kept.write(head.substring(at));
-  // Each sentence cut leaves one space behind, however many sat in a row.
-  final cleaned = kept
-      .toString()
-      .replaceAll(RegExp('(?:[ \\t]*\u0000)+[ \\t]*'), ' ')
-      .replaceAll(RegExp(' \n'), '\n');
-  final remainder = '$cleaned$tail'.trim();
   return HermesApprovalCost(
     cost: cost,
     approximate: approximate,
@@ -187,27 +164,15 @@ HermesApprovalCost? _parse(String text) {
     server:
         spentMatch?.namedGroup('server') ?? limitMatch?.namedGroup('server'),
     overLimit: overLimitMatch != null,
-    remainder: remainder,
   );
 }
 
-/// The approval and question texts a card shows, with a paid tool's price
-/// taken out of the text and returned apart: from the shown text when it
-/// states it (a Desktop Gateway approval's command), else from what the
-/// run kept ([stored], a REST approval whose card shows the description).
-({String? summary, HermesApprovalCost? cost}) hermesApprovalPresentation(
-  String? summary,
-  Object? stored,
-) {
-  final parsed = parseHermesApprovalCost([summary]);
-  if (parsed != null) {
-    return (
-      summary: parsed.remainder.isEmpty ? null : parsed.remainder,
-      cost: parsed,
-    );
-  }
-  return (summary: summary, cost: HermesApprovalCost.fromJson(stored));
-}
+/// A paid tool's price for the chips beside an approval's text, which has it,
+/// too: from the shown [summary] when it states it (a Desktop Gateway approval's
+/// command), else what the run kept ([stored], a REST approval whose card shows
+/// the description first).
+HermesApprovalCost? hermesApprovalCostOf(String? summary, Object? stored) =>
+    parseHermesApprovalCost([summary]) ?? HermesApprovalCost.fromJson(stored);
 
 /// Hermes offers at most four scopes. Past the spend limit only decisions
 /// for this call remain. Empty means the host uses its yes/no controls.

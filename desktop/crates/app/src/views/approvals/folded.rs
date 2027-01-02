@@ -161,7 +161,8 @@ impl ApprovalsView {
                 let sandbox = target.is_some();
                 let (asked, _) = hermes_cards::sandbox_wording(summary, target, &choices, l10n);
                 let label = given.map(|c| hermes_cards::approval_label(&c, sandbox, l10n));
-                let lines: Vec<_> = std::iter::once(asked).chain(label).collect();
+                // The answer first: a long command is cut after a few lines.
+                let lines: Vec<_> = label.into_iter().chain([asked]).collect();
                 let title = l10n.desktop_approval_required();
                 (title, Some(lines.join("\n")), IconName::Bot)
             }
@@ -417,7 +418,7 @@ mod tests {
         };
         ask(&b, approval("wait"), vcx);
         let (answer, note, again) = shown(&b, vcx).expect("a folded card");
-        assert!(answer.unwrap().ends_with("Allow Once"));
+        assert!(answer.unwrap().starts_with("Allow Once\n"));
         assert_eq!((note.as_str(), again), (WORDS, false));
         b.view
             .update(vcx, |v, cx| assert!(v.allow(cx) && v.deny(cx)));

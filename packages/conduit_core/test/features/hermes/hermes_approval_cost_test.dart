@@ -3,7 +3,7 @@ import 'dart:math';
 
 import 'package:checks/checks.dart';
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
-    show pendingHermesApprovalOf;
+    show HermesPendingApproval, pendingHermesApprovalOf;
 import 'package:conduit_core/features/hermes/models/hermes_approval_cost.dart';
 import 'package:conduit_core/features/hermes/models/hermes_clarify_form.dart';
 import 'package:conduit_core/features/hermes/models/hermes_run_event.dart';
@@ -14,6 +14,7 @@ import 'package:conduit_core/features/hermes/services/hermes_session_provenance.
     show markNativeHermesConversation;
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/models/conversation.dart';
+import 'package:conduit_core/persistence/persistence_keys.dart';
 import 'package:conduit_core/persistence/preferences_store.dart';
 import 'package:conduit_core/ports/key_value_store.dart';
 import 'package:conduit_core/providers/app_providers.dart'
@@ -31,6 +32,9 @@ const _gatedOverLimit =
     'This tool is write-capable (no readOnlyHint=true annotation) and may '
     'modify external state.\n\nArguments:\n  prompt: a teal lighthouse';
 
+const _asks =
+    "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run.";
+
 const _limitOnly =
     "MCP tool 'render' on server 'mesh-studio' would take this chat past "
     'its spend limit. Costs about 5 credits. This chat has used about 48 '
@@ -47,13 +51,6 @@ void main() {
       check(cost.limit).equals('50');
       check(cost.server).equals('mesh-studio');
       check(cost.overLimit).isTrue();
-      // Everything else stays as Hermes wrote it.
-      check(cost.remainder).equals(
-        "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
-        'This tool is write-capable (no readOnlyHint=true annotation) and '
-        'may modify external state.\n\nArguments:\n  prompt: a teal '
-        'lighthouse',
-      );
     });
 
     test('read a spend-limit approval of a trusted server', () {
@@ -61,17 +58,11 @@ void main() {
 
       check(cost.overLimit).isTrue();
       check(cost.cost).equals('5 credits');
-      // The only sentence naming the tool and server stays: without it the
-      // card would not say what it approves.
-      check(cost.remainder).equals(
-        "MCP tool 'render' on server 'mesh-studio' would take this chat "
-        'past its spend limit.',
-      );
     });
 
     // The arguments are the tool's input: a sentence there that looks like
     // a price is the user's text, and the opening one is the price.
-    test('leave the arguments as they are', () {
+    test('leave the arguments out', () {
       final cost = parseHermesApprovalCost([
         "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
             'Costs about 5 credits. This tool is write-capable.\n\n'
@@ -80,11 +71,6 @@ void main() {
       ])!;
 
       check(cost.cost).equals('5 credits');
-      check(cost.remainder).equals(
-        "MCP tool 'render' on UNTRUSTED server 'mesh-studio' wants to run. "
-        'This tool is write-capable.\n\nArguments:\n  caption: Costs about '
-        '10 credits. Costs about 10 credits.',
-      );
       // A price-like sentence only in the arguments is no price at all.
       check(
         parseHermesApprovalCost([
@@ -96,7 +82,7 @@ void main() {
 
     test('read ranges, notes, one unit and a fresh limit', () {
       final range = parseHermesApprovalCost([
-        "Costs 2-1,250.5 credits (per image). This chat has used about 1 "
+        "$_asks Costs 2-1,250.5 credits (per image). This chat has used about 1 "
         "credit on 'mesh-studio'.",
       ])!;
       check(range.cost).equals('2–1,250.5 credits');
@@ -107,7 +93,7 @@ void main() {
       check(range.overLimit).isFalse();
 
       final fresh = parseHermesApprovalCost([
-        "Costs about 1 credit. Spend limit for this chat on 'mesh-studio': "
+        "$_asks Costs about 1 credit. Spend limit for this chat on 'mesh-studio': "
         '50 credits.',
       ])!;
       check(fresh.cost).equals('1 credit');
@@ -123,6 +109,14 @@ void main() {
       check(
         parseHermesApprovalCost(['echo "Costs about five credits."']),
       ).isNull();
+      // Nor are they in a command of another kind: only Hermes states one.
+      for (final command in [
+        ': Costs about 5 a;rm -r shed;b. ; true',
+        'echo "x Spend limit for this chat on \'\$(ls)\': 5 x. "',
+        'echo; $_gatedOverLimit',
+      ]) {
+        check(because: command, parseHermesApprovalCost([command])).isNull();
+      }
     });
 
     test('take the first text that states a price', () {
@@ -226,7 +220,10 @@ void main() {
       ..contains('\n\n');
   });
 
-  test('a REST approval keeps the price its command states', () {
+  // The API server sends its reason beside the command: the card showed the
+  // reason alone, so somebody allowed a command they never saw.
+  test('a REST approval shows its reason, then the command, and keeps the '
+      'price the command states', () {
     final message = applyHermesRunEventForTest(
       ChatMessage(
         id: 'a',
@@ -245,11 +242,159 @@ void main() {
     );
 
     final approval = message.metadata![kHermesApprovalMeta] as Map;
-    check(approval['summary'])
-        .equals("Server 'mesh-studio' is configured 'trust: untrusted'.");
+    check(approval['summary']).equals(
+      "Server 'mesh-studio' is configured 'trust: untrusted'.\n\n"
+      '$_gatedOverLimit',
+    );
     final cost = HermesApprovalCost.fromJson(approval['cost'])!;
     check(cost.cost).equals('5 credits');
     check(cost.overLimit).isTrue();
+  });
+
+  group('a command', () {
+    // 120 parts: about 3,500 characters, the last of them the one to read.
+    final long = [
+      for (var i = 0; i < 119; i++) 'echo step-$i >> shed/log.txt',
+      'rm -r shed/old',
+    ].join(' && ');
+
+    Map<dynamic, dynamic> live(
+      Map<String, dynamic> raw, {
+      List<String> secrets = const [],
+    }) =>
+        applyHermesRunEventForTest(
+              ChatMessage(
+                id: 'a',
+                role: 'assistant',
+                content: '',
+                timestamp: DateTime.utc(2030),
+              ),
+              HermesApprovalRequested(
+                approvalId: 'prm_a5',
+                summary: hermesApprovalSummary(raw),
+                choices: const ['once', 'deny'],
+                raw: raw,
+              ),
+              runId: 'run-1',
+              sensitiveValues: secrets,
+            ).metadata![kHermesApprovalMeta]
+            as Map;
+
+    Future<Map<dynamic, dynamic>> afterRestart(
+      Map<String, dynamic> raw, {
+      List<String> secrets = const [],
+    }) async {
+      final shown = hermesSandboxApprovalText(raw, sensitiveValues: secrets);
+      await HermesPendingDecisionStore.upsert(
+        origin: 'https://hermes.example',
+        storedSessionId: 'stored-1',
+        runtimeId: 'runtime-1',
+        requestId: 'prm_a5',
+        kind: HermesPendingDesktopDecisionKind.approval,
+        prompt: shown?.text ?? hermesApprovalSummary(raw),
+        promptHidden: shown?.hidden ?? 0,
+        sensitiveValues: secrets,
+        approval: hermesApprovalTarget(raw),
+      );
+      final saved = await HermesPendingDecisionStore.forSession(
+        origin: 'https://hermes.example',
+        storedSessionId: 'stored-1',
+      );
+      return hermesPendingDesktopDecisionMessages(
+            saved,
+            modelId: 'hermes',
+          ).single.metadata![kHermesApprovalMeta]
+          as Map;
+    }
+
+    setUp(() => PreferencesStore.debugOverride(InMemoryKeyValueStore()));
+    tearDown(PreferencesStore.debugReset);
+
+    // Somebody allowed a command of which the card showed 512 characters,
+    // and after a restart not even that it went on.
+    test('is shown whole, live and after a restart', () async {
+      for (final (raw, shown) in [
+        ({'command': long}, long),
+        (
+          {
+            'kind': 'access',
+            'path': '/srv/demo-notes',
+            'command': long,
+            'risk': 'Hermes could read these files.',
+          },
+          '/srv/demo-notes\n\n$long\n\nHermes could read these files.',
+        ),
+      ]) {
+        for (final card in [live(raw), await afterRestart(raw)]) {
+          check(card['summary']).equals(shown);
+          check(card).not((it) => it.containsKey('summaryHidden'));
+        }
+      }
+    });
+
+    test('past the bound says how much is left out, and is never cut inside '
+        'a marker', () async {
+      const secret = 'tok-SYNTHETIC1234';
+      // The bound falls inside each marker in turn.
+      for (var lead = 0; lead < 12; lead++) {
+        final raw = {'command': '${'x' * lead}${'$secret ' * 2000}'};
+        final whole = '${'x' * lead}${'[REDACTED] ' * 2000}'.trim();
+        for (final card in [
+          live(raw, secrets: [secret]),
+          await afterRestart(raw, secrets: [secret]),
+        ]) {
+          final summary = card['summary'] as String;
+          check(because: '$lead', summary.runes.length)
+              .isLessOrEqual(kMaxHermesApprovalSummaryCharacters);
+          final kept = summary.substring(0, summary.length - 1);
+          check(because: '$lead', summary).endsWith('…');
+          check(because: '$lead', whole).startsWith(kept);
+          check(
+            because: '$lead',
+            kept.replaceAll('[REDACTED]', ''),
+          ).not((it) => it.contains('['));
+          check(
+            because: '$lead',
+            card['summaryHidden'],
+          ).equals(whole.length - kept.length);
+        }
+      }
+    });
+
+    test('keeps its price out of the tool\'s input after a restart', () async {
+      final card = await afterRestart({
+        'command': "MCP tool 'post' wants to run.\n\n"
+            'Arguments:\n  caption: Costs about 10 credits.',
+      });
+      check(card['cost']).isNull();
+      check(card['summary'] as String).contains('\n\nArguments:');
+    });
+
+    // A build before this one saved 512 characters and no word of the rest, or
+    // 511 where the cut fell on a space.
+    test('saved by an older build reads as cut, until Hermes tells of it '
+        'again', () async {
+      for (final command in [long, '${'x' * 511} ${'y' * 100}']) {
+        await afterRestart({'command': command});
+        final older = command.substring(0, 512).trim();
+        const key = PreferenceKeys.hermesPendingDesktopDecisions;
+        await PreferencesStore.instance.setStringList(key, [
+          for (final record in PreferencesStore.getStringList(key)!)
+            jsonEncode(
+              (jsonDecode(record) as Map<String, dynamic>)
+                ..remove('prompt_hidden')
+                ..['prompt'] = older,
+            ),
+        ]);
+        final saved = await HermesPendingDecisionStore.forSession(
+          origin: 'https://hermes.example',
+          storedSessionId: 'stored-1',
+        );
+        check(saved.single.prompt).equals('$older…');
+        check((await afterRestart({'command': command}))['summary'])
+            .equals(command);
+      }
+    });
   });
 
   // A sandbox asks for a folder (`kind: access`) or a site (`kind: network`)
@@ -382,7 +527,7 @@ void main() {
       ]) {
         check(
           because: '$payload',
-          hermesSandboxApprovalSummary(payload, sensitiveValues: const []) ??
+          hermesSandboxApprovalText(payload, sensitiveValues: const [])?.text ??
               hermesApprovalSummary(payload),
         ).equals(summary);
         final found = hermesApprovalTarget(payload);
@@ -466,18 +611,18 @@ void main() {
         ),
         // Saved as shown live, though made longer by markers.
         (
-          folder('/srv/${'\u2003' * 70}notes'),
+          folder('/srv/${'\u2003' * 600}notes'),
           const <String>[],
           'access',
           'read',
-          '/srv/${'\u27E8U+2003\u27E9' * 29}…\n\n$risk',
+          '/srv/${'\u27E8U+2003\u27E9' * 511}…\n\n$risk',
         ),
         (
-          folder('/srv/${'abcx' * 60}'),
+          folder('/srv/${'abcx' * 600}'),
           const ['abc'],
           'access',
           'read',
-          '/srv/${'[REDACTED]x' * 21}…\n\n$risk',
+          '/srv/${'[REDACTED]x' * 371}…\n\n$risk',
         ),
         // Saving redacts again, never inside a marker it made.
         (
@@ -496,7 +641,7 @@ void main() {
           requestId: request,
           kind: HermesPendingDesktopDecisionKind.approval,
           prompt:
-              hermesSandboxApprovalSummary(payload, sensitiveValues: secrets) ??
+              hermesSandboxApprovalText(payload, sensitiveValues: secrets)?.text ??
               hermesApprovalSummary(payload),
           choices: payload['choices'] as List,
           sensitiveValues: secrets,
@@ -527,6 +672,16 @@ void main() {
       }
     });
 
+    test("counts what a site's long label leaves out", () {
+      final shown = hermesSandboxApprovalText({
+        'kind': 'network',
+        'host': 'tides.example',
+        'label': 'L' * 300,
+      }, sensitiveValues: const [])!;
+      check(shown.text).equals('tides.example (${'L' * 119}…)');
+      check(shown.hidden).equals(181);
+    });
+
     // The card names what is approved: a name it folded or trimmed could
     // be another folder.
     test('is shown by its exact name, with what does not show made '
@@ -549,11 +704,11 @@ void main() {
           ('/srv/a${String.fromCharCode(rune)}b', '/srv/a${marked(rune)}b'),
         ('/srv/a\u007Fb', '/srv/a\u2421b'),
         // Past the bound once made visible: cut on a whole character.
-        ('/srv/${'\u2003' * 70}notes', '/srv/${marked(0x2003) * 29}…'),
+        ('/srv/${'\u2003' * 600}notes', '/srv/${marked(0x2003) * 511}…'),
         // A secret is redacted whole before the name is cut.
-        ('/srv/${'a' * 245}tok-SYNTHETIC1234', '/srv/${'a' * 234}…'),
+        ('/srv/${'a' * 4101}tok-SYNTHETIC1234', '/srv/${'a' * 4090}…'),
         // A bracket that starts no marker is kept by the cut.
-        ('/srv/[notes${'a' * 240}', '/srv/[notes${'a' * 228}…'),
+        ('/srv/[notes${'a' * 4096}', '/srv/[notes${'a' * 4084}…'),
         // Markers already in the name are its text: kept as they are.
         ('/srv/[REDACTED][REDACTED]/notes', '/srv/[REDACTED][REDACTED]/notes'),
         // A secret holding a label's word hides that word too.
@@ -613,17 +768,24 @@ void main() {
         overrides: [activeConversationProvider.overrideWith(_HermesChat.new)],
       );
       addTearDown(container.dispose);
-      final pending = pendingHermesApprovalOf(
-        container,
-        message.copyWith(
-          metadata: {
-            ...message.metadata!,
-            'transport': kHermesTransport,
-            'restoredDesktopDecision': true,
-            kHermesApprovalMeta: {...approval, 'storedSessionId': 'stored-1'},
-          },
-        ),
-      )!;
+      HermesPendingApproval? pendingOf(Map<Object?, Object?> approval) =>
+          pendingHermesApprovalOf(
+            container,
+            message.copyWith(
+              metadata: {
+                ...message.metadata!,
+                'transport': kHermesTransport,
+                'restoredDesktopDecision': true,
+                kHermesApprovalMeta: {
+                  ...approval,
+                  'storedSessionId': 'stored-1',
+                },
+              },
+            ),
+          );
+      final pending = pendingOf(approval)!;
+      // A server's copy of it that has a part of the text can't be answered.
+      check(pendingOf({...approval, 'summaryCut': true})).isNull();
       check(pending.summary).equals('$name\n\nHermes could read these files.');
       check(pending.cost).isNull();
     });
@@ -858,7 +1020,7 @@ void main() {
           ..not((it) => it.contains('REDACTED]]'));
         // Where no secret is in a label's value, it is main's text.
         if (sameAsMain) check(because: because, ours).equals(main);
-        // A clarify question's text goes through the same sanitizer.
+        // A clarify question's text reads the same.
         final asked = applyHermesRunEventForTest(
           ChatMessage(
             id: 'assistant-1',
@@ -882,7 +1044,7 @@ void main() {
         final question = hermesClarifyQuestionsFromPayload(
           asked.metadata![kHermesDecisionMeta] as Map,
         ).singleOrNull;
-        if (ours != null) {
+        if (sameAsMain && ours != null) {
           check(because: because, question?.text).equals(ours);
         }
       }
@@ -1051,11 +1213,11 @@ void main() {
         }
         // A folder approval as the desktop makes it, with the connection's
         // secrets as configured: the text is its name and its risk.
-        final folder = hermesSandboxApprovalSummary({
+        final folder = hermesSandboxApprovalText({
           'kind': 'access',
           'path': text,
           'risk': text,
-        }, sensitiveValues: configured)!;
+        }, sensitiveValues: configured)!.text;
         final split = folder.indexOf('\n\n');
         var name = folder.substring(0, split);
         if (name.length > 1 && name.startsWith('"') && name.endsWith('"')) {
@@ -1075,11 +1237,11 @@ void main() {
         }
         if (site) {
           // The host is the request's own; the label follows it.
-          final named = hermesSandboxApprovalSummary({
+          final named = hermesSandboxApprovalText({
             'kind': 'network',
             'host': 'TIDES.EXAMPLE',
             'label': text,
-          }, sensitiveValues: configured)!;
+          }, sensitiveValues: configured)!.text;
           var label = named.startsWith('TIDES.EXAMPLE (') && named.endsWith(')')
               ? named.substring(15, named.length - 1)
               : named;

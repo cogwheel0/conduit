@@ -433,6 +433,8 @@ void main() {
       );
       final scopeHermes = broker.askHermesApproval(
         summary: '/srv/kiln',
+        summaryHidden: 4321,
+        summaryPartHidden: true,
         choices: const <String>['once', 'deny'],
         approvalKind: 'access',
         access: 'read_write',
@@ -446,8 +448,12 @@ void main() {
       final asked = broker.pending;
       expect(asked[0].detail['approvalKind'], 'network');
       expect(asked[0].detail.containsKey('access'), isFalse);
+      expect(asked[0].detail.containsKey('summaryHidden'), isFalse);
+      expect(asked[0].detail.containsKey('summaryPartHidden'), isFalse);
       expect(asked[1].detail['approvalKind'], 'access');
       expect(asked[1].detail['access'], 'read_write');
+      expect(asked[1].detail['summaryHidden'], 4321);
+      expect(asked[1].detail['summaryPartHidden'], isTrue);
 
       events.detach('w1');
       broker.onWindowsChanged();
