@@ -146,6 +146,45 @@ void _startedTurnCases(
     });
   }
 
+  for (final (how, ends) in [
+    ('is left before the next word', false),
+    ('had failed before it was joined', true),
+  ]) {
+    test('that $how is told nothing more', () async {
+      open(_OtherChat.new);
+      await service().readQueue('local-1');
+      final started = <HermesStartedTurn>[];
+      final turns = service().startedTurns.listen(started.add);
+      addTearDown(turns.cancel);
+      await waits(_pendingRow('adm-1', 2, text: 'Which pier?', inputId: 'theirs'));
+      turn('message.start', 'adm-1', {'turn_id': 't'});
+      if (ends) {
+        turn('error', 'adm-1', {'message': 'No model answers.'});
+      }
+      await _settle();
+      final events = started.single.events;
+      check(events.open).isTrue();
+
+      final left = CancelToken();
+      final response = await service().followTurn(
+        started.single,
+        cancelToken: left,
+      );
+      final told = <HermesRunEvent>[];
+      final done = response.events.listen(told.add).asFuture<void>();
+      await _settle();
+      if (!ends) left.cancel();
+      await done;
+      final before = told.length;
+
+      // Nobody listens any more: a word must not end what else hears of it.
+      turn('message.delta', 'adm-1', {'text': 'Pier '});
+      await _settle();
+      check(told).length.equals(before);
+      check(events.open).isFalse();
+    });
+  }
+
   // Words can come at each step while this device joins the turn: each is there
   // once, and in its place. One that was on its way as it joined was lost.
   for (var step = 0; step < 16; step++) {

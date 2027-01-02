@@ -494,6 +494,14 @@ final class HermesHeldEvents {
     };
   }
 
+  /// Nobody follows it any more: it takes none, and is let go with the next event.
+  void close() {
+    open = false;
+    _follower = null;
+    _handedOn = null;
+    _held.clear();
+  }
+
   /// What came so far. What comes now is handed on.
   List<HermesDesktopEvent> take() {
     _taken = true;

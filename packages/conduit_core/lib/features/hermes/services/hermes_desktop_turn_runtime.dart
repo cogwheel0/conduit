@@ -208,6 +208,7 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
       }
       if (error != null) controller.add(error);
       controller.add(const HermesRunDone());
+      follows?.events.close();
       unawaited(subscription.cancel());
       unawaited(disconnectSubscription.cancel());
       unawaited(controller.close());
@@ -503,9 +504,8 @@ extension _HermesDesktopTurnRuntime on HermesDesktopApiService {
     }
 
     final before = _eventBuffer.activate(activeRuntimeId);
-    subscription = _rpc.events.listen(
-      follows?.events.followedBy(handleEvent) ?? handleEvent,
-    );
+    final hears = follows?.events.followedBy(handleEvent) ?? handleEvent;
+    subscription = _rpc.events.listen(hears);
     void reconcileAfterDisconnect() {
       disconnectReconciliationRunning = true;
       droppedAgain = false;
