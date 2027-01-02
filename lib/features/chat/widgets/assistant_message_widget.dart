@@ -235,6 +235,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   /// this answer cites; without it, the answer shows only its own.
   final ConversationCitations? citations;
 
+  /// The messages of the answer that ends with this one, for what stands under
+  /// all of them: none where it goes on below, null for this one alone.
+  final List<String>? answerIds;
+
   @visibleForTesting
   final VoidCallback? debugOnShellBuild;
 
@@ -253,6 +257,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.showModelHeader = true,
     this.showActionBar = true,
     this.resolveGroupedResponseText,
+    this.answerIds,
     this.versionModelNames = const <String?>[],
     this.versionModelIconUrls = const <String?>[],
     this.suppressStreamingHaptics = false,
@@ -1658,6 +1663,7 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                 if (!showingVersion)
                   HermesShownLines(
                     message: widget.message,
+                    answerIds: widget.answerIds,
                     onOpen: (address) => _handleMarkdownLinkTap(address, ''),
                   ),
 

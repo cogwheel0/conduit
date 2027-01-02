@@ -7,6 +7,8 @@ import 'package:conduit/l10n/conduit_localizations.dart';
 import 'package:conduit/shared/theme/app_theme.dart';
 import 'package:conduit/shared/theme/tweakcn_themes.dart';
 import 'package:conduit/shared/widgets/conduit_components.dart';
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show ChatMessagesNotifier, chatMessagesProvider;
 import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/features/hermes/services/hermes_run_transport.dart'
     show kHermesTransport;
@@ -22,6 +24,15 @@ import 'package:material_ui/material_ui.dart';
 const _page = 'https://tides.example.com/today';
 const _server = 'http://localhost:3000/tides';
 const _file = '/srv/demo/tides.html';
+
+class _Messages extends ChatMessagesNotifier {
+  _Messages(this.messages);
+
+  final List<ChatMessage> messages;
+
+  @override
+  List<ChatMessage> build() => messages;
+}
 
 class _Silent extends TextToSpeechController {
   @override
@@ -182,5 +193,52 @@ void main() {
     final words = find.textContaining('I opened', findRichText: true).first;
     check(tester.getTopLeft(find.text(_file)).dy)
         .isGreaterThan(tester.getTopLeft(words).dy);
+  });
+
+  testWidgets('once the chat is opened again it stands under the words that '
+      'Hermes stores after the tool', (tester) async {
+    final tools = _answer('', const [_file], ofHermes: true);
+    final words = tools.copyWith(
+      id: 'a2',
+      content: 'The tides are on the board.',
+      statusHistory: const [],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          hermesIsHereProvider.overrideWithValue(false),
+          chatMessagesProvider.overrideWith(() => _Messages([tools, words])),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(TweakcnThemes.t3Chat),
+          localizationsDelegates: conduitLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: Column(
+              children: [
+                // As the page puts them together.
+                for (final (message, ids) in [
+                  (tools, const <String>[]),
+                  (words, const ['a1', 'a2']),
+                ])
+                  HermesShownLines(
+                    key: ValueKey(message.id),
+                    message: message,
+                    answerIds: ids,
+                    onOpen: (_) {},
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder lineOf(String id) => find.descendant(
+      of: find.byKey(ValueKey(id)),
+      matching: find.text(_file),
+    );
+    check(lineOf('a1').evaluate()).isEmpty();
+    check(lineOf('a2').evaluate()).length.equals(1);
   });
 }

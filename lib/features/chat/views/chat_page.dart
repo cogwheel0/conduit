@@ -4417,6 +4417,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       modelIconUrl: rowMetadata.modelIconUrl,
       showModelHeader: rowMetadata.showModelHeader,
       showActionBar: rowMetadata.showActionBar,
+      answerIds: rowMetadata.showActionBar ? groupIds : const [],
       versionModelNames: rowMetadata.versionModelNames,
       versionModelIconUrls: rowMetadata.versionModelIconUrls,
       suppressStreamingHaptics: suppressStreamingHaptics,

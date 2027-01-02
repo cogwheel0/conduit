@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:math' show max;
 
+import 'package:conduit_core/features/chat/providers/chat_providers.dart'
+    show chatMessageByIdProvider;
 import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
 import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/models/chat_message.dart';
 import 'package:conduit_core/providers/app_providers.dart'
     show activeConversationProvider;
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +20,8 @@ import '../../../shared/widgets/conduit_components.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart';
 import '../../../shared/widgets/platform_ui/vocabulary.dart';
 
-/// What a Hermes agent wanted to show beside the chat, a line for each. The
+/// What a Hermes agent wanted to show beside the chat, a line for each, under the
+/// last message of its answer. The
 /// model was told that it is open. A web page opens on a tap, through
 /// [onOpen]; what is on Hermes's computer can only be copied. Nothing for an
 /// answer that isn't Hermes's.
@@ -25,10 +29,15 @@ class HermesShownLines extends ConsumerStatefulWidget {
   const HermesShownLines({
     super.key,
     required this.message,
+    this.answerIds,
     required this.onOpen,
   });
 
   final ChatMessage message;
+
+  /// The messages of the answer that ends with [message], none where it goes on
+  /// below. Null for [message] alone.
+  final List<String>? answerIds;
 
   /// Opens an address as a link in the answer.
   final ValueChanged<String> onOpen;
@@ -38,22 +47,25 @@ class HermesShownLines extends ConsumerStatefulWidget {
 }
 
 class _HermesShownLinesState extends ConsumerState<HermesShownLines> {
-  // Read again only when a tool reports, not with each token.
-  late List<HermesShown> _shown = hermesShown(widget.message.statusHistory);
-
-  @override
-  void didUpdateWidget(HermesShownLines oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(
-      oldWidget.message.statusHistory,
-      widget.message.statusHistory,
-    )) {
-      _shown = hermesShown(widget.message.statusHistory);
-    }
-  }
+  // What [_shown] was read from: a tool's report makes another list, a token none.
+  List<List<ChatStatusUpdate>> _tools = const [];
+  List<HermesShown> _shown = const [];
 
   @override
   Widget build(BuildContext context) {
+    final tools = switch (widget.answerIds) {
+      null => [widget.message.statusHistory],
+      final ids => [
+        for (final id in ids)
+          ?ref.watch(
+            chatMessageByIdProvider(id).select((row) => row?.statusHistory),
+          ),
+      ],
+    };
+    if (!listEquals(tools, _tools)) {
+      _tools = tools;
+      _shown = hermesShown(tools.expand((reported) => reported));
+    }
     if (_shown.isEmpty ||
         !ref.watch(
           activeConversationProvider.select(
