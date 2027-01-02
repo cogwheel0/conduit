@@ -939,10 +939,14 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
 
   List<ConduitContextMenuAction> _buildMessageActions(ChannelMessage message) {
     final l10n = AppLocalizations.of(context)!;
-    final currentUserId = ref.read(currentUserProvider).value?.id;
-    // An app message has no user id, so it must not match a user that is
-    // still loading.
-    final isOwn = currentUserId != null && message.userId == currentUserId;
+    final me = ref.read(currentUserProvider).value;
+    final channel = ref.read(activeChannelProvider);
+    final may = channelMessageActions(
+      message,
+      channel: channel?.id == widget.channelId ? channel : null,
+      userId: me?.id,
+      admin: me?.role == 'admin',
+    );
 
     return [
       ConduitContextMenuAction(
@@ -984,7 +988,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         label: message.isPinned ? l10n.unpin : l10n.pin,
         onSelected: () async => _togglePin(message),
       ),
-      if (isOwn)
+      if (may.edit)
         ConduitContextMenuAction(
           cupertinoIcon: CupertinoIcons.pencil,
           sfSymbol: 'pencil',
@@ -995,14 +999,15 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
             if (mounted) _startEditingMessage(message);
           },
         ),
-      ConduitContextMenuAction(
-        cupertinoIcon: CupertinoIcons.delete,
-        sfSymbol: 'trash',
-        materialIcon: Icons.delete_outline,
-        label: l10n.channelMessageDelete,
-        destructive: true,
-        onSelected: () async => _deleteMessage(message),
-      ),
+      if (may.delete)
+        ConduitContextMenuAction(
+          cupertinoIcon: CupertinoIcons.delete,
+          sfSymbol: 'trash',
+          materialIcon: Icons.delete_outline,
+          label: l10n.channelMessageDelete,
+          destructive: true,
+          onSelected: () async => _deleteMessage(message),
+        ),
     ];
   }
 

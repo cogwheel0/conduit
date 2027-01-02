@@ -1381,7 +1381,12 @@ final class ChannelsService {
             names: reaction.people,
           ),
       ],
-      mine: !app && me != null && (message.userId ?? message.user?.id) == me,
+      mine: channelMessageActions(
+        message,
+        channel: null,
+        userId: me,
+        admin: _admin,
+      ).mine,
       senderKey: model
           ? 'model:$senderId'
           : app

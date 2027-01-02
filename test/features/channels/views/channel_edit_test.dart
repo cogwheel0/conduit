@@ -198,6 +198,7 @@ Future<(_Server, ProviderContainer)> _open(
   Widget home, {
   Map<String, dynamic>? post,
   bool listed = true,
+  User me = _me,
 }) async {
   final server = _Server()
     ..post = post
@@ -221,8 +222,8 @@ Future<(_Server, ProviderContainer)> _open(
       openWebUiAuthSessionEpochProvider.overrideWith(
         (ref) => ref.watch(session),
       ),
-      currentUserProvider.overrideWith((ref) async => _me),
-      currentUserProvider2.overrideWithValue(_me),
+      currentUserProvider.overrideWith((ref) async => me),
+      currentUserProvider2.overrideWithValue(me),
       ...channelConnection(),
       userPermissionsProvider.overrideWith(
         (ref) async => const <String, dynamic>{},
@@ -379,6 +380,31 @@ Future<void> _deletePost(WidgetTester tester) async {
 }
 
 void main() {
+  // `channelMessageActions` has the other cases.
+  for (final (who, writer, role, offered) in [
+    ('the writer', 'ash', 'user', ['Edit', 'Delete']),
+    ('somebody else', 'wren', 'user', <String>[]),
+    ('an admin', 'wren', 'admin', ['Delete']),
+  ]) {
+    testWidgets("a message's menu offers $who ${offered.join(' and ')}", (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        const ChannelPage(channelId: 'c1'),
+        post: {..._post, 'user_id': writer},
+        me: _me.copyWith(role: role),
+      );
+      final menu = tester
+          .widgetList<ConduitContextMenu>(find.byType(ConduitContextMenu))
+          .first;
+      check([
+        for (final action in menu.actions)
+          if (['Edit', 'Delete'].contains(action.label)) action.label,
+      ]).deepEquals(offered);
+    });
+  }
+
   for (final replies in [0, 2]) {
     testWidgets('a message ${replies > 0 ? 'with a thread ' : ''}is deleted only '
         'once that is confirmed', (tester) async {
