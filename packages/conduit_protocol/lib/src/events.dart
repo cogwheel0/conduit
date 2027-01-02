@@ -60,6 +60,13 @@ abstract final class ConduitEvents {
   /// Payload [ChannelAppReplyEvent], scoped to `channel:<id>`.
   static const String channelsAppReply = 'channels.appReply';
 
+  /// A message that is to be answered is gone (deleted, or not to be read any
+  /// more), or there again: one of `channels.answering`, at once where it is gone
+  /// already. Told before the answer to `channels.post`, too, where the message
+  /// went out as an ordinary one for that reason. Payload [ChannelAnswerChanged],
+  /// scoped to `channel:<id>`.
+  static const String channelsAnswerGone = 'channels.answerGone';
+
   /// Someone else posted in a channel that is not in front of the user.
   /// Payload [ChannelPosted], unscoped (for notifications).
   static const String channelsPosted = 'channels.posted';
@@ -260,6 +267,7 @@ abstract final class ConduitEvents {
     channelsTyping,
     channelsChanged,
     channelsAppReply,
+    channelsAnswerGone,
     channelsPosted,
     syncStatus,
     socketHealth,

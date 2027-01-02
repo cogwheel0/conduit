@@ -114,6 +114,7 @@ can omit events. A dependency does not require both events to be delivered.
 | `channels.typing` | Scoped | Typing snapshots in the same channel |
 | `channels.appReply` | Scoped | App replies under the same channel message |
 | `channels.posted` | Scoped | Post notices for the same channel |
+| `channels.answerGone` | Scoped | Answered-message notices for the same channel |
 | `notifications.answered` | Scoped | Answer notices for the same chat |
 | `notify.show` | Scoped | Notification requests to the same shell |
 | `shell.openUrl` | Scoped | URL requests to the same shell |

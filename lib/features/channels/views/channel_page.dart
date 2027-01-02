@@ -122,6 +122,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   ChannelMessage? _replyToMessage;
   ChannelMessage? _threadParent;
   late final ChannelSocketHandler _socketHandler;
+  late final ChannelSends _sends;
   int _channelLoadGeneration = 0;
   AsyncValue<void> _details = const AsyncLoading();
   int _threadTargetGeneration = 0;
@@ -306,6 +307,8 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
   void initState() {
     super.initState();
     _socketHandler = ref.read(channelSocketHandlerProvider.notifier);
+    _sends = ref.read(channelSendsProvider.notifier);
+    _sends.sentAlone.add(_saySentAlone);
     _channelOwnerApi = ref.read(apiServiceProvider);
     _channelOwnerAuthSessionEpoch = ref.read(openWebUiAuthSessionEpochProvider);
     _scrollController.addListener(_onScroll);
@@ -341,6 +344,7 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
     _channelLoadGeneration += 1;
     _typingTimer?.cancel();
     _closeEditors();
+    _sends.sentAlone.remove(_saySentAlone);
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -478,6 +482,16 @@ class _ChannelPageState extends ConsumerState<ChannelPage>
         shown: () => mounted && widget.channelId == channelId,
         say: _sayWhyUnsent,
       ),
+    );
+  }
+
+  /// The message that [send] was to answer was deleted before it got there.
+  void _saySentAlone(ChannelSend send, String replyToId) {
+    if (!mounted || send.channelId != widget.channelId) return;
+    AdaptiveSnackBar.show(
+      context,
+      message: AppLocalizations.of(context)!.replySentAlone,
+      type: AdaptiveSnackBarType.info,
     );
   }
 

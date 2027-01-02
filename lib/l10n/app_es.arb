@@ -2039,6 +2039,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Se eliminó el mensaje al que respondes",
+  "replySentAlone": "Se eliminó el mensaje al que respondiste. El tuyo se envió como un mensaje aparte.",
   "replyingToUser": "Respondiendo a {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

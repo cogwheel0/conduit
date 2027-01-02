@@ -1811,6 +1811,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "답장하려는 메시지가 삭제되었습니다",
+  "replySentAlone": "답장한 메시지가 삭제되어 일반 메시지로 보냈습니다",
   "replyingToUser": "{name}님에게 답장 중",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

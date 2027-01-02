@@ -555,6 +555,33 @@ abstract class ChannelFocus with _$ChannelFocus {
       _$ChannelFocusFromJson(json);
 }
 
+/// Params for `channels.answering`: the message that this window's next one in the
+/// channel answers, or none.
+@freezed
+abstract class ChannelAnswering with _$ChannelAnswering {
+  const factory ChannelAnswering({
+    required String channelId,
+    String? messageId,
+  }) = _ChannelAnswering;
+
+  factory ChannelAnswering.fromJson(Map<String, dynamic> json) =>
+      _$ChannelAnsweringFromJson(json);
+}
+
+/// Payload of `channels.answerGone`: whether message [messageId], which the next
+/// one in the channel was to answer, or one on its way, is [gone].
+@freezed
+abstract class ChannelAnswerChanged with _$ChannelAnswerChanged {
+  const factory ChannelAnswerChanged({
+    required String channelId,
+    required String messageId,
+    required bool gone,
+  }) = _ChannelAnswerChanged;
+
+  factory ChannelAnswerChanged.fromJson(Map<String, dynamic> json) =>
+      _$ChannelAnswerChangedFromJson(json);
+}
+
 /// Params for `channels.resolveLink`: a link as the message holds it.
 @freezed
 abstract class ChannelLinkRef with _$ChannelLinkRef {

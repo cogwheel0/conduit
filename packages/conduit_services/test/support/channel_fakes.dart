@@ -4,8 +4,11 @@ import 'dart:async';
 
 import 'package:conduit_core/features/channels/providers/channel_providers.dart';
 import 'package:conduit_core/models/channel.dart';
+import 'package:conduit_core/models/server_config.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_core/services/api_service.dart';
 import 'package:conduit_core/services/socket_service.dart';
+import 'package:conduit_core/services/worker_manager.dart';
 import 'package:riverpod/riverpod.dart';
 
 /// Two channels and a direct one.
@@ -104,4 +107,35 @@ class SettledAccount extends SettledActiveAccountId {
   String? build() => 'account-robin';
 
   void settle(String? id) => state = id;
+}
+
+/// Makes channels, and keeps the names asked for.
+class NewChannels extends ApiService {
+  NewChannels()
+    : super(
+        serverConfig: const ServerConfig(
+          id: 'garden',
+          name: 'Garden',
+          url: 'https://garden.invalid',
+        ),
+        workerManager: WorkerManager(),
+      );
+
+  final created = <String>[];
+
+  @override
+  Future<Map<String, dynamic>> createChannel({
+    required String name,
+    String? type,
+    String? description,
+    bool? isPrivate,
+    Map<String, dynamic>? data,
+    Map<String, dynamic>? meta,
+    List<Map<String, dynamic>>? accessGrants,
+    List<String>? groupIds,
+    List<String>? userIds,
+  }) async {
+    created.add(name);
+    return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
+  }
 }

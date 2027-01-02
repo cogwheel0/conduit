@@ -12554,6 +12554,76 @@ public struct ChannelFocus: Codable, Equatable, Sendable {
   }
 }
 
+/// Params for `channels.answering`: the message that this window's next one in the
+/// channel answers, or none.
+public struct ChannelAnswering: Codable, Equatable, Sendable {
+  public var channelId: String
+  public var messageId: String?
+
+  public init(
+    channelId: String,
+    messageId: String? = nil
+  ) {
+    self.channelId = channelId
+    self.messageId = messageId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case channelId
+    case messageId
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.channelId = try container.decode(String.self, forKey: .channelId)
+    self.messageId = try container.decodeIfPresent(String.self, forKey: .messageId)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.channelId, forKey: .channelId)
+    try container.encodeIfPresent(self.messageId, forKey: .messageId)
+  }
+}
+
+/// Payload of `channels.answerGone`: whether message [messageId], which the next
+/// one in the channel was to answer, or one on its way, is [gone].
+public struct ChannelAnswerChanged: Codable, Equatable, Sendable {
+  public var channelId: String
+  public var messageId: String
+  public var gone: Bool
+
+  public init(
+    channelId: String,
+    messageId: String,
+    gone: Bool
+  ) {
+    self.channelId = channelId
+    self.messageId = messageId
+    self.gone = gone
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case channelId
+    case messageId
+    case gone
+  }
+
+  public init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    self.channelId = try container.decode(String.self, forKey: .channelId)
+    self.messageId = try container.decode(String.self, forKey: .messageId)
+    self.gone = try container.decode(Bool.self, forKey: .gone)
+  }
+
+  public func encode(to encoder: Encoder) throws {
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encode(self.channelId, forKey: .channelId)
+    try container.encode(self.messageId, forKey: .messageId)
+    try container.encode(self.gone, forKey: .gone)
+  }
+}
+
 /// Params for `channels.resolveLink`: a link as the message holds it.
 public struct ChannelLinkRef: Codable, Equatable, Sendable {
   public var url: String
@@ -57802,6 +57872,17 @@ public enum Methods {
     public typealias Result = ConduitProtocol.OkResult
   }
 
+  /// Which message the window's next one in a channel answers, or none: as long as
+  /// it is that one, `channels.answerGone` tells whether it is gone. Said again for
+  /// each connection. A window has one at a time.
+  ///
+  /// `channels.answering`: ChannelAnswering -> OkResult.
+  public enum ChannelsAnswering: ConduitMethod {
+    public static let name = "channels.answering"
+    public typealias Params = ConduitProtocol.ChannelAnswering
+    public typealias Result = ConduitProtocol.OkResult
+  }
+
   /// Notifies for every message, or (muted) for mentions only.
   ///
   /// `channels.setMuted`: ChannelMute -> ChannelList.
@@ -59733,6 +59814,7 @@ public let methodSpecs: [MethodSpec] = [
   MethodSpec(name: "channels.open", params: "ChannelRef", result: "ChannelDetails"),
   MethodSpec(name: "channels.resolveLink", params: "ChannelLinkRef", result: "ChannelLinkTarget"),
   MethodSpec(name: "channels.focus", params: "ChannelFocus", result: "OkResult"),
+  MethodSpec(name: "channels.answering", params: "ChannelAnswering", result: "OkResult"),
   MethodSpec(name: "channels.setMuted", params: "ChannelMute", result: "ChannelList"),
   MethodSpec(name: "channels.mentions", params: "ChannelMentionQuery", result: "MentionList"),
   MethodSpec(name: "channels.memberPage", params: "ChannelMemberQuery", result: "ChannelMemberPage"),
@@ -59950,6 +60032,12 @@ public enum EventNames {
   /// An app answered the user alone, under one of a channel's messages.
   /// Payload [ChannelAppReplyEvent], scoped to `channel:<id>`.
   public static let channelsAppReply = "channels.appReply"
+  /// A message that is to be answered is gone (deleted, or not to be read any
+  /// more), or there again: one of `channels.answering`, at once where it is gone
+  /// already. Told before the answer to `channels.post`, too, where the message
+  /// went out as an ordinary one for that reason. Payload [ChannelAnswerChanged],
+  /// scoped to `channel:<id>`.
+  public static let channelsAnswerGone = "channels.answerGone"
   /// Someone else posted in a channel that is not in front of the user.
   /// Payload [ChannelPosted], unscoped (for notifications).
   public static let channelsPosted = "channels.posted"
@@ -60117,6 +60205,7 @@ public let eventSpecs: [EventSpec] = [
   EventSpec(name: "channels.typing", payload: "ChannelTypingUsers", scoped: true),
   EventSpec(name: "channels.changed", payload: nil, scoped: false),
   EventSpec(name: "channels.appReply", payload: "ChannelAppReplyEvent", scoped: true),
+  EventSpec(name: "channels.answerGone", payload: "ChannelAnswerChanged", scoped: true),
   EventSpec(name: "channels.posted", payload: "ChannelPosted", scoped: false),
   EventSpec(name: "sync.status", payload: "SyncState", scoped: false),
   EventSpec(name: "socket.health", payload: nil, scoped: false),
@@ -60232,6 +60321,14 @@ public enum ConduitEvent: Equatable, Sendable {
   ///
   /// `channels.appReply`, scoped.
   case channelsAppReply(ChannelAppReplyEvent)
+  /// A message that is to be answered is gone (deleted, or not to be read any
+  /// more), or there again: one of `channels.answering`, at once where it is gone
+  /// already. Told before the answer to `channels.post`, too, where the message
+  /// went out as an ordinary one for that reason. Payload [ChannelAnswerChanged],
+  /// scoped to `channel:<id>`.
+  ///
+  /// `channels.answerGone`, scoped.
+  case channelsAnswerGone(ChannelAnswerChanged)
   /// Someone else posted in a channel that is not in front of the user.
   /// Payload [ChannelPosted], unscoped (for notifications).
   ///
@@ -60490,6 +60587,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case EventNames.channelsTyping: return .channelsTyping(try payload.decode(ChannelTypingUsers.self))
     case EventNames.channelsChanged: return .channelsChanged
     case EventNames.channelsAppReply: return .channelsAppReply(try payload.decode(ChannelAppReplyEvent.self))
+    case EventNames.channelsAnswerGone: return .channelsAnswerGone(try payload.decode(ChannelAnswerChanged.self))
     case EventNames.channelsPosted: return .channelsPosted(try payload.decode(ChannelPosted.self))
     case EventNames.syncStatus: return .syncStatus(try payload.decode(SyncState.self))
     case EventNames.socketHealth: return .socketHealth
@@ -60557,6 +60655,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .channelsTyping: return EventNames.channelsTyping
     case .channelsChanged: return EventNames.channelsChanged
     case .channelsAppReply: return EventNames.channelsAppReply
+    case .channelsAnswerGone: return EventNames.channelsAnswerGone
     case .channelsPosted: return EventNames.channelsPosted
     case .syncStatus: return EventNames.syncStatus
     case .socketHealth: return EventNames.socketHealth
@@ -60608,7 +60707,7 @@ public enum ConduitEvent: Equatable, Sendable {
   /// for an unknown one. To route an event, read its envelope's `scope`.
   public var isScoped: Bool {
     switch self {
-    case .turnStarted, .turnDelta, .turnBlocks, .turnCompleted, .turnFailed, .channelsMessage, .channelsTyping, .channelsAppReply, .terminalDisplayFile, .queueChanged, .messagesMerge, .chatPromptsChanged, .mcpAppsEvent, .hermesWorkChanged, .hermesRoomsChanged, .composerInsertText: return true
+    case .turnStarted, .turnDelta, .turnBlocks, .turnCompleted, .turnFailed, .channelsMessage, .channelsTyping, .channelsAppReply, .channelsAnswerGone, .terminalDisplayFile, .queueChanged, .messagesMerge, .chatPromptsChanged, .mcpAppsEvent, .hermesWorkChanged, .hermesRoomsChanged, .composerInsertText: return true
     default: return false
     }
   }
@@ -60634,6 +60733,7 @@ public enum ConduitEvent: Equatable, Sendable {
     case .channelsTyping(let payload): return try JSONValue(encoding: payload)
     case .channelsChanged: return .object([:])
     case .channelsAppReply(let payload): return try JSONValue(encoding: payload)
+    case .channelsAnswerGone(let payload): return try JSONValue(encoding: payload)
     case .channelsPosted(let payload): return try JSONValue(encoding: payload)
     case .syncStatus(let payload): return try JSONValue(encoding: payload)
     case .socketHealth: return .object([:])
@@ -60844,6 +60944,8 @@ public enum Conformance {
     "CancelledResult",
     "Capabilities",
     "ChangedFileDto",
+    "ChannelAnswerChanged",
+    "ChannelAnswering",
     "ChannelAppAction",
     "ChannelAppActionDto",
     "ChannelAppActionResult",
@@ -61757,6 +61859,8 @@ public enum Conformance {
     case "CancelledResult": return try json.roundTrip(CancelledResult.self)
     case "Capabilities": return try json.roundTrip(Capabilities.self)
     case "ChangedFileDto": return try json.roundTrip(ChangedFileDto.self)
+    case "ChannelAnswerChanged": return try json.roundTrip(ChannelAnswerChanged.self)
+    case "ChannelAnswering": return try json.roundTrip(ChannelAnswering.self)
     case "ChannelAppAction": return try json.roundTrip(ChannelAppAction.self)
     case "ChannelAppActionDto": return try json.roundTrip(ChannelAppActionDto.self)
     case "ChannelAppActionResult": return try json.roundTrip(ChannelAppActionResult.self)
@@ -62683,6 +62787,8 @@ let wireEntries: [UInt64] = [
   0x6229e530c27d, // dto CancelledResult
   0xfebde00ef634, // dto Capabilities
   0x233aec468f67, // dto ChangedFileDto
+  0x1066d7ebb6fd, // dto ChannelAnswerChanged
+  0xa0c5d4d4003f, // dto ChannelAnswering
   0xcd595ee19c5b, // dto ChannelAppAction
   0x3392a0668035, // dto ChannelAppActionDto
   0x80839929a737, // dto ChannelAppActionResult
@@ -63589,6 +63695,7 @@ let wireEntries: [UInt64] = [
   0x22679a81717d, // event calls.changed
   0x16f071bab1e8, // event calls.command
   0x637fb5949cdf, // event capabilities.changed
+  0xfa2e16c094ec, // event channels.answerGone
   0xf51e61ea8765, // event channels.appReply
   0x4886afc21ea0, // event channels.changed
   0x09d345424d14, // event channels.message
@@ -63735,6 +63842,7 @@ let wireEntries: [UInt64] = [
   0xb0a9a9f8d502, // method calls.start
   0xa379b0ffa52f, // method calls.stopWork
   0x0594ce050c7a, // method channels.addMembers
+  0x23618cbbdf88, // method channels.answering
   0xc10817ae2dd0, // method channels.appAction
   0x65b11a213306, // method channels.delete
   0xd921204a5e02, // method channels.deleteMessage
@@ -64244,6 +64352,7 @@ let wireEntries: [UInt64] = [
   0x8232e8fe25b4, // name ConduitEvents.callsChanged
   0xdf7abe7873c7, // name ConduitEvents.callsCommand
   0xe07f5826cb92, // name ConduitEvents.capabilitiesChanged
+  0x0ae0b32c295b, // name ConduitEvents.channelsAnswerGone
   0x84a88b60e06a, // name ConduitEvents.channelsAppReply
   0x9a8e911a7019, // name ConduitEvents.channelsChanged
   0xadbec5a7b248, // name ConduitEvents.channelsMessage
@@ -64410,6 +64519,7 @@ let wireEntries: [UInt64] = [
   0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
   0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
   0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
+  0x1bcded47b52b, // name ConduitMethods.channelsAnswering
   0x852b1601bb6d, // name ConduitMethods.channelsAppAction
   0x57e3322df0c4, // name ConduitMethods.channelsDelete
   0xef84b77f8451, // name ConduitMethods.channelsDeleteMessage

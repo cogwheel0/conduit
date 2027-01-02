@@ -4867,6 +4867,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Wiadomość, na którą odpowiadasz, została usunięta",
+  "replySentAlone": "Wiadomość, na którą odpowiadasz, została usunięta. Twoja została wysłana jako osobna wiadomość.",
   "replyingToUser": "Odpowiadasz użytkownikowi {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

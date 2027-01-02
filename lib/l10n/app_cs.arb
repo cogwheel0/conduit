@@ -4317,6 +4317,7 @@
     "description": "Action to edit the profile photo."
   },
   "replyMessageDeleted": "Zpráva, na kterou odpovídáte, byla smazána",
+  "replySentAlone": "Zpráva, na kterou jste odpověděli, byla smazána. Vaše byla odeslána samostatně.",
   "replyingToUser": "Odpovídáte uživateli {name}",
   "@replyingToUser": {
     "description": "Label shown above the channel composer when replying to a user.",

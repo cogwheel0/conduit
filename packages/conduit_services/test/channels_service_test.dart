@@ -7,6 +7,8 @@ import 'dart:typed_data';
 
 import 'package:conduit_core/auth/api_auth_interceptor.dart';
 import 'package:conduit_core/features/auth/providers/unified_auth_providers.dart';
+import 'package:conduit_core/features/channels/providers/channel_answer_gone.dart'
+    show channelDeletedMessagesProvider;
 import 'package:conduit_core/features/channels/providers/channel_providers.dart'
     hide ChannelMessages, ChannelTypingUsers;
 import 'package:conduit_core/models/channel.dart';
@@ -95,14 +97,14 @@ void main() {
 
   group('a new channel asked for without a client, by a signed-in account,',
       () {
-    late _NewChannels api;
+    late NewChannels api;
     late Completer<ServerConfig?> configRead;
     late ProviderContainer container;
     late ChannelsService channels;
     var back = false;
 
     setUp(() {
-      api = _NewChannels();
+      api = NewChannels();
       back = false;
       configRead = Completer<ServerConfig?>();
       final session = Object();
@@ -685,6 +687,13 @@ void main() {
       }
     });
 
+    List<(String, bool)> saidGone() => [
+      for (final e in heard)
+        if (e.event == ConduitEvents.channelsAnswerGone)
+          if (ChannelAnswerChanged.fromJson(e.payload) case final it)
+            (it.messageId, it.gone),
+    ];
+
     Map<String, dynamic> stored(String id) => {
       'id': id,
       'channel_id': 'c1',
@@ -764,8 +773,119 @@ void main() {
         expect(server.repliedTo, [if (gone) null else 'm1']);
         server.posts.values.single.complete(stored('m9'));
         await answer;
+        // Known by the time the answer is there.
+        expect(saidGone(), [if (gone) ('m1', true)]);
       });
     }
+
+    group('the message a window answers', () {
+      Future<void> answers(String? id, {String window = 'window'}) async {
+        channels.answering(
+          ChannelAnswering(channelId: 'c1', messageId: id),
+          window: window,
+        );
+        await pumpEventQueue();
+      }
+
+      setUp(() async {
+        server.page = [server.root!];
+        await channels.messages(const ChannelMessagesQuery(channelId: 'c1'));
+      });
+
+      test('is told as gone once it is deleted, and as there again where the '
+          'server refuses that', () async {
+        await answers('m1');
+        expect(saidGone(), isEmpty);
+        server.refusal = Completer<void>();
+        final refused = expectLater(
+          channels.deleteMessage(
+            const ChannelMessageRef(channelId: 'c1', messageId: 'm1'),
+          ),
+          throwsA(anything),
+        );
+        await pumpEventQueue();
+        expect(saidGone(), [('m1', true)]);
+        server.refusal!.complete();
+        await refused;
+        await pumpEventQueue();
+        expect(saidGone(), [('m1', true), ('m1', false)]);
+      });
+
+      test('is told at once where it is gone already', () async {
+        server.root = null;
+        await answers('m0');
+        expect(saidGone(), [('m0', true)]);
+        await answers('m0', window: 'another');
+        expect(saidGone(), hasLength(2));
+      });
+
+      test('is no more told of once the window answers another, or none, or is '
+          'gone', () async {
+        for (final leaves in <Future<void> Function()>[
+          () => answers('m2'),
+          () => answers(null),
+          () async => channels.forgetWindow('window'),
+        ]) {
+          await answers('m1');
+          await leaves();
+          heard.clear();
+          container
+              .read(channelDeletedMessagesProvider.notifier)
+              .add('m1');
+          await pumpEventQueue();
+          expect(saidGone().where((it) => it.$1 == 'm1'), isEmpty);
+          container.invalidate(channelDeletedMessagesProvider);
+          await pumpEventQueue();
+        }
+      });
+
+      test('is no more asked about once another account is in use', () async {
+        final account =
+            container.read(settledActiveAccountIdProvider.notifier)
+                as SettledAccount;
+        await answers('m1');
+        account.settle(null);
+        container.read(channelDeletedMessagesProvider.notifier).add('m1');
+        await pumpEventQueue();
+        expect(saidGone(), [('m1', true)]);
+
+        account.settle('another');
+        heard.clear();
+        container.invalidate(channelDeletedMessagesProvider);
+        await pumpEventQueue();
+        expect(saidGone(), isEmpty);
+      });
+
+      test('chosen while the account signs in again is told of once that is '
+          'there, and not once it is another', () async {
+        final account =
+            container.read(settledActiveAccountIdProvider.notifier)
+                as SettledAccount;
+        final own = container.read(settledActiveAccountIdProvider);
+        for (final (next, isTold) in [(own, true), ('another', false)]) {
+          account.settle(null);
+          await answers('m1');
+          account.settle(next);
+          heard.clear();
+          container.read(channelDeletedMessagesProvider.notifier).add('m1');
+          await pumpEventQueue();
+          expect(saidGone(), [if (isTold) ('m1', true)]);
+          container.invalidate(channelDeletedMessagesProvider);
+          await pumpEventQueue();
+        }
+      });
+
+      test('stays as another channel of the window closes', () async {
+        await answers('m1');
+        channels.answering(
+          const ChannelAnswering(channelId: 'c2'),
+          window: 'window',
+        );
+        container.read(channelDeletedMessagesProvider.notifier).add('m1');
+        await pumpEventQueue();
+        expect(saidGone(), [('m1', true)]);
+      });
+    });
 
     test('what was not sent comes with the newest page, goes out again as the same '
         'one, and stays away once it is let go of', () async {
@@ -1361,34 +1481,4 @@ final class _Api extends ApiService {
     required String messageId,
     required String actionId,
   }) => interaction.future;
-}
-
-class _NewChannels extends ApiService {
-  _NewChannels()
-    : super(
-        serverConfig: const ServerConfig(
-          id: 'garden',
-          name: 'Garden',
-          url: 'https://garden.invalid',
-        ),
-        workerManager: WorkerManager(),
-      );
-
-  final created = <String>[];
-
-  @override
-  Future<Map<String, dynamic>> createChannel({
-    required String name,
-    String? type,
-    String? description,
-    bool? isPrivate,
-    Map<String, dynamic>? data,
-    Map<String, dynamic>? meta,
-    List<Map<String, dynamic>>? accessGrants,
-    List<String>? groupIds,
-    List<String>? userIds,
-  }) async {
-    created.add(name);
-    return <String, dynamic>{'id': 'made', 'name': name, 'type': type};
-  }
 }

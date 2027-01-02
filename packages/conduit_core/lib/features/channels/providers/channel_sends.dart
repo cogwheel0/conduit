@@ -157,6 +157,10 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
 
   /// Told of a message that counted as not sent, and is there after all.
   final foundLate = <void Function(ChannelSend send)>{};
+
+  /// Told of a message that was written as an answer, and is on the server as an
+  /// ordinary one: what it was to answer, [replyToId], is gone.
+  final sentAlone = <void Function(ChannelSend send, String replyToId)>{};
   int _count = 0;
 
   /// Whether what is stored of each channel is here, and brought ([open]).
@@ -631,7 +635,14 @@ class ChannelSends extends Notifier<List<ChannelSend>> {
     _ours[message.id] = id;
     final send = _find(id) ?? _going.remove(id);
     unawaited(_put([...state.where((send) => send.id != id)]));
-    if (send != null && send.failed) {
+    if (send == null) return;
+    if (send.former case (:final replyToId, after: _)
+        when message.replyToId == null) {
+      for (final tell in sentAlone) {
+        tell(send, replyToId);
+      }
+    }
+    if (send.failed) {
       for (final tell in foundLate) {
         tell(send);
       }

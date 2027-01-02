@@ -5515,6 +5515,26 @@ pub struct ChannelFocus {
     pub id: Option<String>,
 }
 
+/// Params for `channels.answering`: the message that this window's next one in the
+/// channel answers, or none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelAnswering {
+    pub channel_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+}
+
+/// Payload of `channels.answerGone`: whether message `messageId`, which the next
+/// one in the channel was to answer, or one on its way, is `gone`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelAnswerChanged {
+    pub channel_id: String,
+    pub message_id: String,
+    pub gone: bool,
+}
+
 /// Params for `channels.resolveLink`: a link as the message holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -27939,6 +27959,20 @@ pub mod methods {
         type Result = super::OkResult;
     }
 
+    /// Which message the window's next one in a channel answers, or none: as long as
+    /// it is that one, `channels.answerGone` tells whether it is gone. Said again for
+    /// each connection. A window has one at a time.
+    ///
+    /// `channels.answering`: ChannelAnswering -> OkResult.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+    pub struct ChannelsAnswering;
+
+    impl RpcMethod for ChannelsAnswering {
+        const NAME: &'static str = "channels.answering";
+        type Params = super::ChannelAnswering;
+        type Result = super::OkResult;
+    }
+
     /// Notifies for every message, or (muted) for mentions only.
     ///
     /// `channels.setMuted`: ChannelMute -> ChannelList.
@@ -31927,6 +31961,11 @@ pub const METHODS: &[MethodSpec] = &[
         result: Some("OkResult"),
     },
     MethodSpec {
+        name: "channels.answering",
+        params: Some("ChannelAnswering"),
+        result: Some("OkResult"),
+    },
+    MethodSpec {
         name: "channels.setMuted",
         params: Some("ChannelMute"),
         result: Some("ChannelList"),
@@ -32843,6 +32882,12 @@ pub mod events {
     /// An app answered the user alone, under one of a channel's messages.
     /// Payload `ChannelAppReplyEvent`, scoped to `channel:<id>`.
     pub const CHANNELS_APP_REPLY: &str = "channels.appReply";
+    /// A message that is to be answered is gone (deleted, or not to be read any
+    /// more), or there again: one of `channels.answering`, at once where it is gone
+    /// already. Told before the answer to `channels.post`, too, where the message
+    /// went out as an ordinary one for that reason. Payload `ChannelAnswerChanged`,
+    /// scoped to `channel:<id>`.
+    pub const CHANNELS_ANSWER_GONE: &str = "channels.answerGone";
     /// Someone else posted in a channel that is not in front of the user.
     /// Payload `ChannelPosted`, unscoped (for notifications).
     pub const CHANNELS_POSTED: &str = "channels.posted";
@@ -33076,6 +33121,11 @@ pub const EVENTS: &[EventSpec] = &[
     EventSpec {
         name: "channels.appReply",
         payload: Some("ChannelAppReplyEvent"),
+        scoped: true,
+    },
+    EventSpec {
+        name: "channels.answerGone",
+        payload: Some("ChannelAnswerChanged"),
         scoped: true,
     },
     EventSpec {
@@ -33366,6 +33416,14 @@ pub enum Event {
     ///
     /// `channels.appReply`, scoped.
     ChannelsAppReply(ChannelAppReplyEvent),
+    /// A message that is to be answered is gone (deleted, or not to be read any
+    /// more), or there again: one of `channels.answering`, at once where it is gone
+    /// already. Told before the answer to `channels.post`, too, where the message
+    /// went out as an ordinary one for that reason. Payload `ChannelAnswerChanged`,
+    /// scoped to `channel:<id>`.
+    ///
+    /// `channels.answerGone`, scoped.
+    ChannelsAnswerGone(ChannelAnswerChanged),
     /// Someone else posted in a channel that is not in front of the user.
     /// Payload `ChannelPosted`, unscoped (for notifications).
     ///
@@ -33633,6 +33691,9 @@ impl Event {
             events::CHANNELS_TYPING => Self::ChannelsTyping(serde_json::from_value(payload)?),
             events::CHANNELS_CHANGED => Self::ChannelsChanged,
             events::CHANNELS_APP_REPLY => Self::ChannelsAppReply(serde_json::from_value(payload)?),
+            events::CHANNELS_ANSWER_GONE => {
+                Self::ChannelsAnswerGone(serde_json::from_value(payload)?)
+            }
             events::CHANNELS_POSTED => Self::ChannelsPosted(serde_json::from_value(payload)?),
             events::SYNC_STATUS => Self::SyncStatus(serde_json::from_value(payload)?),
             events::SOCKET_HEALTH => Self::SocketHealth,
@@ -33723,6 +33784,7 @@ impl Event {
             Self::ChannelsTyping(_) => events::CHANNELS_TYPING,
             Self::ChannelsChanged => events::CHANNELS_CHANGED,
             Self::ChannelsAppReply(_) => events::CHANNELS_APP_REPLY,
+            Self::ChannelsAnswerGone(_) => events::CHANNELS_ANSWER_GONE,
             Self::ChannelsPosted(_) => events::CHANNELS_POSTED,
             Self::SyncStatus(_) => events::SYNC_STATUS,
             Self::SocketHealth => events::SOCKET_HEALTH,
@@ -33789,6 +33851,7 @@ impl Event {
             Self::ChannelsMessage(payload) => serde_json::to_value(payload),
             Self::ChannelsTyping(payload) => serde_json::to_value(payload),
             Self::ChannelsAppReply(payload) => serde_json::to_value(payload),
+            Self::ChannelsAnswerGone(payload) => serde_json::to_value(payload),
             Self::ChannelsPosted(payload) => serde_json::to_value(payload),
             Self::SyncStatus(payload) => serde_json::to_value(payload),
             Self::NotifyShow(payload) => serde_json::to_value(payload),
@@ -34007,6 +34070,8 @@ pub mod conformance {
         "CancelledResult",
         "Capabilities",
         "ChangedFileDto",
+        "ChannelAnswerChanged",
+        "ChannelAnswering",
         "ChannelAppAction",
         "ChannelAppActionDto",
         "ChannelAppActionResult",
@@ -34934,6 +34999,8 @@ pub mod conformance {
             "CancelledResult" => roundtrip::<super::CancelledResult>(json),
             "Capabilities" => roundtrip::<super::Capabilities>(json),
             "ChangedFileDto" => roundtrip::<super::ChangedFileDto>(json),
+            "ChannelAnswerChanged" => roundtrip::<super::ChannelAnswerChanged>(json),
+            "ChannelAnswering" => roundtrip::<super::ChannelAnswering>(json),
             "ChannelAppAction" => roundtrip::<super::ChannelAppAction>(json),
             "ChannelAppActionDto" => roundtrip::<super::ChannelAppActionDto>(json),
             "ChannelAppActionResult" => roundtrip::<super::ChannelAppActionResult>(json),
@@ -35870,6 +35937,8 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x6229e530c27d, // dto CancelledResult
     0xfebde00ef634, // dto Capabilities
     0x233aec468f67, // dto ChangedFileDto
+    0x1066d7ebb6fd, // dto ChannelAnswerChanged
+    0xa0c5d4d4003f, // dto ChannelAnswering
     0xcd595ee19c5b, // dto ChannelAppAction
     0x3392a0668035, // dto ChannelAppActionDto
     0x80839929a737, // dto ChannelAppActionResult
@@ -36776,6 +36845,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x22679a81717d, // event calls.changed
     0x16f071bab1e8, // event calls.command
     0x637fb5949cdf, // event capabilities.changed
+    0xfa2e16c094ec, // event channels.answerGone
     0xf51e61ea8765, // event channels.appReply
     0x4886afc21ea0, // event channels.changed
     0x09d345424d14, // event channels.message
@@ -36922,6 +36992,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0xb0a9a9f8d502, // method calls.start
     0xa379b0ffa52f, // method calls.stopWork
     0x0594ce050c7a, // method channels.addMembers
+    0x23618cbbdf88, // method channels.answering
     0xc10817ae2dd0, // method channels.appAction
     0x65b11a213306, // method channels.delete
     0xd921204a5e02, // method channels.deleteMessage
@@ -37431,6 +37502,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x8232e8fe25b4, // name ConduitEvents.callsChanged
     0xdf7abe7873c7, // name ConduitEvents.callsCommand
     0xe07f5826cb92, // name ConduitEvents.capabilitiesChanged
+    0x0ae0b32c295b, // name ConduitEvents.channelsAnswerGone
     0x84a88b60e06a, // name ConduitEvents.channelsAppReply
     0x9a8e911a7019, // name ConduitEvents.channelsChanged
     0xadbec5a7b248, // name ConduitEvents.channelsMessage
@@ -37597,6 +37669,7 @@ pub(crate) const WIRE_ENTRIES: &[u64] = &[
     0x1c9a5aa6e0c1, // name ConduitMethods.callsStopWork
     0x119bdda76579, // name ConduitMethods.capabilitiesPrefix
     0xe6a0a263d301, // name ConduitMethods.channelsAddMembers
+    0x1bcded47b52b, // name ConduitMethods.channelsAnswering
     0x852b1601bb6d, // name ConduitMethods.channelsAppAction
     0x57e3322df0c4, // name ConduitMethods.channelsDelete
     0xef84b77f8451, // name ConduitMethods.channelsDeleteMessage

@@ -1939,6 +1939,11 @@
       "result": "OkResult"
     },
     {
+      "name": "channels.answering",
+      "params": "ChannelAnswering",
+      "result": "OkResult"
+    },
+    {
       "name": "channels.setMuted",
       "params": "ChannelMute",
       "result": "ChannelList"
@@ -2898,6 +2903,11 @@
     {
       "name": "channels.appReply",
       "payload": "ChannelAppReplyEvent",
+      "scoped": true
+    },
+    {
+      "name": "channels.answerGone",
+      "payload": "ChannelAnswerChanged",
       "scoped": true
     },
     {
