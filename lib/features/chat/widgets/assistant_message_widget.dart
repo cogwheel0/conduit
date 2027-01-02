@@ -1808,7 +1808,11 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
         children.add(const SizedBox(height: Spacing.xs));
         children.add(
           HermesAnswerButtons(
-            key: ValueKey('answers|${_markdownStateScopeId()}'),
+            // With the text, as another question can come under the same id.
+            key: ValueKey((
+              'answers|${_markdownStateScopeId()}',
+              '${widget.message.content}'.trim(),
+            )),
             question: question,
             onAnswer: _handleFollowUpTap,
           ),

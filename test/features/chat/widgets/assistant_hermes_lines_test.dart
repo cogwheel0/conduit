@@ -103,6 +103,7 @@ void main() {
       bool last = true,
       bool readOnly = false,
       bool older = false,
+      String? place,
     }) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -117,7 +118,7 @@ void main() {
             supportedLocales: AppLocalizations.supportedLocales,
             home: Scaffold(
               body: AssistantMessageWidget(
-                key: ValueKey(content),
+                key: ValueKey(place ?? content),
                 message: ChatMessage(
                   id: 'tide',
                   role: 'assistant',
@@ -240,6 +241,24 @@ void main() {
     taken.complete(false);
     await tester.pump();
     check(rests()).isFalse();
+
+    // Regenerated, the answer keeps its id and asks something else: what was ticked
+    // was for the question before, also of an answer that is there again.
+    for (final place in [several, 'built anew']) {
+      for (final other in ['Low|Ebb', 'Neap|Ebb']) {
+        await show(content: several);
+        check(rests()).isFalse();
+        await show(
+          content: '::multiselect{title="And then?" options="$other"}',
+          place: place,
+        );
+        check([
+          for (final it in tester.widgetList<ChoiceRow>(find.byType(ChoiceRow)))
+            (it.label, it.selected),
+        ]).deepEquals([for (final words in other.split('|')) (words, false)]);
+        check(rests()).isTrue();
+      }
+    }
   });
 
   testWidgets('a thought goes where Hermes hides it, and is back once it shows '
