@@ -1,13 +1,10 @@
 /// Keys previously stored in SharedPreferences. Centralized so Hive-based
 /// storage and migration logic stay aligned.
 final class PreferenceKeys {
-  static const String reduceMotion = 'reduce_motion';
-  static const String animationSpeed = 'animation_speed';
   static const String disableHapticsWhileStreaming =
       'disable_haptics_while_streaming';
   static const String citationShowTitles = 'citation_show_titles';
   static const String citationBackground = 'citation_background';
-  static const String highContrast = 'high_contrast';
   static const String computerEnabled = 'computer_enabled';
   static const String showComposerNotesButton = 'show_composer_notes_button';
   static const String showModelNameInComposer = 'show_model_name_in_composer';

@@ -59,7 +59,7 @@ void main() {
   test('copies Hive preference values into shared_preferences', () async {
     await preferences.putAll(<String, Object?>{
       PreferenceKeys.darkMode: false,
-      PreferenceKeys.animationSpeed: 0.75,
+      PreferenceKeys.ttsSpeed: 0.75,
       PreferenceKeys.defaultModel: 'gpt-4.1',
       PreferenceKeys.quickPills: ['web', 'image'],
       PreferenceKeys.voiceSilenceDuration: 1500,
@@ -74,7 +74,7 @@ void main() {
     await migrate();
 
     check(PreferencesStore.getBool(PreferenceKeys.darkMode)).equals(false);
-    check(PreferencesStore.getDouble(PreferenceKeys.animationSpeed))
+    check(PreferencesStore.getDouble(PreferenceKeys.ttsSpeed))
         .equals(0.75);
     check(PreferencesStore.getString(PreferenceKeys.defaultModel))
         .equals('gpt-4.1');
