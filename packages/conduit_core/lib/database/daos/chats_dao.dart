@@ -719,8 +719,8 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
     /// answers in under one writes its placeholder and its final answer in
     /// the same second. A pull between the two stored the placeholder, and
     /// the equal timestamp then made every later pull a no-op -- the answer
-    /// never arrived. Background cycles leave this off: comparing
-    /// timestamps is what keeps them cheap.
+    /// never arrived. Background cycles leave this off, as comparing timestamps
+    /// keeps them cheap, and take an answer's end alone ([endsAnswerOf]).
     bool refreshWhenClean = false,
 
     /// The copy was read before a push of this chat landed
@@ -893,10 +893,10 @@ class ChatsDao extends DatabaseAccessor<AppDatabase>
       // A copy as new as the one holding the text a hold waits for holds
       // that text, even dated as the base: a push of this device's left the
       // server's copy there ([holdUnreadUntilPulled]).
-      final heldText = existing.heldTextAt;
-      final storesHeldText =
-          heldText != null && serverChat.updatedAt >= heldText;
-      if ((refreshWhenClean || storesHeldText) &&
+      final isNews =
+          serverChat.updatedAt >= (existing.heldTextAt ?? double.infinity) ||
+          endsAnswerOf(local.messages, serverRows.messages);
+      if ((refreshWhenClean || isNews) &&
           result.outcome == MergeOutcome.noRemoteChange &&
           !existing.dirty &&
           dirtyMessageIds.isEmpty) {
