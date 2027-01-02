@@ -58,10 +58,12 @@ pub enum Card {
     /// A Hermes agent asking to go on, with the choices it offers, and a
     /// paid tool's price. A sandbox's folder or site it asks to reach comes
     /// with its `target`, whose name the `summary` is. `hidden` is how many
-    /// characters the `summary` leaves out.
+    /// characters the `summary` leaves out, and `part_hidden` whether a
+    /// part of it is hidden.
     Hermes {
         summary: String,
         hidden: i64,
+        part_hidden: bool,
         choices: Vec<String>,
         cost: Option<HermesCost>,
         target: Option<SandboxTarget>,
@@ -494,6 +496,11 @@ pub fn card(request: &UiRequest) -> Card {
                     .detail
                     .get("summaryHidden")
                     .and_then(Value::as_i64)
+                    .unwrap_or_default(),
+                part_hidden: request
+                    .detail
+                    .get("summaryPartHidden")
+                    .and_then(Value::as_bool)
                     .unwrap_or_default(),
                 choices: if choices.is_empty() {
                     vec!["once".into(), "deny".into()]
@@ -1076,6 +1083,7 @@ mod tests {
             Card::Hermes {
                 summary: "rm -r x".into(),
                 hidden: 0,
+                part_hidden: false,
                 choices: vec![
                     "once".into(),
                     "session".into(),
@@ -1092,11 +1100,17 @@ mod tests {
         let mut folder = hermes.clone();
         folder.detail = json!({"choices": ["once", "always", "deny"],
                                "approvalKind": "access", "access": "read_write",
-                               "summaryHidden": 4321});
-        let Card::Hermes { target, hidden, .. } = card(&folder) else {
+                               "summaryHidden": 4321, "summaryPartHidden": true});
+        let Card::Hermes {
+            target,
+            hidden,
+            part_hidden,
+            ..
+        } = card(&folder)
+        else {
             panic!("a folder approval");
         };
-        assert_eq!(hidden, 4321);
+        assert_eq!((hidden, part_hidden), (4321, true));
         assert_eq!(
             target,
             Some(SandboxTarget::Folder(Some(FolderAccess::ReadWrite)))

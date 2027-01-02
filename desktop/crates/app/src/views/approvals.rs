@@ -1111,6 +1111,7 @@ impl ApprovalsView {
             Card::Hermes {
                 summary,
                 hidden,
+                part_hidden,
                 choices,
                 cost,
                 target,
@@ -1144,7 +1145,8 @@ impl ApprovalsView {
                 )
                 .tile(IconName::Bot);
                 let rest = (hidden > 0).then(|| l10n.hermes_approval_rest_not_shown(hidden));
-                let notes: Vec<String> = rest.into_iter().chain(note).collect();
+                let part = part_hidden.then(|| l10n.hermes_approval_part_hidden());
+                let notes: Vec<String> = part.into_iter().chain(rest).chain(note).collect();
                 let card = if notes.is_empty() {
                     card
                 } else {
