@@ -38,6 +38,18 @@
       "here": "web"
     },
     {
+      "name": "a hosts file's name as a part of another",
+      "target": "http://ip6-localhost.example.com",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
+      "name": "a name with a dot at its end",
+      "target": "http://tides.example.com.:3000",
+      "elsewhere": "web",
+      "here": "web"
+    },
+    {
       "name": "a name that only begins with 127",
       "target": "http://127.example.com",
       "elsewhere": "web",
@@ -238,6 +250,78 @@
     {
       "name": "a hosts file's name for ::1",
       "target": "http://ip6-localhost:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with a dot",
+      "target": "http://localhost.localdomain.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with an encoded dot",
+      "target": "http://localhost%2elocaldomain:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name with an encoded dot at its end",
+      "target": "http://localhost.localdomain%2e:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name in capitals",
+      "target": "http://LOCALHOST.LocalDomain",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name for ::1 with a dot",
+      "target": "http://ip6-localhost.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "a hosts file's name for ::1 with an encoded dot",
+      "target": "http://ip6-localhost%2e:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1 with a dot",
+      "target": "http://ip6-loopback.:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1 with an encoded dot",
+      "target": "http://ip6-loopback%2E:3000",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "another name for ::1, percent-encoded",
+      "target": "http://ip6-%6coopback",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Fedora's name",
+      "target": "http://localhost4.localdomain4.",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Fedora's name for ::1",
+      "target": "http://localhost6",
+      "elsewhere": "hermesComputer",
+      "here": "web"
+    },
+    {
+      "name": "Docker's name for its computer",
+      "target": "http://host.docker.internal:3000",
       "elsewhere": "hermesComputer",
       "here": "web"
     },

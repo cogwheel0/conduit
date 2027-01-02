@@ -1053,6 +1053,9 @@ final class ChatsService {
           chatId: id,
           hermes: state,
           answeredBy: other?.connectionName,
+          itsHermesIsHere: other == null
+              ? null
+              : hermes.connection.isHere(other.connection),
           abilities: abilities,
           olderUnloaded: hermes.hasOlder(sessionId),
         );
@@ -3329,6 +3332,8 @@ final class ChatsService {
     HermesChatDto? hermes,
     // The connection of a Hermes chat that is not on the one in use.
     String? answeredBy,
+    // Of that connection's.
+    bool? itsHermesIsHere,
     bool readOnly = false,
     bool temporary = false,
     bool answering = false,
@@ -3341,9 +3346,8 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
-    // Where that one's Hermes runs is another question.
-    final hermesIsHere =
-        answeredBy == null && _container.read(hermesIsHereProvider);
+    final bool hermesIsHere =
+        itsHermesIsHere ?? _container.read(hermesIsHereProvider);
     // What another connection shows isn't known.
     final shown =
         answeredBy != null ||

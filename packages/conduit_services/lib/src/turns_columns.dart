@@ -308,7 +308,8 @@ extension _TurnColumns on TurnsService {
     }
   }
 
-  /// The blocks [end] ended with, and the chat's task list as it is now: an
+  /// The blocks [end] ended with, with what a click on them does now, and the
+  /// chat's task list as it is now: an
   /// empty one when it had one then and has none any more. A copy of the chat
   /// without one says nothing else: another device may have made one since.
   TurnBlocks? _blocksOf(_ChatSession session, _Ended end) {
@@ -316,7 +317,16 @@ extension _TurnColumns on TurnsService {
         !session.scope.isDisposed && session.scope.conversation != null;
     final blocks = end.blocks;
     return blocks?.copyWith(
-      blocks: _told(blocks.messageId, blocks.blocks),
+      blocks: _told(
+        blocks.messageId,
+        MessageBlocks.opened(
+          blocks.blocks,
+          _container.read(madeItemOpeningProvider),
+          // What wasn't has gone from them as it ended.
+          ofHermes: true,
+          hermesIsHere: _container.read(hermesIsHereProvider),
+        ),
+      ),
       tasks:
           _tasksOf(session) ??
           (readable && end.hadTasks ? const <ChatTaskDto>[] : null),

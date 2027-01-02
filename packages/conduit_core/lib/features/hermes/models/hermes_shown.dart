@@ -133,11 +133,6 @@ HermesShownPlace hermesShownPlace(String target, {bool hermesIsHere = false}) {
       target.contains(_mark)) {
     return HermesShownPlace.other;
   }
-  if (_hostsFiles.contains(uri.host.toLowerCase())) {
-    return hermesIsHere
-        ? HermesShownPlace.web
-        : HermesShownPlace.hermesComputer;
-  }
   return switch (webViewHostOf(uri)) {
     WebViewHost.thisDevice when !hermesIsHere =>
       HermesShownPlace.hermesComputer,
@@ -148,14 +143,11 @@ HermesShownPlace hermesShownPlace(String target, {bool hermesIsHere = false}) {
 
 const _tool = 'desktop_preview';
 
-/// The tool under its own name, and as it is stored where Hermes keeps it out
+/// The tool under its own name, and as it can be stored where Hermes keeps it out
 /// of the model's list and lets it be called through another.
 const _calls = {'hermes_tool_$_tool', 'hermes_tool_tool_call'};
 
 const _redacted = '[REDACTED]';
-
-/// A computer's own names in its hosts file, which no browser knows itself.
-const _hostsFiles = {'localhost.localdomain', 'ip6-localhost', 'ip6-loopback'};
 
 /// A scheme of two letters or more: `C:\` begins a path.
 final RegExp _scheme = RegExp(r'^([A-Za-z][A-Za-z0-9+.-]+):');
@@ -209,7 +201,9 @@ final RegExp _addressLike = RegExp(
 /// takes a wrapped one in each of these shapes.
 Map<Object?, Object?>? _arguments(ChatStatusUpdate status) {
   final arguments = _detail(status, HermesToolDetail.arguments);
-  if (status.action == 'hermes_tool_$_tool') return arguments;
+  if (status.action == 'hermes_tool_$_tool' && arguments?['action'] != null) {
+    return arguments;
+  }
   var calls = arguments?['calls'] ?? arguments;
   if (calls is String) {
     try {

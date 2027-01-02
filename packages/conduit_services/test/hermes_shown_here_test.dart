@@ -14,7 +14,8 @@ import 'support/fake_hermes_gateway.dart';
 
 void main() {
   test(
-    'a localhost that Hermes wanted to show opens while Hermes runs here',
+    'a localhost that Hermes wanted to show opens while Hermes runs here, also '
+    'with another connection in use',
     () async {
       final temporary = Directory.systemTemp.createTempSync('hermes-here');
       addTearDown(() => temporary.deleteSync(recursive: true));
@@ -77,16 +78,36 @@ void main() {
       final hermes = HermesService(runtime.container);
       final chats = ChatsService(runtime.container, hermes: hermes);
       addTearDown(chats.dispose);
-      await _save(hermes, gateway.baseUrl);
-
-      final chat = (await chats.get('local:hermes_sess-1'))!;
-      final shown = [
-        for (final message in chat.messages)
+      final admin = HermesAdminService(runtime.container, hermes: hermes);
+      addTearDown(admin.dispose);
+      Future<String> save(String name, String address) async =>
+          (await admin.saveConnection(
+            HermesConnectionEdit(
+              name: name,
+              baseUrl: address,
+              mode: 'desktop',
+              legacyToken: 'token',
+            ),
+          )).savedId!;
+      Future<List<HermesShownDto>> shown() async => [
+        for (final message in (await chats.get(
+          'local:hermes_sess-1',
+        ))!.messages)
           for (final block in message.blocks) ...?block.hermesShown,
       ];
-      check(shown).deepEquals(const [
+      const opens = [
         HermesShownDto(target: target, place: HermesShownPlaceDto.web),
-      ]);
+      ];
+      final here = await save('Harbour', gateway.baseUrl);
+      final quay = await save('Quay', 'https://quay.example.com');
+      await admin.activate(here);
+      await pumpEventQueue();
+      check(await shown()).deepEquals(opens);
+
+      await admin.activate(quay);
+      await pumpEventQueue();
+      check(await hermes.elsewhere('sess-1')).isNotNull();
+      check(await shown()).deepEquals(opens);
     },
   );
 

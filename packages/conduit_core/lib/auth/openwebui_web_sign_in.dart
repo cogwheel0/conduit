@@ -143,39 +143,58 @@ enum WebViewHost {
   unreadable,
 }
 
-/// Where a web view finds [url]'s host.
-WebViewHost webViewHostOf(Uri url) {
-  final host = _webHost(url.host);
-  if (host == null ||
-      _forbiddenInHost.hasMatch(host) ||
+/// Where a web view finds [url]'s host: on this device by an address or a name of
+/// its own, one from its hosts file too.
+WebViewHost webViewHostOf(Uri url) => switch (_hostRead(url)) {
+  null => WebViewHost.unreadable,
+  (final host, final ipv4)
+      when _isLoopback(host, ipv4) || _hostsFileNames.contains(host) =>
+    WebViewHost.thisDevice,
+  _ => WebViewHost.elsewhere,
+};
+
+/// [url]'s host in the one form that [webViewHostOf] asks by: as [_webHost] reads
+/// it, without its final dot, and its IPv4 address where it is one in any
+/// spelling. Null for one a web view loads nothing by, or maps first.
+(String host, List<int>? ipv4)? _hostRead(Uri url) {
+  final read = _webHost(url.host);
+  if (read == null ||
+      _forbiddenInHost.hasMatch(read) ||
       // Dart's `host` drops the brackets of `[v1.a]`.
-      url.authority.contains('[') && !host.contains(':')) {
-    return WebViewHost.unreadable;
+      url.authority.contains('[') && !read.contains(':')) {
+    return null;
   }
-  final labels = host.split('.');
-  // A final dot is the root's. Any other empty label is none.
-  if (labels.indexed.any(
-    (label) =>
-        label.$2.isEmpty && (label.$1 == 0 || label.$1 < labels.length - 1),
-  )) {
-    return WebViewHost.unreadable;
-  }
+  final host = read.endsWith('.') ? read.substring(0, read.length - 1) : read;
+  // The final dot is the root's. An empty label anywhere else is none.
+  if (host.split('.').any((label) => label.isEmpty)) return null;
   final ipv4 = _ipv4(host);
-  if (ipv4 == null) {
-    if (host.contains(':')) {
-      try {
-        Uri.parseIPv6Address(host);
-      } on FormatException {
-        return WebViewHost.unreadable;
-      }
-    } else if (_endsInNumber(host)) {
-      return WebViewHost.unreadable;
+  if (ipv4 != null) return (host, ipv4);
+  if (host.contains(':')) {
+    try {
+      Uri.parseIPv6Address(host);
+    } on FormatException {
+      return null;
     }
+  } else if (_endsInNumber(host)) {
+    return null;
   }
-  return _isLoopback(host, ipv4)
-      ? WebViewHost.thisDevice
-      : WebViewHost.elsewhere;
+  return (host, null);
 }
+
+/// What hosts files call this computer, which a web view asks the system for: of
+/// Debian and Fedora, and of Docker Desktop.
+const _hostsFileNames = {
+  'localhost.localdomain',
+  'localhost4',
+  'localhost4.localdomain4',
+  'localhost6',
+  'localhost6.localdomain6',
+  'ip6-localhost',
+  'ip6-loopback',
+  'host.docker.internal',
+  'gateway.docker.internal',
+  'kubernetes.docker.internal',
+};
 
 /// The URL standard's forbidden domain code points that [_webHost] leaves,
 /// without the colon of an IPv6 address.

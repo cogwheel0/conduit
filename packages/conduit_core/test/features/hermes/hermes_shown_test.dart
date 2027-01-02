@@ -68,6 +68,8 @@ List<ChatStatusUpdate> _stored(
     'id': 2,
     'role': 'tool',
     'tool_call_id': 'call-1',
+    // Hermes names the inner tool here.
+    'tool_name': 'desktop_preview',
     'content': call.result is String ? call.result : jsonEncode(call.result),
   },
 ], sensitiveValues: secrets).single.statusHistory;

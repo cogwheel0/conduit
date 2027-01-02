@@ -11,9 +11,13 @@ import 'hermes_providers.dart' show hermesConfigProvider;
 final hermesIsHereProvider = Provider<bool>(
   (ref) => hermesIsHere(
     ref.watch(hermesConfigProvider.select((config) => config.baseUrl)),
-    onComputer: Platform.isMacOS || Platform.isWindows || Platform.isLinux,
+    onComputer: runsOnComputer,
   ),
 );
+
+/// Whether the core runs on a computer, not on a phone or a tablet.
+final bool runsOnComputer =
+    Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
 /// By its saved [address], which is then this computer's own. A tunnel to another
 /// one looks the same: what a press opens then is an address here that nothing
