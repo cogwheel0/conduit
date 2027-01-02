@@ -64,6 +64,7 @@ void main() {
             role: role,
             content: '',
             timestamp: DateTime.utc(2026),
+            model: id.startsWith('other') ? 'Gull' : 'Heron',
             metadata: marks,
             statusHistory: [
               if (role == 'assistant') ChatStatusUpdate(action: 'tool $id'),
@@ -79,11 +80,33 @@ void main() {
         row('b1', 'assistant'),
         row('b2', 'assistant'),
         row('card', 'assistant', {'restoredDesktopDecision': true}),
+        row('q3', 'user'),
+        row('c1', 'assistant'),
+        // Another model's answer is one of its own.
+        row('other', 'assistant'),
+        row('q4', 'user'),
+        row('d1', 'assistant'),
+        // Written by the server: no question of the person's, and no part.
+        ChatMessage(
+          id: 'report',
+          role: 'user',
+          content: '',
+          timestamp: DateTime.utc(2026),
+          serverWritten: 'subagent',
+          statusHistory: const [ChatStatusUpdate(action: 'tool report')],
+        ),
+        row('d2', 'assistant'),
       ];
       check({
         for (final MapEntry(key: id, value: tools) in {
-          for (final id in ['a1', 'a2', 'b1', 'b2', 'gone'])
-            id: toolsOfAnswerEndingAt(rows, id),
+          for (final id in [
+            'a1', 'a2', 'b1', 'b2', 'c1', 'other', 'd1', 'report', 'd2', 'gone', //
+          ])
+            id: toolsOfAnswerEndingAt(
+              rows,
+              id,
+              displayModelName: (message) => message.model,
+            ),
         }.entries)
           id: tools?.map((tool) => tool.action).join(', '),
       }).deepEquals({
@@ -91,6 +114,11 @@ void main() {
         'a2': 'tool a1, tool a2',
         'b1': '',
         'b2': 'tool b1, tool b2',
+        'c1': 'tool c1',
+        'other': 'tool other',
+        'd1': '',
+        'report': '',
+        'd2': 'tool d1, tool d2',
         'gone': null,
       });
     });

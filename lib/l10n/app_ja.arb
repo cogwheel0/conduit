@@ -6820,6 +6820,8 @@
   "@hermesChangedFiles": {"placeholders": {"count": {"type": "int"}}},
   "hermesChangedFilesMore": "{count, plural, other{他 {count} 件のファイル}}",
   "@hermesChangedFilesMore": {"placeholders": {"count": {"type": "int"}}},
+  "hermesWantedToShow": "Hermes が表示しようとしたもの",
+  "hermesShownOnItsComputer": "Hermes のコンピュータ上にあるため、ここでは開けません",
   "hermesDiffUnnamedFile": "変更されたファイル",
   "hermesDiffLineCounts": "追加行: {added}、削除行: {removed}",
   "@hermesDiffLineCounts": {"placeholders": {"added": {"type": "int"}, "removed": {"type": "int"}}},

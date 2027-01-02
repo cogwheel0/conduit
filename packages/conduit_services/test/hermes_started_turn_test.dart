@@ -47,6 +47,7 @@ void main() {
   late StreamController<(String, Map<String, dynamic>)> arrivals;
   late Future<void> Function() quit;
   late void Function() moves;
+  late Future<void> Function(String address) switchesTo;
   var seq = 0;
 
   void frame(
@@ -146,6 +147,20 @@ void main() {
         legacyToken: 'token',
       ),
     );
+    final admin = HermesAdminService(container, hermes: hermes);
+    addTearDown(admin.dispose);
+    switchesTo = (address) async {
+      final saved = await admin.saveConnection(
+        HermesConnectionEdit(
+          name: 'Quay',
+          baseUrl: address,
+          mode: 'desktop',
+          legacyToken: 'token',
+        ),
+      );
+      await admin.activate(saved.savedId!);
+      await pumpEventQueue();
+    };
     events.attach('window', (envelope) {
       final it = (envelope.event, envelope.payload);
       told.add(it);
@@ -211,7 +226,9 @@ void main() {
     check(later.single['queuedHere']).equals(true);
   });
 
-  test('is over, and a window that comes later hears where what it showed is now',
+  for (final switches in [false, true]) {
+  test('is over, and a window that comes later hears where what it showed is '
+      "${switches ? 'by its own connection, with another in use' : 'now'}",
       () async {
     begins();
     await event(ConduitEvents.turnDelta);
@@ -246,9 +263,17 @@ void main() {
     }
 
     check(toldTo('later')).equals('web');
-    moves();
-    check(toldTo('last')).equals('hermesComputer');
+    if (switches) {
+      // Its own Hermes still runs here, whichever is in use.
+      await switchesTo('https://quay.example.com');
+      moves();
+      check(toldTo('last')).equals('web');
+    } else {
+      moves();
+      check(toldTo('last')).equals('hermesComputer');
+    }
   });
+  }
 
   for (final stops in [true, false]) {
     test(stops ? 'is stopped by Stop' : 'goes on as the app quits', () async {

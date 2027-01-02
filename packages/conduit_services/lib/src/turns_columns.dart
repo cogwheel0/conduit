@@ -124,6 +124,7 @@ extension _TurnColumns on TurnsService {
       );
     }
     final answer = TurnsService._answerOf(session, turn, id);
+    String? Function(ChatMessage)? names;
     return MessageBlocks.opened(
       named,
       session.scope.container.read(madeItemOpeningProvider),
@@ -135,11 +136,23 @@ extension _TurnColumns on TurnsService {
                 chatId: turn.chatId,
               )
           ? hermesShown(
-              toolsOfAnswerEndingAt(session.scope.messages, answer.id) ??
+              toolsOfAnswerEndingAt(
+                    session.scope.messages,
+                    answer.id,
+                    displayModelName: (message) => (names ??= answerNameReader(
+                      _container,
+                      session.scope.conversation,
+                    ))(
+                      // Its placeholder may not name it yet.
+                      message.model == null && message.id == turn.messageId
+                          ? message.copyWith(model: turn.model)
+                          : message,
+                    ),
+                  ) ??
                   answer.statusHistory,
             )
           : const [],
-      hermesIsHere: session.scope.container.read(hermesIsHereProvider),
+      hermesIsHere: _hermesIsHere(turn.chatId),
     );
   }
 
@@ -313,10 +326,23 @@ extension _TurnColumns on TurnsService {
     }
   }
 
+  /// Whether the Hermes whose chat [chatId] is runs on this computer, by the
+  /// address its connection is saved with now: another one's than that in use,
+  /// too.
+  bool _hermesIsHere(String chatId) {
+    final session = hermesSessionOf(chatId);
+    final owner = session == null
+        ? null
+        : _hermes?.connection.elsewhere(session);
+    return owner == null
+        ? _container.read(hermesIsHereProvider)
+        : _hermes!.connection.isHere(owner);
+  }
+
   /// The blocks [end] ended with, with what a click on them does now, and the
-  /// chat's task list as it is now: an
-  /// empty one when it had one then and has none any more. A copy of the chat
-  /// without one says nothing else: another device may have made one since.
+  /// chat's task list as it is now: an empty one when it had one then and has
+  /// none any more. A copy of the chat without one says nothing else: another
+  /// device may have made one since.
   TurnBlocks? _blocksOf(_ChatSession session, _Ended end) {
     final readable =
         !session.scope.isDisposed && session.scope.conversation != null;
@@ -329,7 +355,7 @@ extension _TurnColumns on TurnsService {
           _container.read(madeItemOpeningProvider),
           // As it was told when it ended.
           shown: null,
-          hermesIsHere: _container.read(hermesIsHereProvider),
+          hermesIsHere: _hermesIsHere(blocks.chatId),
         ),
       ),
       tasks:
