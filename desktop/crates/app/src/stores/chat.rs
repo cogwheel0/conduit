@@ -339,6 +339,7 @@ pub fn empty_block(kind: MessageBlockKind) -> MessageBlockDto {
         changed_files: None,
         made_artifacts: None,
         made_items: None,
+        hermes_shown: None,
         hermes_error: None,
         group: None,
     }

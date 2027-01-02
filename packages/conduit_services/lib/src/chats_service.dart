@@ -7,6 +7,8 @@ import 'package:conduit_core/features/hermes/providers/hermes_thoughts_shown.dar
 import 'package:conduit_core/features/hermes/services/hermes_answer_text.dart'
     show withThoughts, withWordsAlone;
 import 'package:conduit_core/features/artifacts/made_item_opening.dart';
+import 'package:conduit_core/features/hermes/models/hermes_shown.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/features/chat/server_speech/own_speech.dart'
     show AnswerOwner, AnswerWriter, speechAccounts, writerOf, writerOfVersion;
 import 'package:conduit_core/features/chat/providers/chat_providers.dart'
@@ -3339,6 +3341,9 @@ final class ChatsService {
     List<core.ChatMessage>? within,
     bool olderUnloaded = false,
   }) async {
+    // Where that one's Hermes runs is another question.
+    final hermesIsHere =
+        answeredBy == null && _container.read(hermesIsHereProvider);
     // What another connection shows isn't known.
     final shown =
         answeredBy != null ||
@@ -3458,6 +3463,8 @@ final class ChatsService {
       for (var i = 0; i < messages.length; i++)
         _message(
           messages[i],
+          chatId: chatId,
+          hermesIsHere: hermesIsHere,
           index: i,
           answers: answers,
           parent: byId[messages[i].metadata?['parentId']?.toString()],

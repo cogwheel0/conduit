@@ -133,6 +133,54 @@ bool isOnThisDevice(Uri url) {
   return host != null && _isLoopback(host, _ipv4(host));
 }
 
+/// Where a web view finds a host.
+enum WebViewHost {
+  thisDevice,
+  elsewhere,
+
+  /// It loads nothing by it, or only what it makes of the host is known to it:
+  /// one that isn't ASCII is mapped first, and can be an address then.
+  unreadable,
+}
+
+/// Where a web view finds [url]'s host.
+WebViewHost webViewHostOf(Uri url) {
+  final host = _webHost(url.host);
+  if (host == null ||
+      _forbiddenInHost.hasMatch(host) ||
+      // Dart's `host` drops the brackets of `[v1.a]`.
+      url.authority.contains('[') && !host.contains(':')) {
+    return WebViewHost.unreadable;
+  }
+  final labels = host.split('.');
+  // A final dot is the root's. Any other empty label is none.
+  if (labels.indexed.any(
+    (label) =>
+        label.$2.isEmpty && (label.$1 == 0 || label.$1 < labels.length - 1),
+  )) {
+    return WebViewHost.unreadable;
+  }
+  final ipv4 = _ipv4(host);
+  if (ipv4 == null) {
+    if (host.contains(':')) {
+      try {
+        Uri.parseIPv6Address(host);
+      } on FormatException {
+        return WebViewHost.unreadable;
+      }
+    } else if (_endsInNumber(host)) {
+      return WebViewHost.unreadable;
+    }
+  }
+  return _isLoopback(host, ipv4)
+      ? WebViewHost.thisDevice
+      : WebViewHost.elsewhere;
+}
+
+/// The URL standard's forbidden domain code points that [_webHost] leaves,
+/// without the colon of an IPv6 address.
+final _forbiddenInHost = RegExp(r'[\x00-\x20\x7F"#%/<>?@\[\\\]^`{|}]');
+
 /// [host] as a web view reads it before loading: percent-decoded, lower
 /// case, without a final dot, and an IPv6 address without its brackets.
 /// Null when it cannot be read, or is not ASCII: a web view maps such a

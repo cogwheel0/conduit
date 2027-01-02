@@ -10,6 +10,8 @@ extension _ChatsServiceMessage on ChatsService {
 
   ChatMessageDto _message(
     core.ChatMessage message, {
+    required String chatId,
+    required bool hermesIsHere,
     required int index,
     required AnswerPresentations answers,
     core.ChatMessage? parent,
@@ -93,6 +95,8 @@ extension _ChatsServiceMessage on ChatsService {
             blocks: MessageBlocks.opened(
               parsedVersions[index]?.blocks ?? const <MessageBlockDto>[],
               opening,
+              ofHermes: false,
+              hermesIsHere: hermesIsHere,
             ),
             artifacts:
                 parsedVersions[index]?.artifacts ?? const <ArtifactDto>[],
@@ -127,6 +131,8 @@ extension _ChatsServiceMessage on ChatsService {
         MessageBlocks.opened(
           parsedMessage?.blocks ?? const <MessageBlockDto>[],
           opening,
+          ofHermes: isAnswerOfHermes(conversation, message, chatId: chatId),
+          hermesIsHere: hermesIsHere,
         ),
       ),
       artifacts: parsedMessage?.artifacts ?? const <ArtifactDto>[],

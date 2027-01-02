@@ -1492,7 +1492,7 @@ public final class TranscriptModel {
       case .embeds: (block.embeds ?? []).isEmpty ? nil : .block(block)
       // In the row, not among its parts; a kind this build does not show
       // is skipped, as the wire says.
-      case .sources, .followUps, .madeArtifacts, .madeItems, .unknown: nil
+      case .sources, .followUps, .madeArtifacts, .madeItems, .hermesShown, .unknown: nil
       }
     }
   }

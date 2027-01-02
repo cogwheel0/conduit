@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:conduit_core/network/network_address.dart';
+import 'package:conduit_core/features/hermes/providers/hermes_is_here.dart';
 import 'package:conduit_core/features/hermes/models/hermes_capabilities.dart';
 import 'package:conduit_core/features/hermes/models/hermes_config.dart';
 import 'package:conduit_core/features/tailscale/models/tailscale_models.dart';
@@ -122,6 +123,11 @@ final class HermesService {
       hermesThinkingChangesProvider,
       (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
     );
+    // So do they once its localhost is this computer's, or is no more.
+    _hereWatch = _container.listen<bool>(
+      hermesIsHereProvider,
+      (_, _) => _events?.emit(ConduitEventSpecs.chatsChanged, const ChatsChanged()),
+    );
     _listNews = HermesListNews(_container, _announce,
         begins: _listBegins, isRunning: _isRunning,
         isArchived: (id) => _known[id]?.archived ?? false);
@@ -179,6 +185,7 @@ final class HermesService {
   ProviderSubscription<HermesProjectsState>? _projectsWatch;
   ProviderSubscription<int>? _askedWatch;
   ProviderSubscription<int>? _thinkingWatch;
+  ProviderSubscription<bool>? _hereWatch;
   ProviderSubscription<AsyncValue<({String sessionId, String title})>>?
   _titleWatch;
 
@@ -206,6 +213,7 @@ final class HermesService {
     _projectsWatch?.close();
     _askedWatch?.close();
     _thinkingWatch?.close();
+    _hereWatch?.close();
     _titleWatch?.close();
     _listNews.dispose();
   }

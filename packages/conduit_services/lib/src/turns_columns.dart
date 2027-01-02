@@ -81,7 +81,7 @@ extension _TurnColumns on TurnsService {
     chatId: turn.chatId,
     messageId: turn.messageId,
     openWebUiLinks: _openWebUiLinks(session, turn),
-    blocks: _told(turn.messageId, _opened(session, turn.chatId, turn.lastBlocks)),
+    blocks: _told(turn.messageId, _opened(session, turn, turn.messageId, turn.lastBlocks)),
     artifacts: turn.lastArtifacts,
     tasks: _tasksOf(session),
   );
@@ -97,29 +97,45 @@ extension _TurnColumns on TurnsService {
       chatId: turn.chatId,
       messageId: id,
       openWebUiLinks: _openWebUiLinks(session, turn, id),
-      blocks: _told(id, _opened(session, turn.chatId, companion.lastBlocks)),
+      blocks: _told(id, _opened(session, turn, id, companion.lastBlocks)),
       artifacts: companion.lastArtifacts,
     );
   }
 
   List<MessageBlockDto> _opened(
     _ChatSession session,
-    String chatId,
+    _Turn turn,
+    String id,
     List<MessageBlockDto> blocks,
   ) {
     final named =
         pictures?.namedInAnswer(
-          chatId,
+          turn.chatId,
           blocks,
           account: () => AccountScope.capture(_container),
         ) ??
         blocks;
-    return session.scope.isDisposed
-        ? named
-        : MessageBlocks.opened(
-            named,
-            session.scope.container.read(madeItemOpeningProvider),
-          );
+    if (session.scope.isDisposed) {
+      return MessageBlocks.opened(
+        named,
+        const MadeItemOpening(notes: false, webClient: null),
+        ofHermes: false,
+        hermesIsHere: false,
+      );
+    }
+    final answer = TurnsService._answerOf(session, turn, id);
+    return MessageBlocks.opened(
+      named,
+      session.scope.container.read(madeItemOpeningProvider),
+      ofHermes:
+          answer != null &&
+          isAnswerOfHermes(
+            session.scope.conversation,
+            answer,
+            chatId: turn.chatId,
+          ),
+      hermesIsHere: session.scope.container.read(hermesIsHereProvider),
+    );
   }
 
   /// Whose the links in one of [turn]'s answers are ([answerLinksAreOpenWebUi]);
