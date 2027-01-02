@@ -233,7 +233,7 @@ final class FakeOwuiChats {
     void save() => message?.addAll({'content': ?said?.text, 'done': true});
     said?.late ?? false ? _lateSave = save : save();
     if (chat != null && !_running.containsValue(chat)) {
-      chatActive(chat, active: false);
+      _active(chat, active: false);
     }
   }
 
@@ -431,11 +431,15 @@ final class FakeOwuiChats {
   /// With [by], as the readers of a shared chat hear it of that person.
   void chatActive(String chatId, {required bool active, String? by}) {
     _isHeard();
-    _event(chatId, '', <String, dynamic>{
-      'type': 'chat:active',
-      'data': <String, dynamic>{'active': active},
-    }, by: by);
+    _active(chatId, active: active, by: by);
   }
+
+  /// The server's own word of it, heard or not.
+  void _active(String chatId, {required bool active, String? by}) =>
+      _event(chatId, '', <String, dynamic>{
+        'type': 'chat:active',
+        'data': <String, dynamic>{'active': active},
+      }, by: by);
 
   var _refusing = false;
 
