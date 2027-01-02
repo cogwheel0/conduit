@@ -63,23 +63,41 @@ private final class NativeSpeechTap {
   private let makeSink: (AVAudioFormat) throws -> Sink
   private let onFailure: (Error) -> Void
   private let onOtherFormat: () -> Void
+  private let onAudio: () -> Void
   private var format: AVAudioFormat?
   private var sink: Sink?
-  private var toldOfOther = false
   private let lock = NSLock()
   private var taken = 0
+  private var changedFormat = false
+  private var awaited = true
 
   init(
     makeSink: @escaping (AVAudioFormat) throws -> Sink,
     onFailure: @escaping (Error) -> Void,
-    onOtherFormat: @escaping () -> Void
+    onOtherFormat: @escaping () -> Void,
+    onAudio: @escaping () -> Void
   ) {
     self.makeSink = makeSink
     self.onFailure = onFailure
     self.onOtherFormat = onOtherFormat
+    self.onAudio = onAudio
   }
 
-  /// How many buffers came.
+  /// Has the next buffer told, as the first one is.
+  func awaitAudio() {
+    lock.lock()
+    awaited = true
+    lock.unlock()
+  }
+
+  /// Whether the audio came in another format since, which is not taken.
+  var isInOtherFormat: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return changedFormat
+  }
+
+  /// How many buffers were taken.
   var count: Int {
     lock.lock()
     defer { lock.unlock() }
@@ -87,9 +105,6 @@ private final class NativeSpeechTap {
   }
 
   func take(_ buffer: AVAudioPCMBuffer) {
-    lock.lock()
-    taken += 1
-    lock.unlock()
     if format == nil {
       format = buffer.format
       do {
@@ -99,12 +114,18 @@ private final class NativeSpeechTap {
         onFailure(error)
       }
     }
-    guard buffer.format == format else {
-      if !toldOfOther { onOtherFormat() }
-      toldOfOther = true
-      return
+    let isOther = buffer.format != format
+    lock.lock()
+    let isNews = isOther ? !changedFormat : awaited
+    if isOther {
+      changedFormat = true
+    } else {
+      taken += 1
+      awaited = false
     }
-    sink?(buffer)
+    lock.unlock()
+    if isNews { isOther ? onOtherFormat() : onAudio() }
+    if !isOther { sink?(buffer) }
   }
 }
 
@@ -120,6 +141,13 @@ final class NativeSpeechCapture {
   static let mostChanges = 8
   static let changesWithin: TimeInterval = 10
 
+  /// An input that is moving can have no format yet.
+  private static let retryDelays: [TimeInterval] = [0.25, 0.5, 1]
+
+  /// How long a running engine may give nothing after a change. Each engine in a row that
+  /// gave nothing has the next one wait longer: a car can need more than a second.
+  private static let deafAfter: [TimeInterval] = [1, 2, 4]
+
   private static let log = Logger(
     subsystem: Bundle.main.bundleIdentifier ?? "app.cogwheel.conduit",
     category: "SpeechCapture"
@@ -128,13 +156,9 @@ final class NativeSpeechCapture {
   private let makeEngine: () -> NativeSpeechEngine
   private let makeSink: (_ again: Bool) throws -> (AVAudioFormat) throws -> Sink
   private let onFailure: (Error) -> Void
+  private let onMoving: (Bool) -> Void
   private let notificationCenter: NotificationCenter
-
-  /// An input that is moving can have no format yet.
-  private let retryDelays: [TimeInterval]
-
-  /// How long a running engine may give nothing after a change.
-  private let deafAfter: TimeInterval
+  private let later: (TimeInterval, @escaping () -> Void) -> Void
 
   private let lock = NSLock()
   private let queue: DispatchQueue
@@ -150,25 +174,29 @@ final class NativeSpeechCapture {
   private var changes: [DispatchTime] = []
   private var changesSeen = 0
 
+  /// How many engines in a row ran and gave nothing. Only on `queue`.
+  private var deafInARow = 0
+
   /// [makeSink] is asked before each engine starts; [again] says that another one ran
   /// before. What it gives makes, on the tap's thread, what takes the audio in the format
-  /// of the first buffer. [onFailure] hears that no input could be opened any more.
+  /// of the first buffer. [onFailure] hears that no input could be opened any more, and
+  /// [onMoving] true as the input changes, then false with the first audio after that.
   ///
   /// [makeSink] runs under this object's lock: nothing in it may let go of the last
   /// reference to this.
   init(
     notificationCenter: NotificationCenter = .default,
-    retryDelays: [TimeInterval] = [0.25, 0.5, 1],
-    deafAfter: TimeInterval = 1,
     queue: DispatchQueue = DispatchQueue(label: "app.cogwheel.conduit.speech-capture"),
+    later: ((TimeInterval, @escaping () -> Void) -> Void)? = nil,
     makeEngine: @escaping () -> NativeSpeechEngine,
     makeSink: @escaping (_ again: Bool) throws -> (AVAudioFormat) throws -> Sink,
+    onMoving: @escaping (Bool) -> Void = { _ in },
     onFailure: @escaping (Error) -> Void
   ) {
     self.notificationCenter = notificationCenter
-    self.retryDelays = retryDelays
-    self.deafAfter = deafAfter
     self.queue = queue
+    self.later = later ?? { queue.asyncAfter(deadline: .now() + $0, execute: $1) }
+    self.onMoving = onMoving
     self.makeEngine = makeEngine
     self.makeSink = makeSink
     self.onFailure = onFailure
@@ -244,6 +272,13 @@ final class NativeSpeechCapture {
           guard let self, let opened, self.isOurs(opened) else { return }
           self.startAgain()
         }
+      },
+      onAudio: { [weak self, weak opened] in
+        self?.queue.async { [weak self, weak opened] in
+          guard let self, let opened, self.isOurs(opened) else { return }
+          self.deafInARow = 0
+          self.onMoving(false)
+        }
       }
     )
     self.tap = tap
@@ -292,12 +327,18 @@ final class NativeSpeechCapture {
       """
     )
     guard runs else { return startAgain() }
-    queue.asyncAfter(deadline: .now() + deafAfter) { [weak self, weak changedEngine] in
+    onMoving(true)
+    lock.lock()
+    tap?.awaitAudio()
+    lock.unlock()
+    later(Self.deafAfter[min(deafInARow, Self.deafAfter.count - 1)]) { [weak self, weak changedEngine] in
       guard let self, let changedEngine, self.isOurs(changedEngine) else { return }
       self.lock.lock()
       let isDeaf = self.tap?.count == taken
       self.lock.unlock()
-      if isDeaf { self.startAgain() }
+      guard isDeaf else { return }
+      self.deafInARow += 1
+      self.startAgain()
     }
   }
 
@@ -313,12 +354,18 @@ final class NativeSpeechCapture {
     let now = DispatchTime.now()
     changes = changes.filter { $0 + Self.changesWithin > now } + [now]
     let settles = changes.count <= Self.mostChanges
-    let runs = engine?.isRunning == true
+    let hears = engine?.isRunning == true && tap?.isInOtherFormat != true
     lock.unlock()
+    onMoving(true)
     Self.log.notice("new engine: number \(self.changes.count) in \(Int(Self.changesWithin)) s, settles \(settles)")
     if settles {
       tryAgain(change, attempt: 0)
-    } else if !runs {
+    } else if hears {
+      // It stays. What was told moving is not any more with its next audio.
+      lock.lock()
+      tap?.awaitAudio()
+      lock.unlock()
+    } else {
       fail(NSError(
         domain: "NativeSttBridge",
         code: 24,
@@ -338,8 +385,8 @@ final class NativeSpeechCapture {
       closeLocked()
       lock.unlock()
       if error is CancellationError { return }
-      guard attempt < retryDelays.count else { return fail(error) }
-      queue.asyncAfter(deadline: .now() + retryDelays[attempt]) { [weak self] in
+      guard attempt < Self.retryDelays.count else { return fail(error) }
+      later(Self.retryDelays[attempt]) { [weak self] in
         self?.tryAgain(change, attempt: attempt + 1)
       }
     }

@@ -18,12 +18,16 @@ final class NativeSpeechCaptureTests: XCTestCase {
   private var failures: [Error] = []
   private var onFailure: () -> Void = {}
   private var refusesSink = false
+  private var waits: [TimeInterval] = []
+  private var moving: [Bool] = []
 
   private lazy var capture = NativeSpeechCapture(
     notificationCenter: center,
-    retryDelays: [0, 0, 0],
-    deafAfter: 0,
     queue: queue,
+    later: { [unowned self] wait, work in
+      waits.append(wait)
+      queue.asyncAfter(deadline: .now(), execute: work)
+    },
     makeEngine: { [unowned self] in
       // Never two at once.
       XCTAssertFalse(engines.contains { $0.isRunning || $0.tap != nil })
@@ -39,11 +43,87 @@ final class NativeSpeechCaptureTests: XCTestCase {
         return { [unowned self] buffer in heard.append(buffer.format.sampleRate) }
       }
     },
+    onMoving: { [unowned self] in
+      moving.append($0)
+      silence.input(isMoving: $0)
+    },
     onFailure: { [unowned self] error in
       failures.append(error)
       onFailure()
     }
   )
+
+  private var ends: [DispatchWorkItem] = []
+  private var silences = 0
+  private lazy var silence = NativeSttSilence(
+    schedule: { [unowned self] in ends.append($0) },
+    onSilence: { [unowned self] in silences += 1 }
+  )
+
+  /// The time that words have to go on is over, if it runs.
+  private func letTimePass() {
+    let due = ends
+    ends = []
+    due.forEach { $0.perform() }
+  }
+
+  /// Half a sentence is not over because its microphone is.
+  func testSilenceIsNotCountedUntilTheNextInputGivesAudio() throws {
+    inputs = [.init(rate: 48_000), .init(rate: 0), .init(rate: 0), .init(rate: 16_000)]
+    try capture.start()
+    engines[0].hear()
+    drain()
+    silence.begin()
+    lose(engines[0])
+    letTimePass()
+    XCTAssertEqual(engines.count, 4)
+    // The session takes up its words again as the new engine starts.
+    silence.begin()
+    letTimePass()
+    XCTAssertEqual(silences, 0)
+
+    engines[3].hear()
+    drain()
+    XCTAssertEqual(silences, 0)
+    letTimePass()
+    XCTAssertEqual(silences, 1)
+  }
+
+  func testSilenceIsNotCountedWhileARunningEngineIsDeaf() throws {
+    try capture.start()
+    engines[0].hear()
+    drain()
+    silence.begin()
+    change(engines[0])
+    letTimePass()
+    XCTAssertEqual(silences, 0)
+    engines[1].hear()
+    drain()
+    letTimePass()
+    XCTAssertEqual(silences, 1)
+  }
+
+  func testWordsThatWereTakenBackLeaveNoSilence() {
+    silence.begin()
+    silence.cancel()
+    silence.input(isMoving: true)
+    silence.input(isMoving: false)
+    letTimePass()
+    XCTAssertEqual(silences, 0)
+  }
+
+  /// A car that needs longer than the first wait is not begun with again and again.
+  func testEachDeafEngineInARowIsGivenLonger() throws {
+    try capture.start()
+    for _ in 0..<5 { change(engines.last!) }
+    XCTAssertEqual(waits, [1, 2, 4, 4, 4])
+    XCTAssertEqual(engines.count, 6)
+
+    engines.last!.hear()
+    drain()
+    change(engines.last!)
+    XCTAssertEqual(waits.last, 1)
+  }
 
   func testAnotherInputGoesOnWithANewEngineInItsFormat() throws {
     inputs = [.init(rate: 48_000), .init(rate: 16_000)]
@@ -69,6 +149,7 @@ final class NativeSpeechCaptureTests: XCTestCase {
     }
     XCTAssertEqual(engines.count, 1)
     XCTAssertTrue(engines[0].isRunning)
+    XCTAssertEqual(moving.last, false)
     XCTAssertTrue(failures.isEmpty)
   }
 
@@ -135,6 +216,34 @@ final class NativeSpeechCaptureTests: XCTestCase {
     XCTAssertEqual(heard, [48_000])
     XCTAssertEqual(engines.count, 2)
     XCTAssertTrue(engines[1].isRunning)
+  }
+
+  func testAtTheLimitSilenceIsCountedAgainOnceTheEngineThatStaysGivesAudio() throws {
+    try capture.start()
+    for _ in 0...NativeSpeechCapture.mostChanges { capture.audioActivated() }
+    drain()
+    XCTAssertTrue(engines.last!.isRunning)
+    engines.last!.hear()
+    drain()
+    capture.audioActivated()
+    drain()
+    XCTAssertEqual(moving.last, true)
+    engines.last!.hear()
+    drain()
+    XCTAssertEqual(moving.last, false)
+  }
+
+  func testAtTheLimitAudioInAnotherFormatIsSaidOnce() throws {
+    try capture.start()
+    for _ in 0...NativeSpeechCapture.mostChanges {
+      engines.last!.hear()
+      engines.last!.input.gives = 16_000
+      engines.last!.hear()
+      drain()
+    }
+    XCTAssertEqual(engines.count, NativeSpeechCapture.mostChanges + 1)
+    XCTAssertFalse(engines.last!.isRunning)
+    XCTAssertEqual(failures.count, 1)
   }
 
   func testAudioThatCannotBeTakenIsSaidOnce() throws {

@@ -82,3 +82,51 @@ struct NativeSttTaskWords {
       )
   }
 }
+
+/// Tells when nobody has spoken for a while. That time stands still while the
+/// microphone's input moves, and starts anew with the first audio after it. Used on one
+/// queue only.
+final class NativeSttSilence {
+  private let schedule: (DispatchWorkItem) -> Void
+  private let onSilence: () -> Void
+  private var waits = false
+  private var moving = false
+  private var end: DispatchWorkItem?
+
+  /// [schedule] runs what it is given once the time is over, on the same queue.
+  init(
+    schedule: @escaping (DispatchWorkItem) -> Void,
+    onSilence: @escaping () -> Void
+  ) {
+    self.schedule = schedule
+    self.onSilence = onSilence
+  }
+
+  /// Words came: the time starts anew.
+  func begin() {
+    waits = true
+    startAnew()
+  }
+
+  func cancel() {
+    waits = false
+    end?.cancel()
+  }
+
+  func input(isMoving: Bool) {
+    guard moving != isMoving else { return }
+    moving = isMoving
+    startAnew()
+  }
+
+  private func startAnew() {
+    end?.cancel()
+    guard waits, !moving else { return }
+    let end = DispatchWorkItem { [weak self] in
+      self?.waits = false
+      self?.onSilence()
+    }
+    self.end = end
+    schedule(end)
+  }
+}
