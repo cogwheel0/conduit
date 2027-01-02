@@ -159,6 +159,39 @@ void main() {
     check(sent).equals(1);
   });
 
+  for (final action in ['Retry', null]) {
+    testWidgets('an Android notice ${action == null ? 'without' : 'with'} a button that '
+        'goes by itself ${action == null ? 'moves nothing' : 'leaves what is at the '
+                  'bottom of the page free meanwhile'}', (tester) async {
+      PlatformUiCapabilities.debugPlatformOverride = TargetPlatform.android;
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: AdaptiveScaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: Text('Send')),
+          ),
+        ),
+      );
+      final send = find.text('Send');
+      final before = tester.getRect(send);
+      AdaptiveSnackBar.show(
+        tester.element(send),
+        message: 'Not shared.',
+        action: action,
+      );
+      await tester.pumpAndSettle();
+      final notice = tester.getRect(find.byType(SnackBar));
+      if (action == null) {
+        check(tester.getRect(send)).equals(before);
+      } else {
+        check(tester.getRect(send).bottom).isLessOrEqual(notice.top);
+      }
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      check(tester.getRect(send)).equals(before);
+    });
+  }
+
   for (final (who, explores, resizes) in [
     ('a screen reader', true, true),
     ('switches', false, true),

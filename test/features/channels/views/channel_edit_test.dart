@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:checks/checks.dart';
 import 'package:conduit/features/channels/views/channel_page.dart';
+import 'package:conduit/features/channels/widgets/channel_composer.dart';
 import 'package:conduit/features/channels/widgets/channel_list_tab.dart';
 import 'package:conduit/features/channels/widgets/thread_panel.dart';
 import 'package:conduit/features/navigation/widgets/responsive_drawer_layout.dart';
@@ -754,6 +755,11 @@ void main() {
       server.failing = '/c1/update';
       await _rename(tester, openForm);
       expect(find.text(_failure), findsOneWidget);
+      if (home is ChannelPage) {
+        check(
+          tester.getRect(find.byType(ChannelComposer)).bottom,
+        ).isLessOrEqual(tester.getRect(find.byType(SnackBar)).top);
+      }
 
       NavigationService.router.go(Routes.notes);
       await tester.pumpAndSettle();

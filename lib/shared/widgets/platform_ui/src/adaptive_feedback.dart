@@ -231,7 +231,8 @@ class AdaptiveSnackBar {
           follows: action != null,
           child: _TakesRoom(
             after: switch (onPage) {
-              true when persist => Duration.zero,
+              // Somebody is to reach its button.
+              true when action != null => Duration.zero,
               true when untilDone => _aMoment,
               _ => null,
             },
@@ -608,7 +609,8 @@ class _WhileMeantState extends State<_WhileMeant> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// How high the notice is that stays at the bottom of each scaffold's page.
+/// How high the notice at the bottom of each scaffold's page is, where the page makes
+/// room for it.
 final _roomTaken = Expando<_RoomTaken>();
 
 _RoomTaken _roomTakenIn(ScaffoldState scaffold) =>
@@ -648,8 +650,8 @@ final class _RoomTaken extends ValueNotifier<double> {
   }
 }
 
-/// The body of a scaffold, ending above a notice that stays until it is closed, or
-/// until something is done: it would keep the page's lowest controls, a chat's
+/// The body of a scaffold, ending above a notice with a button, or one that stays until
+/// something is done: it would keep the page's lowest controls, a chat's
 /// message box say, from somebody who can't see why they don't answer.
 class RoomForNotice extends StatefulWidget {
   const RoomForNotice({super.key, required this.child});
