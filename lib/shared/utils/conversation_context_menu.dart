@@ -51,9 +51,9 @@ class ConduitContextMenuAction {
   /// Chosen: a check mark, which on iOS its icons draw.
   final bool checked;
 
-  /// Opens a field in what the menu is for, which takes the keyboard: it waits until
-  /// the menu is gone. A closing menu of the iPhone's shows that a second time, with
-  /// the same field in it.
+  /// Opens a field that takes the keyboard: it waits until the menu is gone. A closing
+  /// menu of the iPhone's shows what it is for a second time, with the same field in
+  /// it, and may take the keyboard away.
   final bool opensField;
 
   /// Which of a chat's menu items this is, where it is one.
@@ -122,6 +122,7 @@ class _ConduitContextMenuState extends State<ConduitContextMenu> {
           iosSymbol: action.sfSymbol,
           isDestructive: action.destructive,
           checked: action.checked,
+          opensField: action.opensField,
           onPressed: () {
             ConduitHaptics.selectionClick();
             action.onBeforeClose?.call();
