@@ -96,6 +96,7 @@ impl Render for QuickAskView {
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key_down))
             .map(|d| self.request_keys(d, cx))
+            .map(|d| self.takes_selection(d, cx))
             .on_action(cx.listener(|_, _: &crate::actions::StopGenerating, _, cx| {
                 cx.emit(QuickAskEvent::Hide)
             }))
