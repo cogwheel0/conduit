@@ -851,6 +851,7 @@ class AdaptiveContextMenuAction {
     this.isDestructive = false,
     this.isDisabled = false,
     this.checked = false,
+    this.opensField = false,
   });
 
   final String title;
@@ -863,6 +864,10 @@ class AdaptiveContextMenuAction {
   /// Drawn as a check mark by the Material menu, which draws no [icon]; the
   /// iOS menus say it with theirs.
   final bool checked;
+
+  /// Opens a field that takes the keyboard. UIKit gives the keyboard back to who had
+  /// it before once its menu is gone, so [NativeContextMenu] waits for that.
+  final bool opensField;
 }
 
 Future<void> showAdaptiveContextMenu({

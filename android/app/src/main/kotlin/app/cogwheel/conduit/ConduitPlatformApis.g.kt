@@ -6980,7 +6980,9 @@ interface NativeDropdownHostApi {
   fun show(request: PlatformDropdownRequest, callback: (Result<String?>) -> Unit)
   /** Prepares native menu presentation and reports availability. */
   fun initializeContextMenu(): Boolean
-  fun showContextMenu(requestId: Long, request: PlatformDropdownRequest, previewPng: ByteArray, callback: (Result<String?>) -> Unit)
+  fun showContextMenu(id: Long, menu: PlatformDropdownRequest, png: ByteArray, callback: (Result<String?>) -> Unit)
+  /** Answers as that menu starts to close, or with [gone] once it is gone. */
+  fun contextMenuCloses(id: Long, gone: Boolean, callback: (Result<Unit>) -> Unit)
   fun cancelContextMenu(requestId: Long)
 
   companion object {
@@ -7032,16 +7034,36 @@ interface NativeDropdownHostApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val requestIdArg = args[0] as Long
-            val requestArg = args[1] as PlatformDropdownRequest
-            val previewPngArg = args[2] as ByteArray
-            api.showContextMenu(requestIdArg, requestArg, previewPngArg) { result: Result<String?> ->
+            val idArg = args[0] as Long
+            val menuArg = args[1] as PlatformDropdownRequest
+            val pngArg = args[2] as ByteArray
+            api.showContextMenu(idArg, menuArg, pngArg) { result: Result<String?> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
               } else {
                 val data = result.getOrNull()
                 reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(data))
+              }
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.conduit.NativeDropdownHostApi.contextMenuCloses$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val idArg = args[0] as Long
+            val goneArg = args[1] as Boolean
+            api.contextMenuCloses(idArg, goneArg) { result: Result<Unit> ->
+              val error = result.exceptionOrNull()
+              if (error != null) {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapError(error))
+              } else {
+                reply.reply(ConduitPlatformApisPigeonUtils.wrapResult(null))
               }
             }
           }

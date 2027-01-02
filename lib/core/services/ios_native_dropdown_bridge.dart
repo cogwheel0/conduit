@@ -45,7 +45,8 @@ class IosNativeDropdownBridge {
     }
   }
 
-  /// Presents a PNG at global logical bounds; nil means dismissal without selection.
+  /// Presents a PNG at global logical bounds. Answers with the choice as soon as it is
+  /// made, while the menu still closes; nil means dismissal without selection.
   /// Presentation errors propagate so the caller can activate its fallback.
   Future<String?> showContextMenu({
     required int requestId,
@@ -65,6 +66,18 @@ class IosNativeDropdownBridge {
     } catch (error, stackTrace) {
       _logNativeDropdownBridgeError('showContextMenu', error, stackTrace);
       rethrow;
+    }
+  }
+
+  /// Completes as that menu starts to close, or with [gone] once it is gone; at once
+  /// where there is none. False when iOS could not say.
+  Future<bool> contextMenuCloses(int requestId, {required bool gone}) async {
+    try {
+      await _api.contextMenuCloses(requestId, gone);
+      return true;
+    } catch (error, stackTrace) {
+      _logNativeDropdownBridgeError('contextMenuCloses', error, stackTrace);
+      return false;
     }
   }
 
