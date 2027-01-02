@@ -1561,8 +1561,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
               'resume',
             );
           }
-        case TtsCancelled():
-          break;
+        case TtsCancelled(unasked: true) when _awaitingAssistant:
+          _speechIsLost(token);
         case TtsError(:final message) when _oneAnswer != null && _awaitingAssistant:
           _inBackground(_fail(message, token), 'speech-failed');
         case TtsError(:final message):
@@ -1573,13 +1573,8 @@ class ChatVoiceModeController extends Notifier<ChatVoiceModeSnapshot> {
           // Failed speech still ends the assistant turn. Without this the
           // recognizer stopped for playback is never restarted, leaving voice
           // mode active with no way to accept the next utterance.
-          if (_awaitingAssistant) {
-            _assistantFinalized = true;
-            _inBackground(
-              _resumeAfterAssistantSpeech(token, playedOut: false),
-              'resume',
-            );
-          }
+          if (_awaitingAssistant) _speechIsLost(token);
+        case TtsCancelled():
         case TtsPaused():
         case TtsResumed():
           break;

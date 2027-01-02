@@ -163,4 +163,21 @@ void _oneAnswerTests() {
       time.elapse(const Duration(seconds: 1));
     }));
   }
+
+  test('speech that is lost ends its turn: the call listens on', () async {
+    final call = await _startQuietCall();
+    await call.say('is the kettle ready');
+    await call.answer(words: 'The kettle is', more: true);
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+    // Another reading's stop is not this.
+    call.tts._events.add(const TtsCancelled());
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.speaking);
+
+    call.tts._events.add(const TtsCancelled(unasked: true));
+    await pumpEventQueue();
+    check(call.state.phase).equals(ChatVoiceModePhase.listening);
+    await call.say('and the tea');
+    check(call.sent).deepEquals(['is the kettle ready', 'and the tea']);
+  });
 }

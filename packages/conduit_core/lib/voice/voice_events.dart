@@ -146,9 +146,12 @@ class TtsCompleted extends TtsEvent {
   const TtsCompleted();
 }
 
-/// Emitted when playback is cancelled.
+/// Emitted when playback is cancelled; [unasked] when nobody stopped a call's
+/// reply, and nothing more is heard of it.
 class TtsCancelled extends TtsEvent {
-  const TtsCancelled();
+  const TtsCancelled({this.unasked = false});
+
+  final bool unasked;
 }
 
 /// Emitted when playback is paused.
