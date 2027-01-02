@@ -24,7 +24,7 @@ import 'package:conduit_core/services/chat_completion_transport.dart'
 import 'package:conduit_core/services/optimized_storage_service.dart';
 import 'package:conduit_core/services/worker_manager.dart';
 import 'package:conduit_core/auth/api_auth_interceptor.dart'
-    show AuthFailureKind;
+    show ApiAuthSnapshot, AuthFailureKind;
 import 'package:conduit_core/auth/auth_state.dart';
 import 'package:conduit_core/auth/auth_types.dart';
 import 'package:conduit_core/auth/browser_sign_in/browser_sign_in_failure.dart';
@@ -1458,12 +1458,8 @@ class AuthStateManager extends _$AuthStateManager {
           }
 
           final authSnapshot = api.captureAuthSnapshot();
-          final asked = _saved;
           try {
-            final user = await api.getCurrentUser(
-              suppressAuthFailureNotification: true,
-              authSnapshot: authSnapshot,
-            );
+            final user = await _askUser(api, authSnapshot: authSnapshot);
             if (!stillOwnsValidation()) {
               DebugLogger.auth(
                 'Background auth validation ignored stale token result',
@@ -1481,7 +1477,7 @@ class AuthStateManager extends _$AuthStateManager {
             _update(
               (current) => current.copyWith(
                 status: AuthStatus.authenticated,
-                user: _answered(user, asked),
+                user: _answered(user),
                 isLoading: false,
                 clearError: true,
               ),
@@ -3611,10 +3607,7 @@ class AuthStateManager extends _$AuthStateManager {
     bool proxyPageForNow = false,
   }) async {
     try {
-      final user = await api.getCurrentUser(
-        suppressAuthFailureNotification: true,
-        candidateAuthToken: token,
-      );
+      final user = await _askUser(api, candidateAuthToken: token);
       _recordValidatedIdentity(token, user);
       return user;
     } catch (error, stackTrace) {
@@ -4353,7 +4346,7 @@ class AuthStateManager extends _$AuthStateManager {
               status: AuthStatus.authenticated,
               token: token,
               account: account,
-              user: user,
+              user: renewal ? _answered(user) : user,
               isLoading: false,
               clearError: true,
             ),
@@ -4760,9 +4753,8 @@ class AuthStateManager extends _$AuthStateManager {
       final api = ref.read(apiServiceProvider);
       if (api == null || api.authToken != token) return notAsked;
       asked = api;
-      final saved = _saved;
-      final accepted = await api.getCurrentUser(
-        suppressAuthFailureNotification: true,
+      final accepted = await _askUser(
+        api,
         authSnapshot: api.captureAuthSnapshot(),
       );
       // An address moved to meanwhile has not been asked: the answer speaks
@@ -4777,7 +4769,7 @@ class AuthStateManager extends _$AuthStateManager {
       _update(
         (current) => current.copyWith(
           status: AuthStatus.authenticated,
-          user: _answered(accepted, saved),
+          user: _answered(accepted),
           isLoading: false,
           clearError: true,
         ),
