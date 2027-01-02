@@ -317,6 +317,55 @@ void main() {
     });
   }
 
+  for (final closed in [false, true]) {
+    test('a message taken out can be queued again, as the last'
+        '${closed ? ', also once its chat is closed' : ''}', () async {
+      final chat = _Chat()
+        ..pending = [_waiting('adm-2', _tides), _waiting('adm-3', 'And the moon?', at: 3)];
+      await pumpEventQueue();
+      final handler = chat.gateway.handler;
+      chat.gateway.handler = (method, params) => switch (method) {
+        'prompt.cancel' => {
+          'admission_id': 'adm-2',
+          'status': 'terminal',
+          'outcome': 'cancelled',
+        },
+        'prompt.submit' => {'status': 'queued', 'admission_id': 'adm-4'},
+        _ => handler?.call(method, params),
+      };
+      final turn = chat.app.read(hermesChatQueueProvider('stored-1'))!.first;
+      final undo = chat.queue.undoOf(turn)!;
+      check(await chat.queue.remove(turn.id)).equals(HermesQueueOutcome.done);
+      check(chat.shown.last).equals('And the moon?');
+      if (closed) chat.app.dispose();
+
+      check(await undo()).isTrue();
+      final again = chat.gateway.calls('prompt.submit').single;
+      check(again['text']).equals(_tides);
+      check(again['queued']).equals(true);
+      check(again['session_id']).equals('rt-1');
+      await pumpEventQueue();
+      if (!closed) check(chat.shown.last).equals('And the moon?, $_tides');
+    });
+  }
+
+  test('one that can be more than its words is not queued again, nor does a refusal '
+      'pass for it', () async {
+    final chat = _Chat()
+      ..pending = [
+        _waiting('adm-2', _tides),
+        {..._waiting('adm-3', 'With a photo', at: 3), 'controls': <String>[]},
+      ];
+    await pumpEventQueue();
+    final [plain, more] = chat.app.read(hermesChatQueueProvider('stored-1'))!;
+    check(chat.queue.undoOf(more)).isNull();
+    final handler = chat.gateway.handler;
+    chat.gateway.handler = (method, params) => method == 'prompt.submit'
+        ? throw const GatewayRefusal(5000, 'internal error')
+        : handler?.call(method, params);
+    check(await chat.queue.undoOf(plain)!()).isFalse();
+  });
+
   test('an edit saved again that was made the first time shows once', () async {
     final chat = _Chat()
       ..pending = [{..._waiting('adm-4', edited), 'input_id': 'edit-1'}];

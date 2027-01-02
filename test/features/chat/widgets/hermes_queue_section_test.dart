@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:conduit/features/chat/widgets/chat_draft_queue_sheet.dart';
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:conduit/l10n/conduit_localizations.dart';
@@ -215,10 +216,77 @@ void main() {
       });
     }
 
+    for (final (takesBack, holdsText) in [
+      (true, false),
+      (false, false),
+      (false, true),
+    ]) {
+      testWidgets('a deleted message can be undone${takesBack ? '' : ', and '
+          'one Hermes does not take back is ${holdsText ? 'there to copy' : 'in '
+              'the message box'}'}', (tester) async {
+        final queue = await _pumpHermesQueue(tester)
+          ..takesBack = takesBack;
+        _showComposer(tester, holdsText: holdsText);
+        await _openHermesSheet(tester);
+        await tester.tap(find.byKey(const Key('hermes-queued-delete-adm-2')));
+        await tester.pumpAndSettle();
+        // Over the list, which is still open.
+        expect(find.text(en.queuedDraftRemoved).hitTestable(), findsOneWidget);
+        check(queue.restored).isEmpty();
+        await tester.tap(find.text(en.queuedDraftUndo));
+        await tester.pumpAndSettle();
+        check(queue.restored).deepEquals(['Then list the ferry times']);
+
+        final failed = find.text(en.namedActionFailed(en.queuedDraftUndo));
+        expect(
+          failed.hitTestable(),
+          takesBack ? findsNothing : findsOneWidget,
+        );
+        check(
+          _container(tester).read(composerTextInsertionProvider)?.text,
+        ).equals(takesBack || holdsText ? null : 'Then list the ferry times');
+        expect(
+          find.text(en.copy),
+          !takesBack && holdsText ? findsOneWidget : findsNothing,
+        );
+        if (!takesBack && holdsText) {
+          await tester.tap(find.text(en.close));
+        }
+        await tester.pumpAndSettle(const Duration(seconds: 10));
+      });
+    }
+
+    testWidgets('the last one deleted closes the list, and can be undone '
+        'after it', (tester) async {
+      final queue = await _pumpHermesQueue(tester);
+      await _openHermesSheet(tester);
+      queue.leaves = ['adm-3', 'adm-2'];
+      await tester.tap(find.byKey(const Key('hermes-queued-delete-adm-3')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('hermes-queued-delete-adm-2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('hermes-queue-sheet')), findsNothing);
+      await tester.tap(find.text(en.queuedDraftUndo).hitTestable());
+      await tester.pumpAndSettle();
+      check(queue.restored).deepEquals(['Then list the ferry times']);
+    });
+
+    testWidgets('a deleted message that can be more than its words offers no '
+        'Undo', (tester) async {
+      await _pumpHermesQueue(tester);
+      await _openHermesSheet(tester);
+      await tester.tap(find.byKey(const Key('hermes-queued-delete-adm-3')));
+      await tester.pumpAndSettle();
+      expect(find.text(en.queuedDraftUndo), findsNothing);
+    });
+
     for (final (way, dismiss)
         in <(String, Future<void> Function(WidgetTester))>[
           ('a tap outside it', (tester) => tester.tapAt(const Offset(20, 20))),
-          ('Back', (tester) => tester.binding.handlePopRoute()),
+          (
+            'Back',
+            (_) => NavigationService.chatNavigatorKey.currentState!.maybePop(),
+          ),
         ]) {
       testWidgets('dismissing the sheet with $way gives words being edited '
           'back to an empty message box', (tester) async {
@@ -468,6 +536,21 @@ final class _FakeHermesQueue extends HermesChatQueueController {
   final edits = <(String, String, String?)>[];
   final removals = <String>[];
 
+  /// Those a removal takes off the list.
+  List<String> leaves = const [];
+
+  /// What Undo queued again, and whether Hermes takes it.
+  final restored = <String>[];
+  bool takesBack = true;
+
+  @override
+  Future<bool> Function()? undoOf(HermesQueuedTurn turn) => turn.editable
+      ? () async {
+          restored.add(turn.text);
+          return takesBack;
+        }
+      : null;
+
   @override
   List<HermesQueuedTurn>? build() => const [
     HermesQueuedTurn(
@@ -492,6 +575,12 @@ final class _FakeHermesQueue extends HermesChatQueueController {
   @override
   Future<HermesQueueOutcome?> remove(String turnId) async {
     removals.add(turnId);
+    if (leaves.contains(turnId)) {
+      state = [
+        for (final turn in state!)
+          if (turn.id != turnId) turn,
+      ];
+    }
     return removeAnswer;
   }
 }
@@ -553,10 +642,16 @@ Future<_FakeHermesQueue> _pumpHermesQueue(WidgetTester tester) async {
         navigatorKey: NavigationService.navigatorKey,
         localizationsDelegates: conduitLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(
-          body: Align(
-            alignment: Alignment.bottomCenter,
-            child: ChatDraftQueueRow(),
+        // The chat's page and its sheets are on a navigator of their own.
+        home: Navigator(
+          key: NavigationService.chatNavigatorKey,
+          onGenerateRoute: (_) => MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: ChatDraftQueueRow(),
+              ),
+            ),
           ),
         ),
       ),
