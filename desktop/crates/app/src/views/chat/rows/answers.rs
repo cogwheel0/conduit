@@ -11,10 +11,12 @@ use crate::l10n::ActiveL10n as _;
 /// Between two buttons, side by side and in rows.
 const GAP: f32 = 8.;
 
-/// A button for each answer to `question`, which sends its words alone, once.
+/// A button for each answer to `question`, which sends its words alone, once. They rest
+/// where no message `can_go` yet.
 pub(super) fn answer_buttons(
     key: &str,
     question: &AnswerQuestionDto,
+    can_go: bool,
     host: &RowHost,
     cx: &App,
 ) -> AnyElement {
@@ -38,8 +40,9 @@ pub(super) fn answer_buttons(
             let (host, key, send) = (host.clone(), key.to_string(), words.clone());
             let button = Button::new(format!("answer-{key}-{i}"), words)
                 .shrinks()
+                .disabled(!can_go)
                 .on_click(std::rc::Rc::new(move |_, window, cx| {
-                    if still_asks(&host, &key, cx) {
+                    if still_asks(&host, &key, cx) && host.pane.takes_words(cx) {
                         host.pane.send(send.clone(), window, cx);
                     }
                 }));

@@ -421,18 +421,21 @@ impl Transcript {
                 }
             }),
         ];
-        // A chat a coding agent answers offers no Regenerate or Edit: the
-        // rows follow the composer's word on it.
+        // A chat a coding agent answers offers no Regenerate or Edit, and no answer
+        // can be pressed before a message can go: the rows follow the composer's word.
         if let Some(composer) = host
             .composer
             .as_ref()
             .and_then(gpui_kit::WeakEntity::upgrade)
         {
-            let mut agent_chat = composer.read(cx).agent_chat();
+            let says = |composer: &crate::stores::composer::ComposerStore| {
+                (composer.agent_chat(), composer.can_name_model())
+            };
+            let mut said = says(composer.read(cx));
             subscriptions.push(cx.observe(&composer, move |_, composer, cx| {
-                let now = composer.read(cx).agent_chat();
-                if now != agent_chat {
-                    agent_chat = now;
+                let now = says(composer.read(cx));
+                if now != said {
+                    said = now;
                     cx.notify();
                 }
             }));
@@ -533,6 +536,7 @@ impl Transcript {
             can_run_again: store.can_run_again(),
             can_follow_up: !store.missing && !store.read_only(),
             message_waits: store.message_waits(cx),
+            awaits_models: self.host.awaits_models(cx),
             abilities: store.abilities(),
             merging: store.merging(),
             actions: self.action_prefs.clone(),

@@ -219,6 +219,12 @@ impl RowHost {
             .is_some_and(|c| c.read(cx).options.notes)
     }
 
+    /// No message can go yet, as the composer says ([`RowFlags::awaits_models`]).
+    pub fn awaits_models(&self, cx: &App) -> bool {
+        (self.composer.as_ref().and_then(WeakEntity::upgrade))
+            .is_some_and(|c| !c.read(cx).can_name_model())
+    }
+
     /// The chat talks to a coding agent (the composer's
     /// `ComposerOptions.agentChat`).
     pub fn agent_chat(&self, cx: &App) -> bool {
@@ -240,6 +246,8 @@ pub struct RowFlags {
     pub can_follow_up: bool,
     /// A message waits in the chat's queue, or in its gateway's.
     pub message_waits: bool,
+    /// The chat's own list of models isn't there yet, so no message can go.
+    pub awaits_models: bool,
     /// What the chat offers (fork, delete, merge, branch, ...).
     pub abilities: conduit_protocol::ChatAbilities,
     /// A merge runs in the chat.
@@ -2163,6 +2171,7 @@ impl AssistantRow {
         if !leaving {
             self.follow_ups_shown = follow_ups.clone().filter(|_| !stale && open > 0.5);
         }
+        let can_go = !self.flags.awaits_models;
         let sources = item.sources.clone();
         let pane_row = matches!(self.host.pane, RowSink::Pane(_));
         let offer = AnswerActions::of(&item, &self.flags, pane_row, &l10n);
@@ -2463,7 +2472,7 @@ impl AssistantRow {
                     .child(match &offered {
                         Offered::Suggestions(items) => follow_up_list(&key, items, &host, &t, cx),
                         Offered::Answers(question) => {
-                            answers::answer_buttons(&key, question, &host, cx)
+                            answers::answer_buttons(&key, question, can_go, &host, cx)
                         }
                     })
                     .child(

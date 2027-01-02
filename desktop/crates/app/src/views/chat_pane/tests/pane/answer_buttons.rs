@@ -51,6 +51,36 @@ fn an_answer_is_pressed_once(cx: &mut TestAppContext) {
     assert_eq!(sent[0]["text"], "Low");
 }
 
+/// Until the chat's own list of models is there, no message can go: the buttons rest, and a
+/// press puts nothing into the message box either.
+#[gpui_kit::test]
+fn the_buttons_rest_until_a_message_can_go(cx: &mut TestAppContext) {
+    let (daemon, stores, pane, vcx) = bench(cx);
+    daemon.returns::<methods::ChatsGet>(asks(json!({"options": ["High", "Low"]}), &[]));
+    stores.navigation.update(vcx, |n, cx| n.open("a", cx));
+    draw(vcx);
+    let listing = daemon.hold::<methods::ModelsList>();
+    pane.update(vcx, |p, cx| {
+        p.composer_store.update(cx, |c, cx| c.reconnected(cx))
+    });
+    draw(vcx);
+    let press = |vcx: &mut VisualTestContext| {
+        let low = vcx.debug_bounds("answer-a1-1-button").expect("Low");
+        vcx.simulate_click(low.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        pane.read_with(vcx, |p, cx| p.composer.read(cx).text(cx))
+    };
+    assert_eq!(press(vcx), "");
+    assert!(daemon.calls::<methods::TurnsSend>().is_empty());
+
+    listing.release();
+    draw(vcx);
+    assert_eq!(press(vcx), "");
+    let sent = daemon.calls::<methods::TurnsSend>();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["text"], "Low");
+}
+
 /// Yes and No without options; none under an answer that a message follows, nor
 /// while one waits in the queue.
 #[gpui_kit::test]

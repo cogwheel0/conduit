@@ -1019,6 +1019,7 @@ fn scope_of(stores: &Stores, cx: &App) -> (Option<String>, bool) {
 
 #[cfg(test)]
 mod tests {
+    mod answer_buttons;
     mod earlier;
 
     use super::*;
