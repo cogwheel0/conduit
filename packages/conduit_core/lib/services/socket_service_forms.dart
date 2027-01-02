@@ -4,8 +4,9 @@ part of 'socket_service.dart';
 // server's end of one a held form waits for.
 extension _SocketForms on SocketService {
   /// Signs this connection in (`user-join`), when it has a token, and keeps
-  /// who Open WebUI says that is. Its answer may come after other events.
-  void _signIn() {
+  /// who Open WebUI says that is. Its answer may come after other events; [answered]
+  /// hears whether it took the sign-in.
+  void _signIn({void Function(bool taken)? answered}) {
     final token = _authToken;
     final socket = _socket;
     if (socket == null || token == null || token.isEmpty) return;
@@ -18,7 +19,9 @@ extension _SocketForms on SocketService {
         if (!identical(socket, _socket)) return;
         final user = reply is List && reply.isNotEmpty ? reply.first : reply;
         final id = user is Map ? user['id'] : null;
-        if (id is! String || id.isEmpty) return;
+        final taken = id is String && id.isNotEmpty;
+        answered?.call(taken);
+        if (!taken) return;
         signedInUserId = id;
         // Open WebUI handles a connection's events at once, so a join sent
         // before the sign-in is answered may meet an unknown session.

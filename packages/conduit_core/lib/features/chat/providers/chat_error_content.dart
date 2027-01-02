@@ -116,9 +116,7 @@ String? _ownErrorText(Object e) {
   }
   // Open WebUI 0.13's answer to a temporary chat it no longer holds: one it
   // forgot after a day or a restart, or one first sent from another session.
-  if (e is ChatCompletionHttpException &&
-      e.statusCode == 404 &&
-      e.detail.trim() == TemporaryChatUnavailable.serverDetail) {
+  if (_refusesTemporaryChat(e)) {
     return TemporaryChatUnavailable.userMessage;
   }
   // Only a regeneration whose question has an answer gets here: anything
