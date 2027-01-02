@@ -10,7 +10,7 @@ use conduit_protocol::{
 };
 use gpui_kit::{AppContext as _, Context, Task};
 
-use super::{ChatStore, CompareColumn, LiveTurn, Row, RowItem};
+use super::{ChatStore, CompareColumn, LiveTurn, Row, RowItem, shows_anything};
 
 /// Where an answer row sits in its answer.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,6 +180,32 @@ impl ChatStore {
                     owner: o.id.clone(),
                 }),
         }
+    }
+
+    /// What the answer of `row` draws right above it, where that is a part of an
+    /// answer with others before it.
+    pub fn blocks_above(&self, row: Row) -> Option<&[MessageBlockDto]> {
+        let i = match row {
+            Row::Stored(i) => i,
+            Row::Live => self.live_goes_on_in()?.0,
+            _ => return None,
+        };
+        let (before, from) = self.messages().split_at_checked(i)?;
+        if !before.last().is_some_and(|m| m.role == "assistant") {
+            return None;
+        }
+        let id = &from.first()?.id;
+        let ids = from
+            .iter()
+            .filter_map(|m| m.answer_parts.as_ref())
+            .find(|ids| ids.contains(id))?;
+        let at = ids.iter().position(|part| part == id)?;
+        before
+            .iter()
+            .rev()
+            .take_while(|m| ids[..at].contains(&m.id))
+            .map(|m| m.blocks.as_slice())
+            .find(|blocks| shows_anything(blocks))
     }
 
     /// The stored answer of several messages the live turn writes on in, by

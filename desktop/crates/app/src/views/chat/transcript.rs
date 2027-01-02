@@ -65,7 +65,7 @@ use gpui_kit::{
 };
 
 use super::CitationTarget;
-use super::rows::{RowFlags, RowHost, RowView};
+use super::rows::{RowFlags, RowHost, RowView, parts::room_between};
 use super::time_line::{TimeLines, under_its_time};
 use crate::l10n::ActiveL10n as _;
 use crate::stores::chat::{ChatStore, ChatStoreEvent, Role as ChatRole, Row};
@@ -1288,6 +1288,7 @@ impl Transcript {
         // The row's key, not its message's id: a regenerate's answer is the
         // same row (and view) from the regenerate to the stored copy.
         let key = store.row_key(row);
+        let goes_on = (store.blocks_above(row)).map(|above| room_between(above, &item.blocks));
         let flags = self.flags(cx);
         let view = match self.rows.get(&key) {
             Some(view) if view.set(item.clone(), flags.clone(), cx) => view.clone(),
@@ -1299,8 +1300,9 @@ impl Transcript {
         };
         self.drawn.insert(key);
         // Each kind keeps its own room (rows::rhythm): a question close over
-        // its answer, a constant gap between turns.
+        // its answer, a constant gap between turns. Within an answer, its blocks'.
         let (top, bottom) = view.padding();
+        let top = goes_on.unwrap_or(top);
         let element = div()
             .w_full()
             .flex()
@@ -1998,6 +2000,7 @@ mod tests {
     mod follow;
     mod held;
     mod opening;
+    mod parts;
     mod pictures;
     mod ran_out;
     mod shorter;
@@ -2083,7 +2086,11 @@ mod tests {
         FakeDaemon,
     ) {
         cx.update(|cx| {
-            gpui_kit::init(cx);
+            // Once, as the app: on a second one the kit puts its own text style back
+            // after ours, with another gap between paragraphs.
+            if !cx.has_global::<ConduitTheme>() {
+                gpui_kit::init(cx);
+            }
             install(
                 ConduitTheme::new("conduit", false, DesignPrefs::default(), gpui_kit::black()),
                 cx,
