@@ -19,17 +19,13 @@ use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
 use super::call_audio::{RATE, Taps};
-use super::mac::{describe, enable_voice_processing, mono_samples, tap};
+use super::mac::{FLOAT32, describe, enable_voice_processing, mono_samples, tap};
 
 #[link(name = "AVFAudio", kind = "framework")]
 unsafe extern "C" {
     static AVAudioEngineConfigurationChangeNotification: &'static NSString;
 }
 
-/// `AVAudioPCMFormatFloat32`.
-const FLOAT32: usize = 1;
-/// `AVAudioPCMFormatInt16`.
-const INT16: usize = 3;
 /// `AVAudioPlayerNodeCompletionDataPlayedBack`.
 const PLAYED_BACK: isize = 2;
 
@@ -53,29 +49,16 @@ pub struct Engine {
 // thread so long as calls are not made at once.
 unsafe impl Send for Engine {}
 
-/// Hands what `node` gives on to `taps`, at the rate it has now, in place of a tap made
-/// before, which doesn't follow to a device of another rate.
+/// Hands what `node` gives on to `taps`, in place of a tap made before.
 ///
 /// # Safety
 /// `node` is an `AVAudioNode`, on the thread that has its engine.
 unsafe fn hear(node: *mut AnyObject, taps: &Arc<Taps>) -> Result<(), String> {
-    // SAFETY: the caller's; the block only reads the buffer it is given.
+    // SAFETY: the caller's.
     unsafe {
         let _: () = msg_send![node, removeTapOnBus: 0usize];
-        let format: *mut AnyObject = msg_send![node, outputFormatForBus: 0usize];
-        let rate: f64 = msg_send![format, sampleRate];
-        let channels: u32 = msg_send![format, channelCount];
-        if rate < 1.0 || channels == 0 {
-            return Err("There is no microphone.".into());
-        }
-        let rate = rate.round() as u32;
         let taps = taps.clone();
-        let heard = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
-            if let Some(samples) = mono_samples(buffer) {
-                taps.send(&samples, rate);
-            }
-        });
-        tap(node, 2048, format, &heard)
+        tap(node, 2048, move |samples, rate| taps.send(&samples, rate))
     }
 }
 
@@ -99,8 +82,8 @@ impl Engine {
                 if input.is_null() {
                     return Err("There is no microphone.".into());
                 }
-                // Before the format is read, and before anything is
-                // connected: the unit has its own.
+                // Before it is tapped, and before anything is connected: the
+                // unit has a format of its own.
                 if !enable_voice_processing(input) {
                     log::warn!("call audio: no voice processing; echo is not cancelled");
                 }
@@ -347,63 +330,6 @@ impl Drop for Engine {
     }
 }
 
-/// An `AVAudioPCMBuffer`'s samples, mono, and its rate: 32-bit float or
-/// 16-bit integer (what the Mac's voices write).
-///
-/// # Safety
-/// `buffer` is an `AVAudioBuffer` (or null), alive for the call.
-pub unsafe fn buffer_samples(buffer: *mut AnyObject) -> Option<(Vec<f32>, u32)> {
-    if buffer.is_null() {
-        return None;
-    }
-    // SAFETY: the caller's; the data pointers are valid for frameLength
-    // frames while the buffer lives.
-    unsafe {
-        let pcm: bool = msg_send![buffer, isKindOfClass: class!(AVAudioPCMBuffer)];
-        if !pcm {
-            return None;
-        }
-        let format: *mut AnyObject = msg_send![buffer, format];
-        let rate: f64 = msg_send![format, sampleRate];
-        let common: usize = msg_send![format, commonFormat];
-        let rate = rate.round() as u32;
-        match common {
-            FLOAT32 => mono_samples(buffer).map(|s| (s, rate)),
-            INT16 => {
-                let frames: u32 = msg_send![buffer, frameLength];
-                let data: *const *mut i16 = msg_send![buffer, int16ChannelData];
-                if frames == 0 || data.is_null() {
-                    return Some((vec![], rate));
-                }
-                let channels: u32 = msg_send![format, channelCount];
-                let channels = channels.max(1) as usize;
-                let interleaved: bool = msg_send![format, isInterleaved];
-                let frames = frames as usize;
-                let scale = 1.0 / 32_768.0;
-                let samples = if interleaved {
-                    std::slice::from_raw_parts(*data, frames * channels)
-                        .chunks(channels)
-                        .map(|f| f.iter().map(|s| f32::from(*s)).sum::<f32>() * scale)
-                        .map(|s| s / channels as f32)
-                        .collect()
-                } else {
-                    (0..frames)
-                        .map(|i| {
-                            (0..channels)
-                                .map(|c| f32::from(*(*data.add(c)).add(i)))
-                                .sum::<f32>()
-                                * scale
-                                / channels as f32
-                        })
-                        .collect()
-                };
-                Some((samples, rate))
-            }
-            _ => None,
-        }
-    }
-}
-
 /// A clip's file type from its first bytes, for the extension
 /// `AVAudioFile` reads it by.
 fn extension(bytes: &[u8]) -> &'static str {
@@ -476,6 +402,7 @@ fn read_file(path: &std::path::Path) -> Option<(Vec<f32>, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice::session::WorkerMsg;
 
     #[test]
     fn a_clip_is_read_by_what_its_bytes_say_it_is() {
@@ -501,11 +428,11 @@ mod tests {
         // SAFETY: AVFAudio on this thread, which owns the engine. It renders by hand before
         // any of its nodes is asked for.
         unsafe {
-            let format = |rate: f64| -> Retained<AnyObject> {
+            let format = |rate: f64, channels: u32| -> Retained<AnyObject> {
                 let format: Allocated<AnyObject> = msg_send![class!(AVAudioFormat), alloc];
-                msg_send![format, initStandardFormatWithSampleRate: rate, channels: 1u32]
+                msg_send![format, initStandardFormatWithSampleRate: rate, channels: channels]
             };
-            let out = format(48_000.);
+            let out = format(48_000., 2);
             let engine: Retained<AnyObject> = msg_send![class!(AVAudioEngine), new];
             let mut error: *mut AnyObject = null_mut();
             // AVAudioEngineManualRenderingModeOffline.
@@ -521,10 +448,12 @@ mod tests {
             let _: () = msg_send![&*engine, attachNode: &*player];
             let mixer: *mut AnyObject = msg_send![&*engine, mainMixerNode];
             let taps = Arc::new(Taps::default());
-            for now in [48_000, 24_000] {
-                let from = format(f64::from(now));
+            let _: () = msg_send![&*engine, connect: &*player, to: mixer, format: &*out];
+            // One tap hears both.
+            hear(Retained::as_ptr(&player).cast_mut(), &taps).expect("a tap");
+            for (now, channels) in [(48_000, 2), (24_000, 1)] {
+                let from = format(f64::from(now), channels);
                 let _: () = msg_send![&*engine, connect: &*player, to: mixer, format: &*from];
-                hear(Retained::as_ptr(&player).cast_mut(), &taps).expect("a tap");
                 let (tx, heard) = std::sync::mpsc::channel();
                 taps.add(tx);
                 let started: bool = msg_send![&*engine, startAndReturnError: &mut error];
@@ -541,12 +470,12 @@ mod tests {
                         error: &mut error
                     ];
                 }
-                let first = heard.recv_timeout(Duration::from_secs(5));
+                // The last of the rate before can still come.
+                let follows =
+                    std::iter::from_fn(|| heard.recv_timeout(Duration::from_secs(5)).ok())
+                        .any(|m| matches!(m, WorkerMsg::Audio { rate, .. } if rate == now));
                 let _: () = msg_send![&*engine, stop];
-                let Ok(crate::voice::session::WorkerMsg::Audio { rate, .. }) = first else {
-                    panic!("nothing heard at {now}: {first:?}");
-                };
-                assert_eq!(rate, now);
+                assert!(follows, "nothing heard at {now}");
             }
         }
     }

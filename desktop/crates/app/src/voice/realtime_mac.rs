@@ -18,7 +18,7 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
-use super::mac::{describe, enable_voice_processing, mono_samples, tap};
+use super::mac::{FLOAT32, describe, enable_voice_processing, tap};
 use super::realtime::{Devices, EngineMsg, Microphone, RATE, Speaker};
 
 #[link(name = "AVFAudio", kind = "framework")]
@@ -26,8 +26,6 @@ unsafe extern "C" {
     static AVAudioEngineConfigurationChangeNotification: &'static NSString;
 }
 
-/// `AVAudioPCMFormatFloat32`.
-const FLOAT32: usize = 1;
 /// `AVAudioPlayerNodeCompletionDataPlayedBack`.
 const PLAYED_BACK: isize = 2;
 
@@ -50,20 +48,10 @@ pub fn devices(tx: Sender<EngineMsg>, muted: bool) -> Result<Devices, String> {
             return Err("There is no microphone.".into());
         }
         enable_voice_processing(input);
-        let format: *mut AnyObject = msg_send![input, outputFormatForBus: 0usize];
-        let rate: f64 = msg_send![format, sampleRate];
-        let channels: u32 = msg_send![format, channelCount];
-        if rate < 1.0 || channels == 0 {
-            return Err("There is no microphone.".into());
-        }
-        let rate = rate.round() as u32;
         let taps = tx.clone();
-        let heard = RcBlock::new(move |buffer: *mut AnyObject, _when: *mut AnyObject| {
-            if let Some(samples) = mono_samples(buffer) {
-                let _ = taps.send(EngineMsg::Samples(samples, rate));
-            }
-        });
-        tap(input, 2048, format, &heard)?;
+        tap(input, 2048, move |samples, rate| {
+            let _ = taps.send(EngineMsg::Samples(samples, rate));
+        })?;
         let speaker = if muted {
             None
         } else {
