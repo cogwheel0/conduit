@@ -18,6 +18,8 @@
 #   without an EdDSA signature or with the wrong length or URL, a build that
 #   is not the newest, and an item on a channel (one stable feed); it
 #   accepts a correct feed and a patch release.
+# * check_release_notes passes a version with a What's New note in every
+#   language of the app, and names each language without one.
 # * release_exists / feed_exists answer yes or no, and stop on any other
 #   answer (a failed lookup is never "none yet").
 # * publish-appcast.sh publishes only a feed signed with
@@ -144,6 +146,25 @@ feed "$tmp/twice.xml" "$new_item" "$new_item" "$old_item"
 expect 1 "two items for the new build are refused" check "$tmp/twice.xml"
 feed "$tmp/channel.xml" "$(item 1030099 1.3.0 "$url" "$size" "$sig" beta)" "$old_item"
 expect 1 "a release on a channel is refused" check "$tmp/channel.xml"
+
+# ── check_release_notes ─────────────────────────────────────────────────────
+notes_dir="$tmp/notes/desktop/crates/app/assets/release_notes"
+mkdir -p "$notes_dir" "$tmp/notes/lib/l10n"
+for language in en de zh_Hant; do
+  echo '{}' >"$tmp/notes/lib/l10n/app_$language.arb"
+  echo '{"notes": [{"version": "1.3.0"}, {"version": "1.4.0"}]}' >"$notes_dir/$language.json"
+done
+release_notes() { bash -c '. "$1" && check_release_notes "$2" "$3"' bash "$here/lib.sh" "$1" "$tmp/notes"; }
+expect 0 "a version with a note in every language may be tagged" release_notes 1.3.0
+expect 1 "a version without a note may not" release_notes 1.5.0
+echo '{"notes": [{"version": "1.3.0"}]}' >"$notes_dir/de.json"
+mv "$notes_dir/zh_Hant.json" "$tmp/notes/zh_Hant.json"
+expect 1 "nor one whose note is missing in a language" release_notes 1.4.0
+if grep -q 'no note for 1.4.0 in: de zh_Hant\.' "$tmp/out.txt"; then
+  pass "the refusal names the languages without the note"
+else
+  fail "the refusal doesn't name the languages: $(cat "$tmp/out.txt")"
+fi
 
 # ── release_exists / feed_exists ────────────────────────────────────────────
 mkdir -p "$tmp/bin"

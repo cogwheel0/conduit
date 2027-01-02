@@ -211,11 +211,13 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
           index >= 0 &&
           index < actions.length &&
           !actions[index].isDisabled) {
-        if (actions[index].opensField) {
-          await _bridge.contextMenuCloses(requestId, gone: true);
-          if (!mounted || _requestId != requestId) return;
-        }
+        if (actions[index].inPlace) shownFocus.hidePicture();
         actions[index].onPressed();
+        if (actions[index].takeKeyboard case final takeKeyboard?) {
+          await _bridge.contextMenuCloses(requestId, gone: true);
+          // Also where the field has taken the place of this menu.
+          if (_requestId == requestId) takeKeyboard();
+        }
       }
     } finally {
       focus == null ? image.dispose() : focus.fade();
@@ -230,7 +232,7 @@ class _NativeContextMenuState extends State<NativeContextMenu> {
           customSemanticsActions: {
             for (final action in widget.actions)
               if (!action.isDisabled)
-                CustomSemanticsAction(label: action.title): action.onPressed,
+                CustomSemanticsAction(label: action.title): action.press,
           },
           child: GestureDetector(
             onLongPress: () => unawaited(_show()),
@@ -253,6 +255,7 @@ class _Focus {
         rect: rect,
         onDismiss: onDismiss,
         fading: _fading,
+        picture: _picture,
         onFaded: _remove,
       ),
     );
@@ -260,10 +263,14 @@ class _Focus {
 
   late final OverlayEntry entry;
   final _fading = ValueNotifier(false);
+  final _picture = ValueNotifier(true);
   bool _removed = false;
 
   /// Goes with the menu.
   void fade() => _fading.value = true;
+
+  /// The page is dimmed without it from the next frame.
+  void hidePicture() => _picture.value = false;
 
   /// Goes at once, unless it is fading already.
   void drop() {
@@ -284,6 +291,7 @@ class _FocusLayer extends StatefulWidget {
     required this.rect,
     required this.onDismiss,
     required this.fading,
+    required this.picture,
     required this.onFaded,
   });
 
@@ -292,6 +300,7 @@ class _FocusLayer extends StatefulWidget {
   final Rect rect;
   final VoidCallback onDismiss;
   final ValueNotifier<bool> fading;
+  final ValueNotifier<bool> picture;
   final VoidCallback onFaded;
 
   @override
@@ -319,7 +328,7 @@ class _FocusLayerState extends State<_FocusLayer>
 
   void _onFading() => setState(_fade);
 
-  /// As long as `NativeMessageContextMenuPresenter.fadeTime`.
+  /// About as long as UIKit's menu is seen to go.
   void _fade() => unawaited(
     _shown
         .animateBack(
@@ -346,8 +355,13 @@ class _FocusLayerState extends State<_FocusLayer>
           ),
           Positioned.fromRect(
             rect: widget.rect,
-            child: IgnorePointer(
-              child: RawImage(image: widget.image, fit: BoxFit.fill),
+            child: ValueListenableBuilder(
+              valueListenable: widget.picture,
+              builder: (_, shown, _) => shown
+                  ? IgnorePointer(
+                      child: RawImage(image: widget.image, fit: BoxFit.fill),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ),
         ],

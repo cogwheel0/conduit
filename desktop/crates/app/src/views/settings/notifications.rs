@@ -623,6 +623,24 @@ impl NotificationsPane {
     }
 }
 
+/// The switch that `patch` is of, by its row's name.
+fn switch_title(patch: &NotificationSettingsPatch, l10n: &L10n) -> Option<String> {
+    type Title = fn(&L10n) -> String;
+    let switches: [(Option<bool>, Title); 9] = [
+        (patch.enabled, L10n::notifications_enabled_title),
+        (patch.in_app_banner, L10n::notification_in_app_banner_title),
+        (patch.system, L10n::notification_system_title),
+        (patch.sound, L10n::notification_sound_title),
+        (patch.sound_always, L10n::notification_sound_always_title),
+        (patch.answers, L10n::notification_chat_title),
+        (patch.channels, L10n::notification_channel_title),
+        (patch.mentions_only, L10n::desktop_notify_mentions_only),
+        (patch.waiting, L10n::notification_waiting_title),
+    ];
+    let pressed = switches.iter().find(|(on, _)| on.is_some())?;
+    Some(pressed.1(l10n))
+}
+
 /// Advanced is on (the phone shows the destinations behind it).
 fn advanced(stores: &Stores, cx: &App) -> bool {
     stores
@@ -660,12 +678,13 @@ impl Render for NotificationsPane {
                     .into_any_element(),
             );
         }
-        if let Some(e) = &self.stores.notifications.read(cx).error {
+        let store = self.stores.notifications.read(cx);
+        if let Some(e) = &store.error {
             log::debug!("notifications: last change refused: {e}");
-            sections.push(
-                forms::form_error("notifications-error", l10n.error_message(), cx)
-                    .into_any_element(),
-            );
+            let said = switch_title(&store.refused, &l10n)
+                .map(|title| l10n.desktop_hermes_setting_save_failed(&title));
+            let said = said.unwrap_or_else(|| l10n.error_message());
+            sections.push(forms::form_error("notifications-error", said, cx).into_any_element());
         }
         div().flex().flex_col().gap(px(22.)).children(sections)
     }
@@ -799,5 +818,24 @@ mod tests {
         vcx.run_until_parked();
         let owner = pane.read_with(vcx, |p, _| p.webhooks.as_ref().map(|l| l.owner.clone()));
         assert_eq!(owner.as_deref(), Some("w2"));
+    }
+
+    /// The line at the page's end names the switch that was refused.
+    #[test]
+    fn a_refused_switch_is_named() {
+        use super::{NotificationSettingsPatch, switch_title};
+        let l10n = crate::l10n::L10n::new("en");
+        let said = |patch: NotificationSettingsPatch| switch_title(&patch, &l10n);
+        let sound = NotificationSettingsPatch {
+            sound: Some(false),
+            ..Default::default()
+        };
+        assert_eq!(said(sound), Some(l10n.notification_sound_title()));
+        let waiting = NotificationSettingsPatch {
+            waiting: Some(true),
+            ..Default::default()
+        };
+        assert_eq!(said(waiting), Some(l10n.notification_waiting_title()));
+        assert_eq!(said(Default::default()), None);
     }
 }

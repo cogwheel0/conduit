@@ -16,6 +16,13 @@ use crate::stores::chat::queue_calls::QueueRemoved;
 use crate::stores::hermes_admin::Opened;
 use crate::views::chat::queue::{HermesQueueEditing, QueueEditing};
 
+/// A name of its own for an edit of Hermes's queue.
+fn new_edit_id() -> String {
+    use std::hash::{BuildHasher as _, Hasher as _, RandomState};
+    let half = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", half(), half())
+}
+
 impl ChatPane {
     // ── The queue ───────────────────────────────────────────────────────
 
@@ -303,12 +310,16 @@ impl ChatPane {
         let edit_id = edit
             .edit_id
             .clone()
-            .filter(|_| edit.edit_text.as_deref() == Some(text.as_str()));
+            .filter(|_| edit.edit_text.as_deref() == Some(text.as_str()))
+            .unwrap_or_else(new_edit_id);
+        // Kept from here on: where no answer comes at all, none names it.
+        edit.edit_id = Some(edit_id.clone());
+        edit.edit_text = Some(text.clone());
         let call = hermes.read(cx).edit_queued(
             &chat_id,
             &edit.turn_id,
             &text,
-            edit_id,
+            Some(edit_id),
             edit.connection.clone(),
         );
         let input = edit.input.entity_id();
@@ -352,6 +363,7 @@ impl ChatPane {
             return;
         };
         edit.saving = None;
+        let id = edit.edit_id.take();
         let opened = &edit.opened.clone();
         let typed = edit.input.read(cx).value().trim().to_string();
         let l10n = cx.l10n().clone();
@@ -408,7 +420,12 @@ impl ChatPane {
             }
             Err(e) => {
                 log::warn!("hermes.work.editQueued: {e}");
-                let text = l10n.desktop_action_failed();
+                let text = if crate::stores::rpc::outcome_unknown(&e) {
+                    edit.edit_id = id;
+                    l10n.hermes_queue_edit_unknown()
+                } else {
+                    l10n.desktop_channel_edit_failed()
+                };
                 self.toast_of_hermes(opened, NoticeLevel::Warning, text, cx);
             }
         }
@@ -436,7 +453,9 @@ impl ChatPane {
             if let Err(e) = done.await {
                 log::warn!("hermes.work.dismiss: {e}");
                 let _ = this.update(cx, |this: &mut Self, cx| {
-                    let message = cx.l10n().desktop_action_failed();
+                    let message = cx
+                        .l10n()
+                        .named_action_failed(&cx.l10n().desktop_release_dismiss());
                     this.toast_of_hermes(&opened, NoticeLevel::Warning, message, cx);
                 });
             }
@@ -470,15 +489,16 @@ impl ChatPane {
     ) {
         use conduit_protocol::HermesQueueOutcome as Outcome;
         let l10n = cx.l10n().clone();
+        let failed = || l10n.named_action_failed(&l10n.desktop_remove_from_queue());
         let (level, message) = match result.map(|answer| answer.outcome) {
             Ok(Outcome::Done) => (NoticeLevel::Info, l10n.queued_draft_removed()),
             Ok(Outcome::Started) => (NoticeLevel::Warning, l10n.hermes_queue_remove_started()),
             Ok(Outcome::Gone) => (NoticeLevel::Info, l10n.hermes_queue_remove_gone()),
             Ok(Outcome::Unknown) => (NoticeLevel::Warning, l10n.hermes_queue_remove_unknown()),
-            Ok(Outcome::Unsupported) => (NoticeLevel::Warning, l10n.desktop_action_failed()),
+            Ok(Outcome::Unsupported) => (NoticeLevel::Warning, failed()),
             Err(e) => {
                 log::warn!("hermes.work.removeQueued: {e}");
-                (NoticeLevel::Warning, l10n.desktop_action_failed())
+                (NoticeLevel::Warning, failed())
             }
         };
         self.toast_of_hermes(opened, level, message, cx);

@@ -10,7 +10,8 @@
 //! ([`crate::shell::tray`]).
 //!
 //! * **The strip:** the state (Connecting…, Listening with the meter,
-//!   Thinking…, Speaking, Paused, Muted) and the time; what the user said
+//!   Thinking…, Speaking, Paused, Muted, or that the answer waits in the
+//!   chat, which opens it) and the time; what the user said
 //!   or the answer being said; in a realtime call, that its voice answered
 //!   by itself; Pause or Resume, Mute or Unmute, Stop Speaking while it
 //!   speaks, Minimize, and End Call.
@@ -87,10 +88,12 @@ pub fn refusal_text(refusal: CallRefusal, l10n: &L10n) -> Option<String> {
 /// "Listening · 0:42".
 pub fn status_line(store: &CallStore, l10n: &L10n) -> String {
     let state = store.state();
-    l10n.desktop_call_status_time(
-        &status_text(state.phase, l10n),
-        &clock(elapsed(state.started_at_ms)),
-    )
+    let words = if state.waits_in_chat {
+        l10n.notification_waiting_body()
+    } else {
+        status_text(state.phase, l10n)
+    };
+    l10n.desktop_call_status_time(&words, &clock(elapsed(state.started_at_ms)))
 }
 
 /// How a call held to talk is used, while it rests and while it is held.
@@ -295,6 +298,25 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
     let frame = conduit_components::views::composer::composer_frame(&t);
     let state = store.state().clone();
     let status = hold_line(&state, cx).unwrap_or_else(|| status_line(store, &l10n));
+
+    // What waits is answered in the chat, whose composer comes back.
+    let line = if state.waits_in_chat {
+        let weak = call.downgrade();
+        Button::new("call-waits", status.clone())
+            .shrinks()
+            .on_click(Rc::new(move |_, _, cx| {
+                let _ = weak.update(cx, |c, cx| c.toggle_collapsed(cx));
+            }))
+            .into_any_element()
+    } else {
+        div()
+            .text_size(px(m.body))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(r.text)
+            .truncate()
+            .child(SharedString::from(status.clone()))
+            .into_any_element()
+    };
 
     // Beside the words: in a narrow strip the first row has no room for it.
     let offers_stop = state.can_stop_work && state.work_request.is_some();
@@ -508,21 +530,15 @@ pub fn strip(call: &Entity<CallStore>, cx: &App) -> AnyElement {
                 .child(
                     div()
                         .id("call-status")
+                        .debug_selector(|| "call-status".into())
                         .role(Role::Status)
-                        .aria_label(SharedString::from(status.clone()))
+                        .aria_label(SharedString::from(status))
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(8.))
-                        .child(
-                            div()
-                                .text_size(px(m.body))
-                                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                                .text_color(r.text)
-                                .truncate()
-                                .child(SharedString::from(status)),
-                        )
+                        .child(line)
                         .children(mode),
                 )
                 .child(div().flex().items_center().gap(px(4.)).children(controls)),
@@ -878,6 +894,41 @@ mod tests {
         // Each line is snapped to whole pixels.
         assert!((sentence.size.height - line.size.height).abs() < px(1.));
         assert!(sentence.right() <= narrow.right() && line.bottom() <= narrow.bottom());
+    }
+
+    /// An answer that waits in the chat is said in place of Thinking, also in the small
+    /// form, and pressing it opens the chat.
+    #[gpui_kit::test]
+    fn an_answer_that_waits_is_said_and_opens_the_chat(cx: &mut gpui_kit::TestAppContext) {
+        let (daemon, stores, vcx) = crate::views::sheet::bench::bench(cx);
+        let call = stores.call.clone();
+        let (_, vcx) = vcx.add_window_view(|_, _| Strip(call.clone()));
+        vcx.simulate_resize(gpui_kit::size(px(640.), px(320.)));
+        let mut show = |waits: bool| {
+            daemon.returns::<conduit_protocol::methods::CallsGet>(
+                serde_json::from_value(serde_json::json!({
+                    "phase": "sending", "call": 1, "mode": "standard", "chatId": "c1",
+                    "waitsInChat": waits
+                }))
+                .unwrap(),
+            );
+            stores.call.update(vcx, |c, cx| c.refresh(cx));
+            vcx.run_until_parked();
+            vcx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                status_line(stores.call.read(cx), cx.l10n())
+            })
+        };
+        let thinking = show(false);
+        let waiting = show(true);
+        assert!(waiting.starts_with("Waiting for your answer"), "{waiting}");
+        assert!(!thinking.contains("Waiting"), "{thinking}");
+        let status = vcx.debug_bounds("call-status").expect("not drawn");
+        vcx.simulate_click(
+            gpui_kit::point(status.left() + px(20.), status.center().y),
+            gpui_kit::Modifiers::none(),
+        );
+        assert!(stores.call.read_with(vcx, |c, _| c.collapsed));
     }
 
     #[test]

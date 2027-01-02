@@ -365,9 +365,6 @@ final class NativeDropdownBridge: ConduitBridge, NativeDropdownHostApi {
 /// UIKit's menu through its public primary-action API. The Flutter bubble stays
 /// in place with its original layout throughout the interaction.
 private final class NativeMessageContextMenuPresenter: UIControl {
-    /// As long as the dimming on Flutter's side takes to fade.
-    private static let fadeTime: TimeInterval = 0.25
-
     private weak var sourceView: UIView?
     private var request: NativeContextMenuRequest?
     private var configuration: NativeDropdownConfiguration?
@@ -458,7 +455,8 @@ private final class NativeMessageContextMenuPresenter: UIControl {
         if waiting?.0.id == id { return dropWaiting() }
         guard request?.id == id else { return }
         if showing {
-            contextMenuInteraction?.dismissMenu()
+            // What was chosen can take the message away while its menu closes.
+            if request?.isLeaving == false { contextMenuInteraction?.dismissMenu() }
             return
         }
         finish()
@@ -541,10 +539,9 @@ private final class NativeMessageContextMenuPresenter: UIControl {
         if let request, request.id == id.int64Value {
             request.startClosing()
             // UIKit keeps the message's picture over the page until the menu is wholly
-            // gone, while what was chosen may have changed the message already.
-            UIView.animate(withDuration: Self.fadeTime, delay: 0, options: .curveEaseOut) {
-                self.previewImage.alpha = 0
-            }
+            // gone, while what was chosen may have changed the message already. Flutter
+            // has the same picture beneath, and lets it go as the choice asks.
+            previewImage.alpha = 0
         }
         if let animator {
             animator.addCompletion { [weak self] in self?.finish(id.int64Value) }

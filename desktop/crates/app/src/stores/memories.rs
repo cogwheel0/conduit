@@ -33,7 +33,16 @@ pub enum Reading {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     Switch,
-    List,
+    List(Tried),
+}
+
+/// What the list was asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tried {
+    Add,
+    Edit,
+    Delete,
+    Clear,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,10 +343,16 @@ impl MemoriesStore {
             return;
         };
         let what = self.changes.remove(at).what;
-        let is_switch = |what: &What| matches!(what, What::Switch(_));
-        if !is_switch(&what) {
-            self.failed = Some(Refused::List);
-        } else if !self.changes.iter().any(|c| is_switch(&c.what)) {
+        let tried = match &what {
+            What::Switch(_) => None,
+            What::Add { .. } => Some(Tried::Add),
+            What::Update(_) => Some(Tried::Edit),
+            What::Delete(_) => Some(Tried::Delete),
+            What::Clear => Some(Tried::Clear),
+        };
+        if let Some(tried) = tried {
+            self.failed = Some(Refused::List(tried));
+        } else if !(self.changes.iter()).any(|c| matches!(c.what, What::Switch(_))) {
             // Pressed again since, it ends as that press does.
             self.failed = Some(Refused::Switch);
         }

@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'package:conduit/features/chat/widgets/chat_send_flight.dart';
 import 'package:conduit/shared/utils/chat_title_text.dart';
 import 'package:conduit/shared/widgets/platform_ui/platform_ui.dart';
+import 'package:conduit/shared/widgets/platform_ui/src/hint_lines.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -1966,6 +1967,7 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
       color: theme.sidebarForeground,
       fontWeight: FontWeight.w700,
     );
+    final nameLines = HintLines(context, hint: l10n.folderName, maxLines: 1);
     return _FolderSheetFrame(
       title: l10n.editFolder,
       description: l10n.editFolderDescription,
@@ -2004,6 +2006,10 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                   magnifierConfiguration: nativeIosTextMagnifierConfiguration,
                   key: const ValueKey<String>('folder-edit-name-field'),
                   controller: _nameController,
+                  maxLines: nameLines.maxLines,
+                  minLines: nameLines.minLines,
+                  keyboardType: nameLines.keyboardType,
+                  inputFormatters: nameLines.inputFormatters,
                   textInputAction: TextInputAction.next,
                   onChanged: (_) {
                     if (_taken != null) setState(() => _taken = null);
@@ -2017,6 +2023,11 @@ class _FolderEditSheetState extends ConsumerState<_FolderEditSheet> {
                         ? null
                         : l10n.folderNameTaken(_taken!),
                     errorMaxLines: 3,
+                    maintainHintSize: nameLines.maintainHintSize,
+                    // In the field the label is cut at the end of its one line.
+                    floatingLabelBehavior: nameLines.wraps
+                        ? FloatingLabelBehavior.always
+                        : null,
                   ),
                 ),
               ),

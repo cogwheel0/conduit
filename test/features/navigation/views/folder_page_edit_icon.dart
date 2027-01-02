@@ -60,6 +60,43 @@ final class _SlowFolderApi extends _FakeFolderApiService {
 typedef _Change = Future<void> Function(WidgetTester tester, Finder field);
 
 void _editIconTests() {
+  testWidgets('at a large text size Edit Folder shows its hint whole', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _buildHarness(
+        api: _FakeFolderApiService(),
+        folders: const [Folder(id: 'work', name: 'Work')],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey<String>('folder-page-overflow-button')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit Folder'));
+    await tester.pumpAndSettle();
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final field = find.byKey(const ValueKey<String>('folder-edit-name-field'));
+    await tester.enterText(field, '');
+    await tester.pumpAndSettle();
+    while (tester.takeException() != null) {
+      // The page beneath, in the test font's wide letters.
+    }
+    final hints = find.descendant(of: field, matching: find.text('Folder Name'));
+    final heights = [for (final it in hints.evaluate()) it.size!.height]..sort();
+    // Two lines of the test font: it isn't cut at the end of the first.
+    expect(heights.last, greaterThan(1.5 * 16 * 2));
+    expect(heights.last, lessThanOrEqualTo(tester.getSize(field).height));
+    await tester.enterText(field, 'Garden\nplans');
+    expect(tester.widget<TextField>(field).controller!.text, 'Gardenplans');
+  });
+
   for (final typed in [false, true]) {
     for (final (item, key, there) in [
       ('System Prompt', 'folder-system-prompt-field', 'Be helpful'),

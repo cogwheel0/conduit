@@ -348,8 +348,8 @@ Future<void> _onMessage(
   WidgetTester tester,
   String words,
   String action,
-) async => unawaited(
-  tester
+) async {
+  final chosen = tester
       .widget<ConduitContextMenu>(
         find
             .ancestor(
@@ -359,9 +359,10 @@ Future<void> _onMessage(
             .first,
       )
       .actions
-      .singleWhere((entry) => entry.label == action)
-      .onSelected(),
-);
+      .singleWhere((entry) => entry.label == action);
+  unawaited(chosen.onSelected());
+  chosen.takeKeyboard?.call();
+}
 
 Future<void> _confirm(WidgetTester tester, String item) async {
   await tester.tap(find.byIcon(Icons.more_vert).last);

@@ -143,6 +143,26 @@ refuse_beta_release() {
   fi
 }
 
+# check_release_notes VERSION [ROOT]: every language of the app has a What's
+# New note for VERSION. Without one the app has nothing to show after the
+# update, and no test can tell: none knows which version comes next.
+check_release_notes() {
+  local root="${2:-$REPO_ROOT}" missing="" arb language
+  for arb in "$root"/lib/l10n/app_*.arb; do
+    [ -f "$arb" ] || die "no languages in $root/lib/l10n"
+    language="${arb##*/app_}"
+    language="${language%.arb}"
+    python3 -I -c '
+import json, sys
+notes = json.load(open(sys.argv[1], encoding="utf-8"))["notes"]
+sys.exit(all(note["version"] != sys.argv[2] for note in notes))
+' "$root/desktop/crates/app/assets/release_notes/$language.json" "$1" 2>/dev/null ||
+      missing="$missing $language"
+  done
+  [ -z "$missing" ] ||
+    die "What's New has no note for $1 in:$missing. Add it to desktop/crates/app/assets/release_notes/<language>.json, then tag."
+}
+
 # CFBundleVersion (Sparkle's sparkle:version): one integer that orders
 # every version:
 #   X*1000000 + Y*10000 + Z*100 + 99 for a release (1.2.0 is 1020099);
