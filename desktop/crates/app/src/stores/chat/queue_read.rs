@@ -62,6 +62,13 @@ impl ChatStore {
         self.told_of() || self.is_streaming() && !self.answer_waits()
     }
 
+    /// A message waits to be sent in the chat: here, or at the Desktop Gateway of a
+    /// Hermes chat (the core's `activeChatHasWaitingMessageProvider`).
+    pub fn message_waits(&self, cx: &App) -> bool {
+        !self.queue.drafts.is_empty()
+            || (self.hermes.read(cx).queue()).is_some_and(|queue| !queue.is_empty())
+    }
+
     pub(super) fn set_queue(&mut self, queue: QueueState, cx: &mut Context<Self>) {
         if queue.chat_id != self.chat_id {
             return;

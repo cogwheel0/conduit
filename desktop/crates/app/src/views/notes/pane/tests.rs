@@ -548,6 +548,7 @@ mod changed_elsewhere;
 mod columns;
 mod columns_edges;
 mod columns_followups;
+mod last_words;
 mod list_tree;
 mod model;
 mod recording;

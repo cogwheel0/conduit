@@ -157,6 +157,8 @@ Future<void> _replyInSharedChat(
   });
   final sent = handle;
   if (sent == null || sent.accepted || sent.failure == null) return;
+  final stopped = sent.failure is ChatCompletionStopped;
+  if (stopped && !sent._storing) return;
   final waits = await _settleSharedReply(
     ref,
     owner: owner,
@@ -165,6 +167,7 @@ Future<void> _replyInSharedChat(
     turn: turn,
     undecided: undecided,
   );
+  if (stopped && !sent.accepted) return;
   final box = ref.read(contextAttachmentsProvider.notifier)
       as ContextAttachmentsNotifier;
   final held = [...box.everywhere];
@@ -320,6 +323,8 @@ Future<List<ChatMessage>?> _settleSharedReply(
   final userId = (ref.read(currentUserProvider2) as User?)?.id;
   // The server can still be at it.
   if (takesRepliesOf(now, userId) && _mayHaveArrived(cause)) return waits();
+  // It was stopped, which is no refusal: it stands as any stopped message does.
+  if (takesRepliesOf(now, userId) && cause is ChatCompletionStopped) return null;
   discardUncommittedChatSend(ref, handle);
   if (chatMutationTokenStillActive(ref, owner)) _showSharedChat(ref, now);
   throw SharedReplyNotSent(

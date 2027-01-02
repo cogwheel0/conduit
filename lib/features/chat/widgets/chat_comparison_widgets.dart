@@ -11,6 +11,8 @@ import 'package:conduit_core/features/chat/services/comparison_features.dart';
 import 'package:conduit_core/models/chat_comparison.dart';
 import 'package:conduit_core/models/model.dart';
 import 'package:conduit_core/providers/app_providers.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show spokenAroundPluginDrawings;
 import 'package:conduit/l10n/app_localizations.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -402,7 +404,9 @@ class _ChatMergeSourcesSheetState extends State<ChatMergeSourcesSheet> {
 
   /// A short, single-paragraph preview of a response for its row.
   static String _preview(String text) {
-    final flat = text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    final flat = spokenAroundPluginDrawings(text)
+        .trim()
+        .replaceAll(RegExp(r'\s+'), ' ');
     const limit = 200;
     final characters = flat.characters;
     // Counted in characters, so an emoji at the cut is never split.

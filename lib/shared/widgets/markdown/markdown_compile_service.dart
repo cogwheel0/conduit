@@ -1339,9 +1339,9 @@ CompiledMarkdownToolCallData _compileToolCallData(
       : resultPartsText ?? _stringifyDetailValue(parsedResult);
 
   final embeds = normalizeEmbedList(rawEmbeds)
+      .where((embed) => !isPluginDrawingPage(embed))
       .map(extractEmbedSource)
       .whereType<String>()
-      .where((value) => value.isNotEmpty)
       .toList(growable: false);
 
   final imageUrls = _extractToolCallImageUrls(rawFiles);

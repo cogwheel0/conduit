@@ -49,6 +49,9 @@ enum _Send {
 
   /// Being answered, until it is stopped.
   running,
+
+  /// Not written yet, until it is stopped.
+  held,
 }
 
 /// Open WebUI, which writes a second person's turn into the chat itself, and
@@ -73,6 +76,9 @@ class _Web implements HttpClientAdapter {
   /// Answers a read of the chat in the server's place, by its number.
   ResponseBody? Function(int read)? onRead;
   int reads = 0;
+
+  /// Runs as the account's settings are read, before a message goes out.
+  void Function()? onSettings;
 
   /// Runs as a read of the chat fails, from the message on.
   void Function()? onUnread;
@@ -110,6 +116,7 @@ class _Web implements HttpClientAdapter {
         _write(body);
         onStored?.call();
       }
+      if (send == _Send.held) await cancelFuture;
       if (send == _Send.running) {
         _write(body);
         await cancelFuture;
@@ -166,6 +173,7 @@ class _Web implements HttpClientAdapter {
       });
     }
     if (options.path == '/api/v1/users/user/settings') {
+      onSettings?.call();
       return json({'ui': <String, Object?>{}});
     }
     return json({'run_ids': <String>[], 'task_ids': <String>[]});
@@ -438,6 +446,27 @@ void main() {
     check(web.sent).length.equals(1);
     await nothingKept();
   });
+
+  for (final sent in [false, true]) {
+    test('a reply stopped ${sent ? 'as it is on its way' : 'before it goes out'} is not '
+        'told as refused: it stands with an empty answer', () async {
+      web.send = _Send.held;
+      void stop() => app.container.read(stopGenerationProvider)();
+      if (!sent) web.onSettings = stop;
+      final sending = send('And storks?');
+      if (sent) {
+        await web.asked(sending);
+        stop();
+      }
+      check((await sending).error).isNull();
+      check(web.sent).length.equals(sent ? 1 : 0);
+      check(shown()).deepEquals(['Any herons?', 'One.', 'And storks?', '']);
+      final answer = app.container.read(chatMessagesProvider).last;
+      check(answer.isStreaming).isFalse();
+      if (!sent) check(answer.error).isNull();
+      await nothingKept();
+    });
+  }
 
   for (final (what, how, stillAllowed, refusal) in [
     ('turned down', _Send.refused, true, SharedReplyRefusal.refused),

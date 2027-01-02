@@ -8,7 +8,8 @@ import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:dio/dio.dart' show CancelToken, DioException;
 import 'package:meta/meta.dart';
 
-import 'package:conduit_markdown/conduit_markdown.dart' show withoutThinking;
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show withoutPluginDrawings, withoutThinking;
 
 import 'package:conduit_core/database/mappers/device_text.dart';
 import 'package:conduit_core/database/app_database.dart';
@@ -411,8 +412,11 @@ final class ChatDataControlsService {
             'user' => message.copyWith(
               content: shownQuestionText(message.content),
             ),
-            'assistant' when !thinking => message.copyWith(
-              content: withoutThinking(message.content),
+            'assistant' => message.copyWith(
+              content: switch (withoutPluginDrawings(message.content)) {
+                final words when thinking => words,
+                final words => withoutThinking(words),
+              },
             ),
             _ => message,
           },

@@ -530,6 +530,25 @@ fn a_missed_answers_words_are_its_stored_ones(cx: &mut TestAppContext) {
     });
 }
 
+/// Auto-Copy of an answer with a plugin's drawing leaves out its source.
+#[gpui_kit::test]
+fn a_finished_answers_words_are_without_a_drawings_source(cx: &mut TestAppContext) {
+    let daemon = FakeDaemon::new();
+    let store = running(&daemon, cx);
+    let drawn = "High water\n\n@@@VIZ-START\n<svg>\n@@@VIZ-END\n\nat six";
+    let mut messages = answered(drawn, false);
+    messages[1].blocks = vec![
+        text_block("High water"),
+        empty_block(MessageBlockKind::PluginDrawing),
+        text_block("at six"),
+    ];
+    now(&daemon, messages, facts(false, false));
+    gap(&store, cx);
+    store.read_with(cx, |s, _| {
+        assert_eq!(s.finished_words("a1", drawn), "High water\n\nat six");
+    });
+}
+
 /// A retry keeps its answer's id, and the failed attempt as a version under
 /// it: only the retry's own end is told.
 #[gpui_kit::test]

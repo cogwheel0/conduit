@@ -74,6 +74,7 @@ import 'package:conduit/shared/widgets/chat_action_button.dart';
 
 import '../../../shared/widgets/model_avatar.dart';
 import '../../hermes/widgets/hermes_diff_card.dart';
+import '../../hermes/widgets/hermes_shown_lines.dart';
 import '../../hermes/widgets/hermes_error_card.dart';
 import '../../hermes/widgets/hermes_history_actions.dart';
 import '../../../shared/widgets/conduit_components.dart';
@@ -234,6 +235,10 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
   /// this answer cites; without it, the answer shows only its own.
   final ConversationCitations? citations;
 
+  /// The messages of the answer that ends with this one, for what stands under
+  /// all of them: none where it goes on below, null for this one alone.
+  final List<String>? answerIds;
+
   @visibleForTesting
   final VoidCallback? debugOnShellBuild;
 
@@ -252,6 +257,7 @@ class AssistantMessageWidget extends ConsumerStatefulWidget {
     this.showModelHeader = true,
     this.showActionBar = true,
     this.resolveGroupedResponseText,
+    this.answerIds,
     this.versionModelNames = const <String?>[],
     this.versionModelIconUrls = const <String?>[],
     this.suppressStreamingHaptics = false,
@@ -1653,6 +1659,13 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
                   message: widget.message,
                   versionIndex: _activeVersionIndex,
                 ),
+                // An earlier version keeps no record of what its tools did.
+                if (!showingVersion)
+                  HermesShownLines(
+                    message: widget.message,
+                    answerIds: widget.answerIds,
+                    onOpen: (address) => _handleMarkdownLinkTap(address, ''),
+                  ),
 
                 // Display error banner if message or active version has an error
                 if (_getActiveError() != null) ...[
@@ -2030,7 +2043,10 @@ class _AssistantMessageWidgetState extends ConsumerState<AssistantMessageWidget>
             _activeVersionIndex < widget.message.versions.length
         ? widget.message.versions[_activeVersionIndex].embeds
         : widget.message.embeds;
-    final embeds = normalizeEmbedList(rawEmbeds);
+    final embeds = [
+      for (final embed in normalizeEmbedList(rawEmbeds))
+        if (!isPluginDrawingPage(embed)) embed,
+    ];
     if (embeds.isEmpty) {
       return null;
     }

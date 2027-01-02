@@ -388,8 +388,9 @@ impl ChatStore {
     }
 
     /// Answer `target`'s words as stored (`messages.answerText`); where there
-    /// are none as one text (split around tool calls, or another backend's), as
-    /// the core copies them (`messages.copyText`). None where the daemon has
+    /// are none as one text (split around tool calls, or another backend's), or
+    /// the source of a plugin's drawing is in it, which only Edit takes, as the
+    /// core copies them (`messages.copyText`). None where the daemon has
     /// neither, and for the part Continue Response writes: the core's copy may
     /// be of the words before.
     pub fn stored_answer_text(&self, target: &str, cx: &mut Context<Self>) -> Task<Option<String>> {
@@ -402,9 +403,14 @@ impl ChatStore {
             message_id: target.to_string(),
         };
         let copy = self.copy_ref(target, &[], false);
+        let drawing = copy.as_ref().is_some_and(|copy| self.has_drawing(copy));
         cx.background_spawn(async move {
-            let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
-            let stored = stored.ok().and_then(|answer| answer.text);
+            let stored = if drawing {
+                None
+            } else {
+                let stored = rpc.call::<methods::MessagesAnswerText>(&answer).await;
+                stored.ok().and_then(|answer| answer.text)
+            };
             if stored.is_some() || continued {
                 return stored;
             }
@@ -435,6 +441,21 @@ impl ChatStore {
             version: version.map(|ix| ix as i64),
             with_thinking,
         })
+    }
+
+    /// Whether the one answer `copy` names has a plugin's drawing.
+    fn has_drawing(&self, copy: &MessageCopyRef) -> bool {
+        let of = copy.message_ids.first();
+        let Some(m) = self.messages().iter().find(|m| Some(&m.id) == of) else {
+            return false;
+        };
+        let version = copy.version.and_then(|ix| usize::try_from(ix).ok());
+        let blocks = match version.and_then(|ix| m.versions.get(ix)) {
+            Some(version) => &version.blocks,
+            None => &m.blocks,
+        };
+        let drawing = MessageBlockKind::PluginDrawing;
+        blocks.iter().any(|b| b.kind == drawing)
     }
 
     /// Answer `id`'s words as the core copies them, as [`Self::copy_ref`]
@@ -489,8 +510,8 @@ impl ChatStore {
     }
 
     /// What Auto-Copy takes of answer `id`, which just ended with `text`:
-    /// `text` as written, or what is drawn where it holds thinking or tool
-    /// work. One whose end was missed has only its stored copy left.
+    /// `text` as written, or what is drawn where it holds thinking, tool work
+    /// or the source of a plugin's drawing. One whose end was missed has only its stored copy left.
     pub fn finished_words(&self, id: &str, text: &str) -> String {
         let mut overlays = self.live.iter().chain(&self.companions);
         let messages = self.messages();
@@ -503,7 +524,10 @@ impl ChatStore {
         let blocks = live.or_else(stored).map_or(&[][..], Vec::as_slice);
         let sections = blocks.iter().any(|b| {
             use MessageBlockKind::*;
-            matches!(b.kind, Reasoning | ToolCalls | CodeInterpreter)
+            matches!(
+                b.kind,
+                Reasoning | ToolCalls | CodeInterpreter | PluginDrawing
+            )
         });
         if sections || blocks.is_empty() {
             words_of(text, blocks)

@@ -14,7 +14,9 @@ import 'package:conduit_markdown/conduit_markdown.dart'
         endsWithHermesQuestion,
         fencedCodeBlocks,
         fencedCodeLines,
-        readableHermesLines;
+        readableHermesLines,
+        spokenAroundPluginDrawings,
+        withoutPluginDrawings;
 
 /// Metadata key of what a Hermes agent thought on the way to its answer: a
 /// list of `{at, text}`, [at] being the place in the message's own text.
@@ -283,11 +285,34 @@ final RegExp _wordStart = RegExp(r"^['’]?[\p{L}\p{M}\p{N}_]", unicode: true);
 /// What an answer by [model] in chat [chatId] says, and nothing of what was
 /// thought: for a notification, Copy, a voice. Hermes's lines for its own app's
 /// widgets are readable ([readableHermesLines]) in its session, or in an answer
-/// of its in another chat.
+/// of its in another chat. The source of a plugin's drawing is none of them
+/// ([withoutPluginDrawings]).
 ///
 /// The message keeps what Hermes wrote, which is how a copy of it from the
 /// server is known again.
 String answerWordsAlone(
+  String text, {
+  required String? chatId,
+  required String? model,
+  bool streaming = false,
+}) => withoutPluginDrawings(
+  _readable(text, chatId: chatId, model: model, streaming: streaming),
+  streaming: streaming,
+);
+
+/// [answerWordsAlone] for a call: an answer that was cut off within a plugin's
+/// drawing ends before it.
+String answerWordsToSpeak(
+  String text, {
+  required String? chatId,
+  required String? model,
+  bool streaming = false,
+}) => spokenAroundPluginDrawings(
+  _readable(text, chatId: chatId, model: model, streaming: streaming),
+  streaming: streaming,
+);
+
+String _readable(
   String text, {
   required String? chatId,
   required String? model,
@@ -325,12 +350,7 @@ String answerWithThoughts(
 }) {
   final thoughts = hermesThoughtsOf(metadata);
   if (!shown || thoughts.isEmpty || !isAnswerOfHermes(chatId, model)) {
-    return answerWordsAlone(
-      text,
-      chatId: chatId,
-      model: model,
-      streaming: streaming,
-    );
+    return _readable(text, chatId: chatId, model: model, streaming: streaming);
   }
   final page = StringBuffer();
   void add(String part) {
@@ -387,37 +407,55 @@ final RegExp _leadingLines = RegExp(r'^\s*\n');
 /// [message] of chat [chatId], its text and its versions' as
 /// [answerWordsAlone] gives them; itself where that changes nothing.
 ChatMessage withWordsAlone(ChatMessage message, String? chatId) =>
-    _withAnswerText(message, chatId, shown: false);
+    _withAnswerText(
+      message,
+      (text, {model, metadata, streaming = false}) => answerWordsAlone(
+        text,
+        chatId: chatId,
+        model: model,
+        streaming: streaming,
+      ),
+    );
 
 /// The same as [answerWithThoughts] gives them.
 ChatMessage withThoughts(
   ChatMessage message,
   String? chatId, {
   required bool shown,
-}) => _withAnswerText(message, chatId, shown: shown);
+}) => _withAnswerText(
+  message,
+  // A version has no thoughts of its own.
+  (text, {model, metadata, streaming = false}) => answerWithThoughts(
+    text,
+    chatId: chatId,
+    model: model,
+    shown: shown,
+    metadata: metadata,
+    streaming: streaming,
+  ),
+);
 
 ChatMessage _withAnswerText(
   ChatMessage message,
-  String? chatId, {
-  required bool shown,
-}) {
+  String Function(
+    String text, {
+    String? model,
+    Map<String, dynamic>? metadata,
+    bool streaming,
+  })
+  as,
+) {
   if (message.role != 'assistant') return message;
-  final text = answerWithThoughts(
+  final text = as(
     message.content,
-    chatId: chatId,
     model: message.model,
-    shown: shown,
     metadata: message.metadata,
     streaming: message.isStreaming,
   );
   var changed = text != message.content;
   final versions = [
     for (final version in message.versions)
-      if (answerWordsAlone(
-            version.content,
-            chatId: chatId,
-            model: version.model ?? message.model,
-          )
+      if (as(version.content, model: version.model ?? message.model)
           case final text when text != version.content)
         version.copyWith(content: text)
       else

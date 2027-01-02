@@ -154,6 +154,25 @@ void main() {
     });
   });
 
+  test('goes later, too, where the device could not store that it is to go', () {
+    onFakeTime(() async {
+      await start();
+      client.refuses = true;
+      await sync();
+      await db.customStatement(
+        'CREATE TRIGGER full BEFORE UPDATE ON outbox_ops '
+        "BEGIN SELECT RAISE(ABORT, 'full'); END",
+      );
+      await sync();
+      check(client.createNoteCalls).equals(1);
+
+      await db.customStatement('DROP TRIGGER full');
+      client.refuses = false;
+      await sync();
+      check(await waiting()).isEmpty();
+    });
+  });
+
   test('of another account goes, too, though its place in the queue is that of '
       'one asked for before', () {
     onFakeTime(() async {

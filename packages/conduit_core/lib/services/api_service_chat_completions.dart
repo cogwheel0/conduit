@@ -231,7 +231,7 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     };
     var stopped = false;
     for (final id in answerIds) {
-      if (_sendsUnderWay.remove(id) ?? false) stopped = true;
+      if (_sendsUnderWay.remove(id)?.stopped ?? false) stopped = true;
     }
     bool stoppedOrReplaced() => stopped || !authSnapshotIsCurrent(sender);
     if (stoppedOrReplaced()) {
@@ -504,6 +504,11 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
         throw _refusedCompletion(status, refusal, viaTether: viaTether);
       }
       if (!shouldRetryWithLegacy && !shouldRetryWithoutClientModelFields) {
+        // A Stop while the refusal was read: a temporary chat's message could go out
+        // once more for it.
+        if (stopped && savedChatId.startsWith('local:')) {
+          throw ChatCompletionStopped(resp.requestOptions);
+        }
         return _recoverSavedReplyOrThrow(
           status: status,
           refusal: refusal,
@@ -1189,17 +1194,16 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   /// ([cancelStreamingMessage]) stays with it, and the request is never
   /// sent. A send that starts afresh forgets an earlier Stop (a regenerate
   /// keeps its answer's id); one that goes on ([adopt]: the outbox driving a
-  /// send admitted earlier) keeps it.
-  void beginSend(String messageId, {bool adopt = false}) {
-    if (adopt) {
-      _sendsUnderWay.putIfAbsent(messageId, () => false);
-    } else {
-      _sendsUnderWay[messageId] = false;
-    }
+  /// send admitted earlier) keeps it. What it returns is that send's own: a later
+  /// one for the same answer doesn't take its Stop back.
+  SendUnderWay beginSend(String messageId, {bool adopt = false}) {
+    final under = adopt ? _sendsUnderWay[messageId] : null;
+    return under ?? (_sendsUnderWay[messageId] = SendUnderWay());
   }
 
   /// Whether a Stop reached the send of [messageId] before its request.
-  bool sendStopped(String messageId) => _sendsUnderWay[messageId] ?? false;
+  bool sendStopped(String messageId) =>
+      _sendsUnderWay[messageId]?.stopped ?? false;
 
   /// Runs [stop], a stop of [chatId]'s tasks decided on a read of the tasks
   /// running there. Until it ends, a completion request for that chat
@@ -1221,16 +1225,19 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
     });
   }
 
-  /// The send of [messageId] ended before its request: its Stop goes too.
-  void endSend(String messageId) => _sendsUnderWay.remove(messageId);
+  /// The send of [messageId] ended before its request: its Stop goes too. With [only],
+  /// where no later send for that answer has begun.
+  void endSend(String messageId, {SendUnderWay? only}) {
+    if (only == null || identical(_sendsUnderWay[messageId], only)) {
+      _sendsUnderWay.remove(messageId);
+    }
+  }
 
   // Cancel an active streaming message by its messageId (client-side abort),
   // or the send of one still preparing ([beginSend]).
   void cancelStreamingMessage(String messageId) {
     try {
-      if (_sendsUnderWay.containsKey(messageId)) {
-        _sendsUnderWay[messageId] = true;
-      }
+      _sendsUnderWay[messageId]?.stopped = true;
       final action = _streamCancelActions.remove(messageId);
       if (action != null) {
         action();
@@ -1242,6 +1249,20 @@ mixin _ChatCompletionsApi on _ApiServiceBase {
   /// Called by streaming_helper when finishStreaming is invoked.
   void clearStreamCancelToken(String messageId) {
     _streamCancelActions.remove(messageId);
+  }
+}
+
+/// A send whose request hasn't gone out yet ([ApiService.beginSend]).
+final class SendUnderWay {
+  /// Whether a Stop has reached it.
+  bool stopped = false;
+
+  void requireNotStopped() {
+    if (stopped) {
+      throw ChatCompletionStopped(
+        RequestOptions(path: '/api/chat/completions'),
+      );
+    }
   }
 }
 

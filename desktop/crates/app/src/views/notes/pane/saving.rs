@@ -357,6 +357,7 @@ impl NotePane {
 
     pub fn leave(&mut self, cx: &mut Context<Self>) {
         self.leaving = true;
+        self.page_change = None;
         self.stop_enhancing(cx);
         // A pane whose save is still out stays alive a while after it is
         // left: its recording stops now, not when the pane goes.
@@ -364,7 +365,7 @@ impl NotePane {
         // Before dictation is told to stop: how that ends is still said.
         self.unsay_microphone(cx);
         if self.dictation.read(cx).is_active() {
-            self.dictation.update(cx, |d, cx| d.stop(cx));
+            self.dictation.update(cx, |d, cx| d.finish(cx));
         }
         if let Some(recorder) = &self.recorder {
             recorder.update(cx, |r, cx| r.stop(cx));

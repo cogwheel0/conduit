@@ -9534,6 +9534,14 @@
       }
     }
   },
+  "hermesWantedToShow": "Hermes chciał pokazać",
+  "@hermesWantedToShow": {
+    "description": "Heads the addresses and files, one under the other, that a Hermes agent wanted to show beside the chat in its own desktop app. Conduit doesn't open them by itself."
+  },
+  "hermesShownOnItsComputer": "Na komputerze, na którym działa Hermes, więc nie da się tego tu otworzyć",
+  "@hermesShownOnItsComputer": {
+    "description": "Under an address or a file that a Hermes agent wanted to show: it is on the computer Hermes runs on, not on this device. Beside it is a Copy button."
+  },
   "hermesDiffUnnamedFile": "Zmieniony plik",
   "@hermesDiffUnnamedFile": {
     "description": "Name shown for an edited file when Hermes did not say which file it was."
@@ -11413,6 +11421,10 @@
   "nativeChatPageSelectText": "Zaznacz tekst",
   "nativeChatPageFormula": "Wzór",
   "nativeChatPageDiagram": "Diagram",
+  "pluginDrawingNotShown": "Wtyczka utworzyła tu rysunek. Conduit nie może go wyświetlić.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
+  },
   "contextCompacted": "Kontekst skompaktowany",
   "compactingContext": "Kompaktowanie kontekstu…",
   "contextCompactionFailed": "Nie udało się skompaktować kontekstu",

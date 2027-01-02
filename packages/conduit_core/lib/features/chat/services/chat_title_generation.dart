@@ -1,5 +1,7 @@
 import 'package:conduit_core/utils/looped_chats.dart';
 import 'package:conduit_core/utils/persisted_message_content.dart';
+import 'package:conduit_markdown/conduit_markdown.dart'
+    show spokenAroundPluginDrawings;
 
 /// What Open WebUI's title task is asked for when the user generates a title
 /// for a saved chat: its messages and the model to ask.
@@ -12,7 +14,8 @@ typedef ChatTitleRequest = ({String model, List<Map<String, dynamic>> messages})
 /// (`generateTitleHandler` in `ChatItem.svelte`): the messages are the
 /// chat's current branch, each as the text of its output when it has any and
 /// its content otherwise, falling back to the flat `messages` list of a chat
-/// stored before the history tree. The model is [selectedModelId], the model
+/// stored before the history tree. The source of a plugin's drawing is left out,
+/// which would fill the request. The model is [selectedModelId], the model
 /// picked in the open chat, then the newest answer's model on that branch,
 /// then the chat's first model, each only when [isServerModel] accepts it: a
 /// turn answered by a Direct or Hermes model records an id the server does
@@ -54,7 +57,12 @@ ChatTitleRequest? chatTitleRequest(
   final messages = <Map<String, dynamic>>[
     for (final message in branch)
       if (message['role'] is String)
-        {'role': message['role'], 'content': _messageText(message)},
+        {
+          'role': message['role'],
+          'content': message['role'] == 'assistant'
+              ? spokenAroundPluginDrawings(_messageText(message))
+              : _messageText(message),
+        },
   ];
   if (messages.isEmpty) return null;
 

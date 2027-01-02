@@ -146,6 +146,7 @@ fn stand_in(id: &str, role: &str, timestamp_ms: i64) -> Option<ChatMessageDto> {
 /// What is known of an answer by its name: what can be done with it, the stored copy says.
 fn named(display_name: Option<String>) -> AnswerPresentationDto {
     AnswerPresentationDto {
+        question: None,
         display_name,
         matched_model_id: None,
         can_regenerate: false,

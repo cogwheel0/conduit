@@ -36,8 +36,16 @@ impl SidebarView {
     /// Opens the project that holds `session`, where that is known already
     /// (else [`Self::follow_hermes_place`] does). `false` where the list isn't by project.
     pub(super) fn open_hermes_project_of(&mut self, session: &str, cx: &mut Context<Self>) -> bool {
+        let navigation = self.stores.navigation.read(cx);
+        let is_open = matches!(
+            navigation.selected_item(),
+            Some(AreaItem::HermesSession(id)) if id == session
+        );
         // Opened again, it is looked for again, where its place isn't known just now.
-        self.hermes_opened_for = None;
+        // Another's row can be wanted over it, to be renamed.
+        if is_open {
+            self.hermes_opened_for = None;
+        }
         let areas = self.stores.areas.read(cx);
         let Some(projects) = areas.hermes.as_ref().and_then(|h| h.projects.as_ref()) else {
             return false;
@@ -50,7 +58,9 @@ impl SidebarView {
             self.stores.sections.update(cx, |s, cx| {
                 s.set_project_closed(&connection, id.as_deref(), false, cx)
             });
-            self.hermes_opened_for = Some((session.to_string(), id));
+            if is_open {
+                self.hermes_opened_for = Some((session.to_string(), id));
+            }
         }
         true
     }

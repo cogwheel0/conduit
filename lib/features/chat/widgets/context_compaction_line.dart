@@ -11,10 +11,11 @@ import '../../../shared/widgets/assistant_detail_header.dart';
 import '../../../shared/widgets/platform_ui/platform_ui.dart'
     show AdaptiveSelectionArea;
 import '../../../shared/widgets/quiet_disclosure_line.dart';
+import 'plugin_drawing_line.dart';
 
 /// The [pieces] of answer [answerId]: each stretch of its text as [text] draws
-/// it, with the lines for the compactions between them. A line stays open or
-/// closed as it is while others come and go.
+/// it, with the lines for the compactions and for a plugin's drawings between
+/// them. A line stays open or closed as it is while others come and go.
 List<Widget> answerPieces(
   List<AnswerPiece> pieces, {
   required String answerId,
@@ -27,8 +28,10 @@ List<Widget> answerPieces(
         padding: const EdgeInsets.only(top: Spacing.sm, bottom: Spacing.xs),
         child: ContextCompactionLine.inAnswer(compaction),
       )
+    else if (piece.text case final words?)
+      RepaintBoundary(child: text(words, index))
     else
-      RepaintBoundary(child: text(piece.text!, index)),
+      PluginDrawingLine(key: ValueKey((answerId, 'drawing', index))),
 ];
 
 /// Where Open WebUI's server put a summary in place of the chat's older

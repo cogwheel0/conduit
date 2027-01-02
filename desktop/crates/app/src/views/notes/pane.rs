@@ -263,6 +263,8 @@ pub struct NotePane {
     /// refresh, an upload or a file taken out) applies only while no other
     /// page was asked for since.
     page_asked: u64,
+    /// Another page was asked for, and waits for a dictation's last words.
+    page_change: Option<Task<()>>,
     /// Another page is being read over the one shown: the shown one takes
     /// no typing and no refresh until the asked page's answer is in.
     page_loading: bool,
@@ -458,6 +460,7 @@ impl NotePane {
             person,
             held_for_account: false,
             page_asked: 0,
+            page_change: None,
             page_loading: false,
             saving_rev: None,
             save_again: false,
@@ -936,13 +939,15 @@ impl NotePane {
             return;
         }
         if self.dictation.read(cx).is_active() {
-            self.dictation.update(cx, |d, cx| d.stop(cx));
+            self.dictation.update(cx, |d, cx| d.finish(cx));
         }
         // A dictation's last words go on the page they were said on: the
-        // page changes once they are in (3 s at most), and saved.
+        // page changes once they are in (3 s at most), and saved. Not where the note
+        // is left before that: nobody waits for the page then, and the words may come
+        // whenever they are ready.
         let ended = self.run_ended();
         let timer = cx.background_executor().timer(RUN_END_WAIT);
-        cx.spawn_in(window, async move |this, cx| {
+        self.page_change = Some(cx.spawn_in(window, async move |this, cx| {
             let _ = futures::future::select(ended, Box::pin(timer)).await;
             let Ok(flushed) = this.update(cx, |this, cx| {
                 this.end_run();
@@ -958,8 +963,7 @@ impl NotePane {
                 }
                 this.open_page(Some(page), window, cx);
             });
-        })
-        .detach();
+        }));
     }
 
     /// Whether another account than the note's is in charge: it is told nothing.

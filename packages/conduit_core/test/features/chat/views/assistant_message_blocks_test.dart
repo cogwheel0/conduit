@@ -135,6 +135,7 @@ void main() {
         AssistantSourcesBlock() => 'sources',
         AssistantFollowUpsBlock() => 'followUps',
         AssistantCompactionBlock(:final stage) => 'compaction:${stage.name}',
+        AssistantPluginDrawingBlock() => 'pluginDrawing',
       },
   ].join(' ');
 

@@ -171,7 +171,7 @@ import 'package:conduit_core/providers/account_change_chats.dart'
     show ChatOwner;
 import 'package:conduit_core/utils/unicode_prefix.dart';
 import 'package:conduit_markdown/conduit_markdown.dart'
-    show anyDetailsBlocks, withoutBlocks;
+    show anyDetailsBlocks, spokenAroundPluginDrawings, withoutBlocks;
 import 'package:conduit_protocol/conduit_protocol.dart';
 import 'package:riverpod/misc.dart' show ProviderListenable;
 import 'package:riverpod/riverpod.dart';
@@ -1953,7 +1953,7 @@ final class ChatsService {
               preview: _preview(
                 row.role == 'user'
                     ? shownQuestionText(row.content)
-                    : row.content,
+                    : spokenAroundPluginDrawings(row.content),
               ),
               // Stored as Open WebUI sends it, in seconds.
               timestampMs: row.createdAt * 1000,
@@ -3352,6 +3352,7 @@ final class ChatsService {
     final shown =
         answeredBy != null ||
         hermesThoughtsShown(_container.read(hermesApiServiceProvider), chatId);
+    final latestWritten = messages.lastOrNull?.content;
     messages = [
       for (final message in shownAnswers(
         messages,
@@ -3444,6 +3445,8 @@ final class ChatsService {
       includesLatest: includesLatest,
       answering: answering || (turns?.isRunning(chatId) ?? false),
       mergeTarget: turns?.mergeTarget(chatId),
+      chatId: chatId,
+      latestWritten: latestWritten,
       chatModel: conversation?.model,
     );
     final places = _answerPlaces(

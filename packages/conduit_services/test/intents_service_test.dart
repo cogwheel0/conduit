@@ -255,7 +255,8 @@ void main() {
                   const TurnDelta(
                     chatId: 'c1',
                     messageId: 'a1',
-                    text: 'Still ',
+                    // And nothing of a drawing that is half there.
+                    text: 'Still\n\n@@@VIZ-START\n<svg>',
                   ),
                 ),
               ],

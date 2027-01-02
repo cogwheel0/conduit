@@ -81,7 +81,7 @@ extension _NoteCopies on _NoteEditorPageState {
     final page = _pageId;
     if (db == null || id == null || !_isOpenHere) return;
     bool rests() => _rest == null && !_persistence.dirty && !_isSaving;
-    if (!rests()) return _wroteNow();
+    if (!rests()) return _wroteNow(forWork: _restsForWork);
     try {
       final note = await readLocalNote(db, id);
       final copy = await db.notesDao.conflictCopyOf(id);

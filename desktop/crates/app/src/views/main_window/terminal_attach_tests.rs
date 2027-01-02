@@ -12,7 +12,7 @@ use crate::stores::rpc::fake::FakeDaemon;
 fn window<'a>(
     daemon: &FakeDaemon,
     cx: &'a mut TestAppContext,
-) -> (Stores, &'a mut VisualTestContext) {
+) -> (Stores, Entity<MainWindow>, &'a mut VisualTestContext) {
     daemon.returns::<methods::TerminalServers>(
         serde_json::from_value(json!({
             "servers": [{"id": "box", "name": "Workbench", "kind": "system"}],
@@ -26,8 +26,42 @@ fn window<'a>(
         }))
         .unwrap(),
     );
-    let (stores, _, vcx) = super::chat_menu_tests::bench(daemon, cx);
-    (stores, vcx)
+    super::chat_menu_tests::bench(daemon, cx)
+}
+
+/// The server menu in the toolbar opens another server, whatever had the keyboard, with
+/// the console shown and with the files.
+#[gpui_kit::test]
+fn the_server_menu_is_heard_from_the_sidebar(cx: &mut TestAppContext) {
+    use crate::stores::navigation::Selection;
+    use crate::views::terminal::pane::{Mode, SwitchServer};
+    for mode in [Mode::Console, Mode::Files] {
+        let daemon = FakeDaemon::new();
+        let (stores, view, vcx) = window(&daemon, cx);
+        stores.navigation.update(vcx, |n, cx| {
+            n.open_item(AreaItem::Terminal("box".into()), cx)
+        });
+        vcx.run_until_parked();
+        let area = view.read_with(vcx, |v, _| v.area_pane.clone());
+        let pane = area.update_in(vcx, |a, window, cx| a.terminal("box", window, cx));
+        pane.update_in(vcx, |p, window, cx| p.set_mode(mode, window, cx));
+        vcx.update(|window, _| window.activate_window());
+        vcx.run_until_parked();
+        let pick = SwitchServer("barn".into());
+        view.update_in(vcx, |v, window, cx| window.focus(&v.focus, cx));
+        vcx.run_until_parked();
+        assert!(!vcx.update(|window, cx| window.is_action_available(&pick, cx)));
+        let title = vcx.debug_bounds("title-block").expect("the title");
+        vcx.simulate_click(title.center(), gpui_kit::Modifiers::none());
+        vcx.run_until_parked();
+        vcx.dispatch_action(pick);
+        vcx.run_until_parked();
+        let shown = stores
+            .navigation
+            .read_with(vcx, |n, _| n.selection().clone());
+        let barn = Selection::Area(AreaItem::Terminal("barn".into()));
+        assert_eq!(shown, barn, "{mode:?}");
+    }
 }
 
 /// `params` as sent, with what is null left out.
@@ -41,7 +75,7 @@ fn sent(params: &Value) -> Value {
 #[gpui_kit::test]
 fn the_terminals_page_attaches_outside_any_chat(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
-    let (stores, vcx) = window(&daemon, cx);
+    let (stores, _, vcx) = window(&daemon, cx);
     stores.navigation.update(vcx, |n, cx| {
         n.open_item(AreaItem::Terminal("box".into()), cx)
     });
@@ -61,7 +95,7 @@ fn the_terminals_page_attaches_outside_any_chat(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_file_shown_in_a_chat_attaches_in_that_chat(cx: &mut TestAppContext) {
     let daemon = FakeDaemon::new();
-    let (stores, vcx) = window(&daemon, cx);
+    let (stores, _, vcx) = window(&daemon, cx);
     for path in ["/home/demo/tides.txt", "/home/demo/pier.txt"] {
         let request = serde_json::from_value(json!({
             "chatId": "chat-lighthouse", "path": path, "modelId": "nova",

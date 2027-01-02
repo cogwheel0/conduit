@@ -44,6 +44,11 @@ impl RowView {
         }
     }
 
+    /// An answer that asks something a button can answer.
+    pub fn asks(&self, cx: &App) -> bool {
+        matches!(self, Self::Assistant(row) if row.read(cx).asks())
+    }
+
     /// Updates the row; false when it is the wrong kind for `item`.
     pub fn set(&self, item: RowItem, flags: RowFlags, cx: &mut App) -> bool {
         match (self, item.role) {

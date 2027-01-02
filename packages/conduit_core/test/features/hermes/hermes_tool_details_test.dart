@@ -147,6 +147,12 @@ void main() {
       ).equals('tool_call');
     }
     check(
+      because: 'whether it failed goes by the tool reached',
+      read([
+        (call(['terminal']), {'tool_name': 'terminal', 'content': '{"exit_code": 2}'}),
+      ]).single.items.last.title,
+    ).equals('Error');
+    check(
       because: 'what was asked for cut off',
       read([('{"calls": [{"na', {'tool_name': 'tide_table'})])
           .single

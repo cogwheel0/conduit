@@ -11578,6 +11578,14 @@
       }
     }
   },
+  "hermesWantedToShow": "Hermes wanted to show",
+  "@hermesWantedToShow": {
+    "description": "Heads the addresses and files, one under the other, that a Hermes agent wanted to show beside the chat in its own desktop app. Conduit doesn't open them by itself."
+  },
+  "hermesShownOnItsComputer": "On Hermes's computer, so it can't be opened here",
+  "@hermesShownOnItsComputer": {
+    "description": "Under an address or a file that a Hermes agent wanted to show: it is on the computer Hermes runs on, not on this device. Beside it is a Copy button."
+  },
   "hermesDiffUnnamedFile": "Changed file",
   "@hermesDiffUnnamedFile": {
     "description": "Name shown for an edited file when Hermes did not say which file it was."
@@ -14734,6 +14742,10 @@
   "nativeChatPageDiagram": "Diagram",
   "@nativeChatPageDiagram": {
     "description": "Label of a box on the native iPhone chat page that shows a diagram's source (Mermaid text the model wrote) because the page cannot draw diagrams yet; a button beside it opens the app's usual chat page, which draws it."
+  },
+  "pluginDrawingNotShown": "A plugin made a drawing here. Conduit can't show it.",
+  "@pluginDrawingNotShown": {
+    "description": "Line in an answer, in place of a drawing that a plugin on the Open WebUI server (Inline Visualizer) draws in the web client only. A button named videoOpenInBrowser under it opens the chat in the browser, where there is one."
   },
   "contextCompacted": "Context compacted",
   "@contextCompacted": {

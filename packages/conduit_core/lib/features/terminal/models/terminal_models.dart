@@ -211,10 +211,17 @@ String terminalProxySessionId(String value) {
 /// it connects to itself, which may be none.
 final class HalfReadTerminalServers
     extends UnmodifiableListView<TerminalServerInfo> {
-  HalfReadTerminalServers(super.source, this.failure);
+  HalfReadTerminalServers(
+    super.source,
+    this.failure, {
+    this.error = 'terminals unread',
+  });
 
   /// Where the other half failed.
   final StackTrace failure;
+
+  /// What it failed with.
+  final Object error;
 }
 
 class TerminalFileEntry {

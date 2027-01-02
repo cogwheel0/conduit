@@ -1,6 +1,6 @@
 //! Whether an answer's row still waits, and whether its suggestions show.
 
-use conduit_protocol::MessageBlockKind;
+use conduit_protocol::{AnswerQuestionDto, MessageBlockKind};
 
 use super::{RowFlags, RowItem};
 use crate::stores::chat::shows;
@@ -26,16 +26,28 @@ pub(super) fn nothing_to_show(
     })
 }
 
-/// Whether the suggestions of `item` show (the core's
+/// What stands under the last answer to be pressed, each sending its words alone.
+#[derive(Clone)]
+pub(super) enum Offered {
+    Suggestions(Vec<String>),
+    /// The answers to what it asks.
+    Answers(AnswerQuestionDto),
+}
+
+/// Whether what is offered under `item` shows (the core's
 /// `assistantFollowUpsView`): under the last answer, once it is finished and
 /// its footer is up. No room is made where none are offered.
 pub(super) fn offers_follow_ups(item: &RowItem, footer_up: bool) -> bool {
     item.last_answer && !item.streaming && footer_up
 }
 
-/// The suggestions `item` stored, where the chat takes a message.
-pub(super) fn follow_ups_of(item: &RowItem, flags: &RowFlags) -> Option<Vec<String>> {
+/// The answers to what `item` asks, unless a message that waits answers it, or the
+/// suggestions it stored, where the chat takes a message.
+pub(super) fn offered_by(item: &RowItem, flags: &RowFlags) -> Option<Offered> {
+    if let Some(question) = (item.question.clone()).filter(|_| flags.can_follow_up) {
+        return (!flags.message_waits).then_some(Offered::Answers(question));
+    }
     let block = |b: &&conduit_protocol::MessageBlockDto| b.kind == MessageBlockKind::FollowUps;
     let stored = item.blocks.iter().find(block)?.follow_ups.clone()?;
-    (flags.can_follow_up && !stored.is_empty()).then_some(stored)
+    (flags.can_follow_up && !stored.is_empty()).then_some(Offered::Suggestions(stored))
 }
