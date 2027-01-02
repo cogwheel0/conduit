@@ -388,6 +388,20 @@ void main() {
           .not((it) => it.equals(_FakeAndroidAudioManagerChannel.speakerId));
     });
 
+    test('a device that is asked about until the call is over moves nothing', () async {
+      final asked = audioManager.devicesGate = Completer<void>();
+      final heard = coordinator.handleAudioDevicesChangedForTesting({
+        _outputDevice(AudioDeviceType.builtInSpeaker),
+      });
+      await coordinator.deactivate();
+      check(audioManager.communicationDeviceId).isNull();
+
+      asked.complete();
+      await heard;
+      check(audioManager.communicationDeviceId).isNull();
+      check(audioManager.mode).equals(0);
+    });
+
     test('reports the route it reads back on every configure pass', () async {
       check(await coordinator.setSpeakerphoneEnabled(true)).isTrue();
       await pumpEventQueue();
@@ -860,6 +874,9 @@ class _FakeAndroidAudioManagerChannel {
   bool hasLeAudioHeadset = false;
   static const int leAudioHeadsetId = 26;
 
+  /// While set, the devices there are are told only after it.
+  Completer<void>? devicesGate;
+
   /// When false, the platform accepts every loudspeaker request but leaves the
   /// call on the earpiece, which is what the report in issue #716 describes.
   bool honourLoudspeaker = true;
@@ -908,6 +925,7 @@ class _FakeAndroidAudioManagerChannel {
         await setModeGate?.future;
         mode = call.arguments as bool ? 3 : 0;
       case 'communicationDeviceTypes':
+        await devicesGate?.future;
         return devices;
       case 'communicationDeviceType':
         return telecomDeviceId ?? communicationDeviceId;

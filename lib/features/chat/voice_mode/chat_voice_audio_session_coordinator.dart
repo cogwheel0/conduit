@@ -691,11 +691,16 @@ class ChatVoiceAudioSessionCoordinator implements VoiceAudioSessionPort {
       // The call is over. The hardware no longer gets a vote.
       return;
     }
+    final generation = _callGeneration;
     final event = ++_deviceEvents;
     final attached =
         devices.any(_isPlayableAccessory) || await _hasLeAudioHeadset();
-    // What came meanwhile knows better.
-    if (_routeChangesStopped || event != _deviceEvents) return;
+    // What came meanwhile knows better, and the call can be over by now.
+    if (_routeChangesStopped ||
+        generation != _callGeneration ||
+        event != _deviceEvents) {
+      return;
+    }
     if (_manualRouteHeld) {
       // Someone pressed the speaker button, so the hardware no longer gets a
       // vote. It can still have moved the call, though.
