@@ -949,7 +949,8 @@ class ConduitInput extends StatelessWidget {
             obscureText: obscureText,
             enabled: enabled,
             readOnly: readOnly,
-            maxLines: wraps ? 3 : maxLines,
+            // The longest hint, Stop's in Chat Settings, takes five.
+            maxLines: wraps ? 6 : maxLines,
             minLines: wraps ? 1 : minLines,
             // Still one line of text: Return ends it.
             keyboardType: wraps

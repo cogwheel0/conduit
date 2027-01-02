@@ -43,6 +43,19 @@ void main() {
     );
   });
 
+  test('a large placeholder begins where its next line does', () {
+    for (final placeholder in ['Ask Conduit', '\u2009Ask Conduit']) {
+      expect(
+        placeholderClearOfCaret(
+          placeholder,
+          platform: TargetPlatform.iOS,
+          textScaler: const TextScaler.linear(2),
+        ),
+        'Ask Conduit',
+      );
+    }
+  });
+
   testWidgets('shared iOS text fields use the caret-clear placeholder', (
     tester,
   ) async {

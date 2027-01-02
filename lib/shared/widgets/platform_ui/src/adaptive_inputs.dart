@@ -136,6 +136,7 @@ class AdaptiveTextField extends StatelessWidget {
       placeholder: maybePlaceholderClearOfCaret(
         placeholder ?? decoration?.hintText,
         textAlign: textAlign,
+        textScaler: MediaQuery.textScalerOf(context),
       ),
       keyboardType: keyboardType,
       textInputAction: textInputAction,
@@ -430,6 +431,7 @@ class _AdaptiveTextFormFieldState extends State<AdaptiveTextFormField> {
             placeholder: maybePlaceholderClearOfCaret(
               widget.placeholder ?? widget.decoration?.hintText,
               textAlign: widget.textAlign,
+              textScaler: MediaQuery.textScalerOf(context),
             ),
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,

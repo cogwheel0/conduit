@@ -123,6 +123,7 @@ void main() {
     'at a large text size a hint is shown whole, and the field still takes '
     'one line',
     (tester) async {
+      // Five lines in the test font.
       const hint = 'Dein Standard (durch Kommas getrennt)';
       String? typed;
       String? submitted;
@@ -134,7 +135,7 @@ void main() {
             child: Scaffold(
               body: SingleChildScrollView(
                 child: SizedBox(
-                  width: 760,
+                  width: 620,
                   child: ConduitInput(
                     hint: hint,
                     onChanged: (value) => typed = value,
@@ -153,7 +154,8 @@ void main() {
         ),
       );
       expect(shown.didExceedMaxLines, isFalse);
-      expect(shown.size.width, lessThanOrEqualTo(760));
+      expect(shown.size.height, greaterThan(3.5 * 16 * 3.1));
+      expect(shown.size.width, lessThanOrEqualTo(620));
       final field = tester.getRect(find.byType(AdaptiveTextField));
       final hintBox = tester.getRect(find.textContaining(hint));
       expect(hintBox.top, greaterThanOrEqualTo(field.top));
