@@ -27,6 +27,7 @@ mod fence;
 mod found;
 pub mod held_page;
 pub mod hermes_blocks;
+mod hermes_shown;
 pub mod hermes_work;
 pub mod inline_web;
 pub mod lazy_chunk;
