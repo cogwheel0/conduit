@@ -59,6 +59,8 @@ extension _NoteCopies on _NoteEditorPageState {
         !_persistence.writeRefused &&
         !_persistence.pageMissing;
     if (db == null || id == null || !follows()) return;
+    // The model's work can have ended while this save, or a file's removal, ran.
+    if (_restsForWork && !_busy) _endRest();
     try {
       final (row, copy) = await db.notesDao.getNoteWithCopy(id);
       // One that is gone is followed where the store says so.

@@ -2910,6 +2910,7 @@ class _NoteEditorPageState extends ConsumerState<NoteEditorPage>
       }
     } finally {
       _removingFile = false;
+      if (mounted && _awaitsRest) unawaited(_followStored());
     }
   }
 
