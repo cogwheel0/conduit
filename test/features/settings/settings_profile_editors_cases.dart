@@ -6,11 +6,12 @@ void _profileEditors() {
     Future<_Rig> open(
       WidgetTester tester, {
       AccountMetadata? fresh,
+      AccountMetadata? cached,
       String row = 'profile-name',
     }) async {
       final rig = await _pump(
         tester,
-        cached: _profile('Old'),
+        cached: cached ?? _profile('Old'),
         fresh: fresh,
         home: Scaffold(
           body: Consumer(
@@ -174,6 +175,81 @@ void _profileEditors() {
       check(rig.profile.savedNames).deepEquals(['Grace', 'Grace', 'Grace']);
       await tester.pump(const Duration(seconds: 12));
       await tester.pumpAndSettle();
+    });
+
+    /// Opens the editor behind the row and takes each of [taps] in it.
+    Future<void> into(WidgetTester tester, List<String> taps) async {
+      await tester.tap(find.text('Name'));
+      await tester.pumpAndSettle();
+      for (final tap in taps) {
+        await tester.ensureVisible(find.text(tap));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(tap));
+        await tester.pumpAndSettle();
+      }
+    }
+
+    testWidgets('a date of birth whose removal was refused can be removed once '
+        'more', (tester) async {
+      final rig = await open(
+        tester,
+        row: 'profile-details',
+        cached: const AccountProfileChange(
+          dateOfBirth: '1990-01-01',
+        ).on(_profile('Old')),
+      );
+      rig.profile.refused = const AccountProfileChange(dateOfBirth: '');
+
+      await into(tester, [_l10n.birthDateLabel, _l10n.clear]);
+      await tester.pump(const Duration(seconds: 5));
+
+      check(rig.profile.sent.map((it) => it.dateOfBirth)).deepEquals(['']);
+    });
+
+    for (final (row, refused, taps, said) in [
+      (
+        'profile-name',
+        const AccountProfileChange(name: 'Grace'),
+        <String>[],
+        _l10n.nameRequired,
+      ),
+      (
+        'profile-details',
+        const AccountProfileChange(gender: 'heron'),
+        [_l10n.genderLabel, _l10n.genderCustom],
+        _l10n.customGenderRequired,
+      ),
+    ]) {
+      testWidgets('$row emptied, which is not taken, leaves the refused words for '
+          'its editor', (tester) async {
+        final rig = await open(tester, row: row);
+        rig.profile.refused = refused;
+
+        await into(tester, taps);
+        await tester.enterText(find.byType(EditableText), ' ');
+        await tester.tap(find.text(_l10n.save));
+        await tester.pumpAndSettle();
+        check(find.text(said).evaluate()).length.equals(1);
+        await tester.pump(const Duration(seconds: 5));
+
+        check(rig.profile.sent).isEmpty();
+        final left = rig.profile.refused;
+        check((left?.name, left?.gender)).equals((refused.name, refused.gender));
+      });
+    }
+
+    testWidgets('an emptied About is saved as none', (tester) async {
+      final rig = await open(
+        tester,
+        row: 'profile-about',
+        cached: const AccountProfileChange(
+          bio: 'Counts herons.',
+        ).on(_profile('Old')),
+      );
+      await into(tester, const []);
+      await tester.enterText(find.byType(EditableText), '');
+      await save(tester);
+      check(rig.profile.sent.map((it) => it.bio)).deepEquals(['']);
     });
 
     testWidgets('a name changed elsewhere while its editor is open stays when '

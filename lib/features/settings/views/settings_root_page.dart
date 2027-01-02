@@ -247,6 +247,12 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
                 orElse: () => authUser,
               );
     final api = ref.watch(apiServiceProvider);
+    final sent = ref.watch(accountPhotoOnItsWayProvider);
+    final photo =
+        sent != null &&
+            sent.$1 == ref.read(accountProfileProvider.notifier).session
+        ? sent.$2
+        : deriveUserProfileImage(user);
     // A pushed page can be opened before this frame registers it, so the
     // pages are registered as the account changes, after the frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -283,10 +289,9 @@ class _SettingsRootPageState extends ConsumerState<SettingsRootPage> {
               kind: card.kind,
               title: card.title,
               avatarUrl:
-                  user == null ||
-                      isDefaultProfileImageUrl(deriveUserProfileImage(user))
+                  user == null || isDefaultProfileImageUrl(photo)
                   ? null
-                  : resolveUserAvatarUrlForUser(api, user),
+                  : resolveUserProfileImageUrl(api, photo),
             )
           : null,
     );

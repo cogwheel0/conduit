@@ -287,7 +287,8 @@ class ThemedDialogs {
   /// On iOS uses [AdaptiveAlertDialog.inputShow] for native chrome.
   /// On Android renders a fully themed [AlertDialog] with [TextField].
   ///
-  /// Null for [initialValue] left as it was, unless it [takesUnchanged].
+  /// Null for [initialValue] left as it was, unless it [takesUnchanged], and for no
+  /// words at all, unless it [takesEmpty].
   static Future<String?> promptTextInput(
     BuildContext context, {
     required String title,
@@ -300,10 +301,11 @@ class ThemedDialogs {
     TextCapitalization textCapitalization = TextCapitalization.sentences,
     int? maxLength,
     bool takesUnchanged = false,
+    bool takesEmpty = false,
   }) async {
     String? entered(String text) {
       final trimmed = text.trim();
-      if (trimmed.isEmpty) return null;
+      if (trimmed.isEmpty && !takesEmpty) return null;
       return !takesUnchanged && trimmed == initialValue?.trim()
           ? null
           : trimmed;
