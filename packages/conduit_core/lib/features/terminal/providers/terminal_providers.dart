@@ -74,26 +74,30 @@ class TerminalsChanged extends Notifier<int> {
 /// ([TerminalListStanding.cameBack]), whoever read them.
 ///
 /// A list that failed as a whole is tried again by Riverpod, at the same pace: what
-/// that reads is as good here, and the server is asked once.
+/// that reads is as good here, and the server is asked once: a try that comes after it
+/// ends as it did, and one that comes before waits for it a little.
 final terminalListReadAgainProvider = FutureProvider<Object?>((ref) async {
   final service = ref.watch(terminalServiceProvider);
   if (service == null) return null;
   final standing = TerminalListStanding.of(service);
   ref.onDispose(standing.changes.listen((_) => ref.invalidateSelf()).cancel);
-  // The read that failed is the first try: the next one waits as any does.
   if (standing.failure case final failure?) {
-    if (failure.isNew) {
-      failure.isNew = false;
-      failure.rethrowIt();
+    // Read since the last try, or for the first time: that was this one.
+    if (!identical(standing.told, failure)) {
+      (standing.told = failure).rethrowIt();
     }
     if (!failure.half && standing.underWay == null) {
       await Future<void>.delayed(_listTriesWithin);
       if (!ref.mounted) return null;
     }
-    if (identical(standing.failure, failure)) {
-      await (standing.underWay ?? service.getAvailableServers());
+    try {
+      if (identical(standing.failure, failure)) {
+        await (standing.underWay ?? service.getAvailableServers());
+      }
+      standing.failure?.rethrowIt();
+    } finally {
+      standing.told = standing.failure;
     }
-    standing.failure?.rethrowIt();
   }
   return standing.cameBack;
 });
