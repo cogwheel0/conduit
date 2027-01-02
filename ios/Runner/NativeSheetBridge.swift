@@ -55,49 +55,6 @@ func applyNativeAvatarImage(
     initialsLabel.isHidden = true
 }
 
-private struct NativeSheetProfile {
-    let displayName: String
-    let email: String
-    let initials: String
-    let avatarUrl: String?
-    let avatarData: Data?
-    let avatarIsTemplate: Bool
-    let avatarHeaders: [String: String]
-    let bio: String
-    let gender: String
-    let dateOfBirth: String?
-    let savedProfileImageUrl: String?
-    /// What was typed in an editor and the server refused: it starts from that.
-    var refusedName: String?
-    var refusedBio: String?
-    var refusedGender: String?
-    var refusedDateOfBirth: String?
-}
-
-private extension NativeSheetProfile {
-    init(payload profilePayload: [String: Any]) {
-        self.init(
-            displayName: (profilePayload["displayName"] as? String)
-                ?? nativeLocalized("native.user", "User"),
-            email: (profilePayload["email"] as? String)
-                ?? nativeLocalized("native.noEmail", "No email"),
-            initials: (profilePayload["initials"] as? String) ?? "U",
-            avatarUrl: profilePayload["avatarUrl"] as? String,
-            avatarData: (profilePayload["avatarBytes"] as? FlutterStandardTypedData)?.data,
-            avatarIsTemplate: (profilePayload["avatarIsTemplate"] as? Bool) ?? false,
-            avatarHeaders: (profilePayload["avatarHeaders"] as? [String: String]) ?? [:],
-            bio: (profilePayload["bio"] as? String) ?? "",
-            gender: (profilePayload["gender"] as? String) ?? "",
-            dateOfBirth: profilePayload["dateOfBirth"] as? String,
-            savedProfileImageUrl: profilePayload["profileImageUrl"] as? String,
-            refusedName: profilePayload["refusedName"] as? String,
-            refusedBio: profilePayload["refusedBio"] as? String,
-            refusedGender: profilePayload["refusedGender"] as? String,
-            refusedDateOfBirth: profilePayload["refusedDateOfBirth"] as? String
-        )
-    }
-}
-
 private struct NativeEditProfileSheetCopy {
     let title: String
     let saveLabel: String

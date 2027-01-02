@@ -146,6 +146,47 @@ void _profileEditors() {
       },
     );
 
+    testWidgets('refused while its editor is open again, a name is sent once '
+        'more as it stands there, or let go of', (tester) async {
+      final rig = await open(tester);
+      Future<void> refusedWhileOpen() async {
+        final gate = rig.profile.saveGate = Completer<void>();
+        await rename(tester, 'Grace');
+        await tester.tap(find.text(_l10n.save));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Name'));
+        await tester.pumpAndSettle();
+        gate.completeError(StateError('offline'));
+        rig.profile.saveGate = null;
+        await tester.pump(const Duration(seconds: 12));
+        await tester.pumpAndSettle();
+        check(rig.profile.refused?.name).equals('Grace');
+      }
+
+      await refusedWhileOpen();
+      await tester.tap(find.text(_l10n.cancel));
+      await tester.pumpAndSettle();
+      check(rig.profile.refused).isNull();
+      check(rig.profile.savedNames).deepEquals(['Grace']);
+
+      await refusedWhileOpen();
+      await save(tester);
+      check(rig.profile.savedNames).deepEquals(['Grace', 'Grace', 'Grace']);
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a name changed elsewhere while its editor is open stays when '
+        'that is saved as it was', (tester) async {
+      final fresh = _profile('Old', name: 'Eve');
+      final rig = await open(tester, fresh: fresh);
+      await tester.tap(find.text('Name'));
+      await tester.pumpAndSettle();
+      await rig.container.read(accountProfileProvider.notifier).refresh();
+      await save(tester);
+      check(rig.profile.savedNames).isEmpty();
+    });
+
     testWidgets("a save that lands after another account took over is not "
         "put on that account's page", (tester) async {
       final rig = await open(tester);

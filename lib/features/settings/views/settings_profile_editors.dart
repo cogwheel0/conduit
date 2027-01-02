@@ -56,8 +56,7 @@ Future<void> editSettingsProfileField(
   }
   final surface = ref.read(settingsSurfaceProvider);
   // Words the server refused are in their editor again.
-  final refused = profiles.refused;
-  final typed = refused?.on(profile) ?? profile;
+  final typed = profiles.refused?.on(profile) ?? profile;
   final edit = switch (rowId) {
     'profile-name' => _editName(context, l10n, typed),
     'profile-about' => _editAbout(context, l10n, typed),
@@ -66,9 +65,17 @@ Future<void> editSettingsProfileField(
     _ => Future<AccountProfileChange?>.value(),
   };
   final change = await edit;
-  if (change == null || !_differs(change, profile)) {
-    // Left, or typed back to what the server has: they are let go of.
-    if (refused != null && session == profiles.session) {
+  // What it opened with may have been on its way and refused since. A photo is picked
+  // anew each time.
+  final again =
+      change != null &&
+      context.mounted &&
+      session == profiles.session &&
+      (change.profileImageUrl != null || _inBoth(change, profiles.refused));
+  final from = again ? _profileHeld(ref) ?? profile : profile;
+  if (change == null || !_differs(change, from)) {
+    // Left, or typed back to what the server has: refused words are let go of.
+    if (session == profiles.session) {
       profiles.letGo(change ?? _fieldsOf(rowId));
     }
     return;
@@ -132,7 +139,14 @@ AccountProfileChange _fieldsOf(String rowId) => switch (rowId) {
   _ => const AccountProfileChange(),
 };
 
-/// Whether [change] is more than what its editor opened with, in [profile].
+/// Whether [refused] has a field that [change] has.
+bool _inBoth(AccountProfileChange change, AccountProfileChange? refused) =>
+    (change.name != null && refused?.name != null) ||
+    (change.bio != null && refused?.bio != null) ||
+    (change.gender != null && refused?.gender != null) ||
+    (change.dateOfBirth != null && refused?.dateOfBirth != null);
+
+/// Whether [change] is more than what [profile] has.
 bool _differs(AccountProfileChange change, AccountMetadata profile) {
   bool other(String? to, String? from) =>
       to != null && to != (from ?? '').trim();

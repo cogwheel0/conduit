@@ -84,41 +84,33 @@ void main() {
   });
 
   test('the next edit starts from the ones on their way, and from nothing of '
-      'a refused one', () async {
+      'a refused one, though the server is still being read', () async {
     final server = _Account();
     final container = signedIn(server);
     final held = (await container.read(accountProfileProvider.future))!;
     final profile = container.read(accountProfileProvider.notifier);
-    server.refuses = true;
-    final edit = profile.edit(const AccountProfileChange(bio: 'New'));
-    check(profile.saving).isTrue();
-    check(profile.withEdits(held).bio).equals('New');
-    check(profile.withEdits(held).name).equals('Ada');
-    await check(edit).throws<StateError>();
-    check(profile.saving).isFalse();
-    check(profile.withEdits(held).bio).equals('Old');
-  });
+    (String, String?) shown() {
+      final it = profile.withEdits(held);
+      return (it.name, it.bio);
+    }
 
-  test('a refused field is as before at once, though the server is still being '
-      'read for the next one', () async {
-    final server = _Account();
-    final container = signedIn(server);
-    final held = (await container.read(accountProfileProvider.future))!;
-    final profile = container.read(accountProfileProvider.notifier);
     server.refuses = true;
     final before = server.gate = Completer<void>();
     final name = profile.edit(const AccountProfileChange(name: 'Ada B.'));
+    check(shown()).equals(('Ada B.', 'Old'));
     final bio = profile.edit(const AccountProfileChange(bio: 'New'));
+    check(shown()).equals(('Ada B.', 'New'));
     await server.readBegan.future;
     final reading = server.gate = Completer<void>();
     before.complete();
     await check(name).throws<StateError>();
-    final shown = profile.withEdits(held);
-    check((shown.name, shown.bio)).equals(('Ada', 'New'));
+    check(shown()).equals(('Ada', 'New'));
+    check(profile.saving).isTrue();
     server.refuses = false;
     reading.complete();
     await bio;
     check(server.fields['bio']).equals('New');
+    check(profile.saving).isFalse();
   });
 
   test('what was typed and refused is kept field by field, until that is asked '
