@@ -38,6 +38,14 @@ import 'package:mocktail/mocktail.dart';
 
 final class _ApiService extends Mock implements ApiService {}
 
+/// The account as it was read last.
+final class _ReadUser extends Notifier<User> {
+  @override
+  User build() => _user;
+
+  void hasPhoto(String address) => state = _user.copyWith(profileImage: address);
+}
+
 /// An account whose profile can be saved.
 final class _Account extends _ApiService {
   @override
@@ -112,6 +120,7 @@ Future<_RecordingController> _pumpRoot(
   PersonalConnectionsAccess? personalAccess,
   bool demo = false,
   ApiService? api,
+  NotifierProvider<_ReadUser, User>? user,
 }) async {
   final controller = _RecordingController();
   await tester.pumpWidget(
@@ -121,7 +130,9 @@ Future<_RecordingController> _pumpRoot(
         reviewerModeProvider.overrideWithValue(demo),
         isAuthLoadingProvider2.overrideWithValue(false),
         currentUserProvider2.overrideWithValue(_user),
-        currentUserProvider.overrideWith((ref) async => _user),
+        currentUserProvider.overrideWith(
+          (ref) async => user == null ? _user : ref.watch(user),
+        ),
         apiServiceProvider.overrideWithValue(api ?? _ApiService()),
         workspaceCapabilitiesProvider.overrideWith((ref) async => capabilities),
         appSettingsProvider.overrideWithValue(
@@ -197,28 +208,58 @@ void main() {
     check(controller.changes).isEmpty();
   });
 
-  testWidgets('the account has the photo that is being saved, and its own again '
-      'when that is refused', (tester) async {
-    final api = _Account();
-    await _pumpRoot(tester, api: api);
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(SettingsRootPage)),
-    );
-    String? photo() =>
-        tester.widget<UserAvatar>(find.byType(UserAvatar).first).imageUrl;
-    check(photo()).isNull();
-    const picked = 'data:image/png;base64,AQID';
-    final saving = container
-        .read(accountProfileProvider.notifier)
-        .edit(const AccountProfileChange(profileImageUrl: picked));
-    await tester.pump();
-    check(photo()).equals(picked);
+  for (final refused in [true, false]) {
+    testWidgets('the account has the photo that is being saved, '
+        '${refused ? 'and its own again when that is refused' : 'and goes on with it until the account is read again'}', (tester) async {
+      final api = _Account();
+      final user = NotifierProvider<_ReadUser, User>(_ReadUser.new);
+      await _pumpRoot(tester, api: api, user: user);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsRootPage)),
+      );
+      final photos = <String?>[];
+      void note() => photos.add(
+        tester.widget<UserAvatar>(find.byType(UserAvatar).first).imageUrl,
+      );
+      Future<void> frames() async {
+        for (var frame = 0; frame < 5; frame++) {
+          await tester.pump();
+          note();
+        }
+      }
 
-    api.answer.completeError(StateError('offline'));
-    await check(saving).throws<StateError>();
-    await tester.pump();
-    check(photo()).isNull();
-  });
+      const picked = 'data:image/png;base64,AQID';
+      final saving = container
+          .read(accountProfileProvider.notifier)
+          .edit(const AccountProfileChange(profileImageUrl: picked));
+      await frames();
+      check(photos.toSet()).deepEquals({picked});
+
+      if (refused) {
+        api.answer.completeError(StateError('offline'));
+        await check(saving).throws<StateError>();
+        await tester.pump();
+        note();
+        check(photos.last).isNull();
+        return;
+      }
+      api.answer.complete(
+        const AccountProfileChange(
+          profileImageUrl: picked,
+        ).on(await api.getAccountMetadata()),
+      );
+      await saving;
+      await frames();
+      // The account is read again only now, with the photo at its address.
+      container.read(user.notifier).hasPhoto('https://home.example.test/new.png');
+      await frames();
+      check(photos.toSet()).deepEquals({
+        picked,
+        'https://home.example.test/new.png',
+      });
+      check(photos.last).equals('https://home.example.test/new.png');
+    });
+  }
 
   testWidgets('in the demo the root is for the demo, not for the account beside '
       'it: its card leads to Accounts, and Sign out leaves it', (tester) async {
