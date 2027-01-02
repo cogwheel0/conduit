@@ -8,6 +8,8 @@
 //! the editor does not show are kept by the daemon, which saves over the
 //! model as the server has it.
 
+pub mod kept;
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;

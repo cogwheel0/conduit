@@ -7,6 +7,7 @@
 //! connected (external) base is read-only, as on the phone.
 
 mod changes;
+pub mod kept;
 mod server_file;
 mod upload;
 

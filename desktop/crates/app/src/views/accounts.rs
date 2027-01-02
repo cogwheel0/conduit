@@ -13,11 +13,11 @@ use conduit_components::views::model::{Account, Backend};
 use conduit_components::views::settings::{AccountActions, accounts_list_with};
 use conduit_protocol::methods::{AccountsKeptOnlyHere, AuthSetReviewerMode};
 use conduit_protocol::{
-    AccountChangeOutcome, AccountLeaving, AccountSummary, KeptOnlyHereDto, KeptOnlyHereQuery,
-    LibreChatAccountSummary, LibreChatUnreadAccountSummary, ReviewerMode,
+    AccountChangeOutcome, AccountLeaving, AccountList, AccountSummary, KeptOnlyHereDto,
+    KeptOnlyHereQuery, LibreChatAccountSummary, LibreChatUnreadAccountSummary, ReviewerMode,
 };
 use gpui_kit::prelude::*;
-use gpui_kit::{AnyElement, App, AsyncApp, Div, Role, SharedString, Window, div, px};
+use gpui_kit::{AnyElement, App, AsyncApp, Div, Entity, Role, SharedString, Window, div, px};
 
 use crate::l10n::{ActiveL10n as _, L10n};
 use crate::shell::sheet::{SheetSpec, present_sheet};
@@ -27,6 +27,7 @@ use crate::stores::accounts::{
 };
 use crate::stores::rpc::Rpc;
 use crate::views::privacy;
+use crate::views::workspace::{discards, has_edits, kept};
 
 /// What the question over `blockedByActiveReply` is about: the reply that stops,
 /// or only messages that are lost. None is the app's own chat's reply.
@@ -101,16 +102,47 @@ pub fn leaving_all_sheet(
 /// Runs `change`; when the daemon refuses it because a reply is being
 /// written or a queued message would be lost, asks with a sheet and repeats it
 /// with `force`.
+///
+/// Leaving the workspace's unsaved edits behind is asked about first.
 pub fn change_account(stores: &Stores, change: AccountChange, window: &mut Window, cx: &mut App) {
+    let Some(loses) = kept::lost_by(stores, &change, cx) else {
+        return change_now(stores, change, None, window, cx);
+    };
+    let (stores, handle) = (stores.clone(), window.window_handle());
+    cx.spawn(async move |cx: &mut AsyncApp| {
+        if discards(handle, Some(loses.clone()), cx).await {
+            let _ = handle.update(cx, |_, window, cx| {
+                change_now(&stores, change, Some(loses), window, cx)
+            });
+        }
+    })
+    .detach();
+}
+
+/// The workspace's edits of account `loses` go with `change`, if that goes through.
+fn change_now(
+    stores: &Stores,
+    change: AccountChange,
+    loses: Option<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let accounts = stores.accounts.clone();
     let mut task = accounts.update(cx, |a, cx| a.change(change.clone(), false, cx));
     let handle = window.window_handle();
     let l10n = cx.l10n().clone();
     cx.spawn(async move |cx: &mut AsyncApp| {
         // Refused after a yes, too: another reply began while the daemon was away.
-        while let Ok(result) = task.await
-            && result.outcome == AccountChangeOutcome::BlockedByActiveReply
-        {
+        while let Ok(result) = task.await {
+            if result.outcome != AccountChangeOutcome::BlockedByActiveReply {
+                use AccountChangeOutcome::{Done, NeedsSignIn};
+                if matches!(result.outcome, Done | NeedsSignIn)
+                    && let Some(account) = &loses
+                {
+                    cx.update(|cx| kept::forget(Some(account), cx));
+                }
+                return;
+            }
             let spec = leaving_sheet(change.signs_out(), result.leaving.as_ref(), &l10n);
             let Ok(ask) = handle.update(cx, |_, window, cx| present_sheet(window, spec, cx)) else {
                 return;
@@ -168,15 +200,27 @@ pub fn kept_only_here(
     }
 }
 
-/// `message`, after what the sign-out deletes for good.
-pub fn sign_out_message(found: &KeptOnlyHereDto, message: String, l10n: &L10n) -> String {
+/// `message`, after what signing out of `account`, or of all, loses for good: the
+/// workspace's unsaved edits are asked about with it.
+pub fn sign_out_message(
+    found: &KeptOnlyHereDto,
+    account: Option<&str>,
+    message: String,
+    cx: &App,
+) -> String {
+    sign_out_loses(found, has_edits(account, cx), message, cx.l10n())
+}
+
+fn sign_out_loses(found: &KeptOnlyHereDto, edits: bool, message: String, l10n: &L10n) -> String {
     let deletes = match (found.chats, found.notes) {
-        (true, true) => l10n.sign_out_deletes_chats_and_notes_from_here(),
-        (true, false) => l10n.sign_out_deletes_chats_from_here(),
-        (false, true) => l10n.sign_out_deletes_notes_from_here(),
-        (false, false) => return message,
+        (true, true) => Some(l10n.sign_out_deletes_chats_and_notes_from_here()),
+        (true, false) => Some(l10n.sign_out_deletes_chats_from_here()),
+        (false, true) => Some(l10n.sign_out_deletes_notes_from_here()),
+        (false, false) => None,
     };
-    format!("{deletes}\n\n{message}")
+    let edits = edits.then(|| l10n.desktop_discard_changes_message());
+    let all: Vec<_> = edits.into_iter().chain(deletes).chain([message]).collect();
+    all.join("\n\n")
 }
 
 /// Sign out of `account_id` and remove it with its local data, asking first.
@@ -194,27 +238,36 @@ pub fn remove_account(stores: &Stores, account_id: &str, window: &mut Window, cx
         let found = found.await;
         let ask = handle.update(cx, |_, window, cx| {
             let (name, _) = stores.accounts.read(cx).named(&account_id)?;
-            let spec = sign_out_sheet(&privacy::name(&name, cx), &found, cx.l10n());
+            let spec = sign_out_sheet(&privacy::name(&name, cx), &found, &account_id, cx);
             Some(present_sheet(window, spec, cx))
         });
         let Ok(Some(ask)) = ask else { return };
         let yes = ask.await;
         drop(leave);
         if yes {
+            let loses = Some(account_id.clone());
             let change = AccountChange::Remove { account_id };
             let _ = handle.update(cx, |_, window, cx| {
-                change_account(&stores, change, window, cx)
+                change_now(&stores, change, loses, window, cx)
             });
         }
     })
     .detach();
 }
 
-/// The sheet for signing out of (and removing) `name`.
-fn sign_out_sheet(name: &str, found: &KeptOnlyHereDto, l10n: &L10n) -> SheetSpec {
+/// Every account was signed out of, and `left` are there still.
+pub fn signed_out_of_all(accounts: &Entity<AccountsStore>, left: AccountList, cx: &mut App) {
+    kept::forget(None, cx);
+    accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx));
+}
+
+/// The sheet for signing out of (and removing) account `id`, `name`'s.
+fn sign_out_sheet(name: &str, found: &KeptOnlyHereDto, id: &str, cx: &App) -> SheetSpec {
+    let l10n = cx.l10n();
+    let message = l10n.accounts_sign_out_confirm_message_here();
     SheetSpec::new(
         l10n.accounts_sign_out_confirm_title(name),
-        sign_out_message(found, l10n.accounts_sign_out_confirm_message_here(), l10n),
+        sign_out_message(found, Some(id), message, cx),
         l10n.desktop_sign_out(),
         l10n.cancel(),
     )
@@ -610,7 +663,7 @@ mod tests {
         });
         let says = |id: Option<&str>| {
             let found = block_on(kept_only_here(&daemon.rpc(), id.map(Into::into)));
-            sign_out_message(&found, "The rest.".into(), &l10n)
+            sign_out_loses(&found, id == Some("bo"), "The rest.".into(), &l10n)
         };
         let chats = format!("{}\n\nThe rest.", l10n.sign_out_deletes_chats_from_here());
         let both = format!(
@@ -619,7 +672,9 @@ mod tests {
         );
         assert_eq!(says(Some("nothing")), "The rest.");
         assert_eq!(says(Some("ada")), chats);
-        let notes = format!("{}\n\nThe rest.", l10n.sign_out_deletes_notes_from_here());
+        let notes = l10n.sign_out_deletes_notes_from_here();
+        let edits = l10n.desktop_discard_changes_message();
+        let notes = format!("{edits}\n\n{notes}\n\nThe rest.");
         assert_eq!(says(Some("bo")), notes);
         assert_eq!(says(None), both);
         assert_eq!(says(Some("unknown")), both, "not known is said, too");

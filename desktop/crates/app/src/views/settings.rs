@@ -103,7 +103,7 @@ use crate::stores::settings::{RecordMessage, SettingsStore};
 use crate::stores::shell::{HotkeyState, LoginState};
 use crate::views::accounts::{
     accounts_sections, kept_only_here, leaving_all_sheet, remove_account, sign_out_message,
-    sign_outs,
+    sign_outs, signed_out_of_all,
 };
 use crate::views::add_account::{self, AddAccountSheet};
 use crate::views::direct::pane::DirectPane;
@@ -2483,7 +2483,7 @@ impl SettingsView {
                     let l10n = cx.l10n().clone();
                     let spec = SheetSpec::new(
                         l10n.desktop_sign_out_all_title(),
-                        sign_out_message(&found, sign_out_all_message(&l10n), &l10n),
+                        sign_out_message(&found, None, sign_out_all_message(&l10n), cx),
                         l10n.accounts_sign_out_all(),
                         l10n.cancel(),
                     )
@@ -2521,9 +2521,7 @@ impl SettingsView {
                         }
                         Ok(r) => {
                             let left = r.accounts;
-                            let _ = cx.update(|_, cx| {
-                                accounts.update(cx, |a, cx| a.signed_out_of_all(left, cx))
-                            });
+                            let _ = cx.update(|_, cx| signed_out_of_all(&accounts, left, cx));
                             break;
                         }
                         Err(e) => {

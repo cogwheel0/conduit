@@ -4,6 +4,8 @@
 //! production marked Live, with Compare with Production, Restore, Set as
 //! Production and Delete Version (the phone's version sheet).
 
+pub mod kept;
+
 use std::rc::Rc;
 
 use conduit_components::ActiveConduitTheme as _;
